@@ -674,3 +674,38 @@ def test_label_page_hides_verdict_and_keeps_latest_per_vacancy(master, monkeypat
     page = label_page.build_page(evals)
     assert '<div class="reveal" hidden>' in page and "Admitida" in page
     assert len(label_page.select_evaluations("all")) == 2
+
+
+# --------------------------------------------------------------------------- botón «No me interesa»
+
+
+def test_discard_records_label_and_hides_verdict(master, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import evaluation_routes
+    from app.main import app
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(evaluation_routes, "_safe_evaluate", lambda *a: calls.append(a))
+    client = TestClient(app)
+    r = client.post("/v1/discard", json={"vacancy_text": BASE_TEXT, "vacancy_url": "https://example.com/job/1"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and "decision" not in body and "fit_score" not in body  # a ciegas
+    labels = evaluation_store.user_labels()
+    assert labels[body["content_hash"]]["label"] == "no"
+    assert calls and calls[0][3] == "discard"
+    assert client.post("/v1/discard", json={"vacancy_text": "corto"}).status_code == 400
+
+
+def test_label_page_prefills_discarded_as_no(master, monkeypatch):
+    from app import evaluation_routes, label_page
+    from app.vacancy_evaluator import content_hash
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    # Ya evaluada antes desde el historial: la etiqueta la incluye aunque la fuente no sea «discard».
+    evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="history", extract=fake(facts()))
+    evaluation_store.record_user_label(content_hash(BASE_TEXT), label="no", via="extension")
+    evals = label_page.select_evaluations()
+    assert len(evals) == 1 and evals[0]["_user_label"] == "no"
+    assert 'data-pre="no"' in label_page.build_page(evals)

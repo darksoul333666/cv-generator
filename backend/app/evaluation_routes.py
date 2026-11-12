@@ -40,6 +40,11 @@ class EvaluateIn(BaseModel):
     use_cache: bool = True
 
 
+class DiscardIn(BaseModel):
+    vacancy_text: str = Field(min_length=1)
+    vacancy_url: Optional[str] = None
+
+
 class OverrideIn(BaseModel):
     reason: str = Field(min_length=3, description="Por qué decides generar aunque no esté admitida")
 
@@ -116,6 +121,28 @@ async def get_evaluation(evaluation_id: str) -> dict[str, Any]:
     if ev is None:
         raise HTTPException(status_code=404, detail="Evaluación no encontrada")
     return {**ev, "manual_override": evaluation_store.manual_override_for(ev.get("content_hash", ""))}
+
+
+@router.post("/discard")
+async def discard_vacancy(body: DiscardIn) -> dict[str, Any]:
+    """Botón «No me interesa» de la extensión: no genera CV ni toca la cola.
+
+    Registra tu «no» al instante y evalúa la vacante en segundo plano para medir al evaluador.
+    No devuelve el veredicto: así no ves la opinión del evaluador al decidir.
+    """
+    text = body.vacancy_text.strip()
+    if len(text) < 60:
+        raise HTTPException(status_code=400, detail="No se encontró la vacante")
+    h = content_hash(text)
+    evaluation_store.record_user_label(h, label="no", via="extension", vacancy_url=body.vacancy_url)
+    try:
+        task = asyncio.get_running_loop().create_task(
+            asyncio.to_thread(_safe_evaluate, text, body.vacancy_url, None, "discard"))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    except Exception:  # noqa: BLE001 — la etiqueta ya quedó guardada
+        logger.exception("[evaluator] no se pudo programar la evaluación de una vacante descartada")
+    return {"ok": True, "content_hash": h, "message": "Descartada · no se genera CV"}
 
 
 @router.post("/evaluations/{evaluation_id}/override")

@@ -102,6 +102,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       );
     return true;
   }
+  if (msg.type === "CVGEN_DISCARD") {
+    discardVacancy(msg.vacancyText || "", msg.vacancyUrl || "")
+      .then(sendResponse)
+      .catch((err) => {
+        sendResponse({
+          ok: false,
+          message: err instanceof Error ? err.message : "No se pudo descartar",
+        });
+      });
+    return true;
+  }
   if (msg.type !== "CVGEN_OPTIMIZE") return;
   enqueueVacancy(msg.vacancyText || "")
     .then(sendResponse)
@@ -314,6 +325,31 @@ async function enqueueVacancy(vacancyText) {
     batchSize: Number(payload && payload.batch_size) || 5,
     goal,
   };
+}
+
+// «No me interesa»: guarda tu «no» y evalúa la vacante en el backend para medir al evaluador.
+// No genera CV, no toca la cola ni el objetivo diario, y no muestra el veredicto.
+async function discardVacancy(vacancyText, vacancyUrl) {
+  const text = String(vacancyText || "").trim();
+  if (text.length < 60) {
+    return { ok: false, message: "No se encontró la vacante" };
+  }
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/v1/discard`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit",
+      body: JSON.stringify({ vacancy_text: text, vacancy_url: vacancyUrl || null }),
+    });
+  } catch {
+    return { ok: false, message: "No hay conexión con el backend (:8000)" };
+  }
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, message: apiErrorDetail(payload, `Error ${res.status}`) };
+  }
+  return { ok: true, message: (payload && payload.message) || "Descartada" };
 }
 
 async function getQueueStatus() {

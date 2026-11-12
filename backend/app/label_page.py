@@ -1,7 +1,7 @@
 """Página de etiquetado a ciegas para medir el evaluador con vacantes nuevas.
 
 Uso (desde backend/):
-    .venv/bin/python -m app.label_page            # vacantes del modo sombra (cola de la extensión)
+    .venv/bin/python -m app.label_page            # modo sombra: cola + botón «No me interesa»
     .venv/bin/python -m app.label_page --source all
 
 Genera ``.cache/etiquetado.html``. Ábrela en Chrome: primero marcas si te postularías y solo
@@ -30,19 +30,30 @@ DECISIONS = {
 }
 
 
-def select_evaluations(source: str = "queue") -> list[dict[str, Any]]:
-    """Última evaluación de cada vacante (por contenido), en orden de llegada. Sin errores."""
+_SHADOW_SOURCES = {"queue", "discard"}
+
+
+def select_evaluations(source: str = "shadow") -> list[dict[str, Any]]:
+    """Última evaluación de cada vacante (por contenido), en orden de llegada. Sin errores.
+
+    ``shadow`` = cola de la extensión + botón «No me interesa». Las vacantes que ya etiquetaste
+    (``user_label``) se incluyen siempre y llegan con tu etiqueta puesta.
+    """
+    labels = evaluation_store.user_labels()
     latest: dict[str, dict[str, Any]] = {}
     for e in evaluation_store._events():  # noqa: SLF001 — mismo paquete de datos
         if e.get("type") != "evaluation" or e.get("decision") == "ERROR":
             continue
-        if source != "all" and e.get("source") != source:
+        wanted = (source == "all" or e.get("content_hash") in labels
+                  or (source == "shadow" and e.get("source") in _SHADOW_SOURCES) or e.get("source") == source)
+        if not wanted:
             continue
         prev = latest.get(e["content_hash"])
         # Se prefiere la versión de puntaje actual; si no, la más reciente.
         if prev is None or e.get("scoring_version") == SCORING_VERSION or prev.get("scoring_version") != SCORING_VERSION:
             first_seen = prev["_first"] if prev else e.get("created_at", "")
-            latest[e["content_hash"]] = {**e, "_first": first_seen}
+            label = labels.get(e["content_hash"])
+            latest[e["content_hash"]] = {**e, "_first": first_seen, "_user_label": label and label.get("label")}
     return sorted(latest.values(), key=lambda e: e["_first"])
 
 
@@ -64,7 +75,7 @@ def _card(n: int, e: dict[str, Any]) -> str:
     link = f' · <a href="{esc(url)}" target="_blank" rel="noopener">original</a>' if url else ""
     fit = e.get("fit_score")
     return f"""
-<article class="card" data-hash="{esc(e['content_hash'])}" data-eval="{esc(e['id'])}" data-decision="{esc(e['decision'])}">
+<article class="card" data-hash="{esc(e['content_hash'])}" data-eval="{esc(e['id'])}" data-decision="{esc(e['decision'])}" data-pre="{esc(e.get('_user_label') or '')}">
   <header><span class="n">{n}</span><div><h2>{esc(title)}</h2>
     <div class="sub">{esc(str(company))}{link}</div></div></header>
   <div class="text">{esc(e.get('vacancy_text') or e.get('vacancy_excerpt') or '')}</div>
@@ -123,7 +134,9 @@ function show(c){{const v=st[c.dataset.hash];const r=c.querySelector('.reveal');
  const agree=(v.label==='si')===ADMIT(c.dataset.decision);m.textContent=agree?'✓ coincide contigo':'✗ no coincide';m.className='match '+(agree?'agree':'disagree')}}
 function count(){{const cs=[...document.querySelectorAll('.card')];const d=cs.filter(c=>st[c.dataset.hash]&&st[c.dataset.hash].label).length;
  document.getElementById('count').textContent=d+' de '+cs.length+' etiquetadas'}}
-document.querySelectorAll('.card').forEach(c=>{{const h=c.dataset.hash;const v=st[h]||{{}};
+document.querySelectorAll('.card').forEach(c=>{{const h=c.dataset.hash;
+ if(c.dataset.pre&&!(st[h]&&st[h].label)){{st[h]={{label:c.dataset.pre,evaluation_id:c.dataset.eval,decision:c.dataset.decision,via:'extension'}};save()}}
+ const v=st[h]||{{}};
  c.querySelectorAll('input[type=radio]').forEach(r=>{{if(r.value===v.label)r.checked=true;
   r.addEventListener('change',()=>{{st[h]={{...(st[h]||{{}}),label:r.value,evaluation_id:c.dataset.eval,decision:c.dataset.decision,labeled_at:new Date().toISOString()}};save();show(c);count()}})}});
  const t=c.querySelector('.reason');t.value=v.reason||'';t.addEventListener('input',()=>{{st[h]={{...(st[h]||{{}}),reason:t.value}};save()}});
@@ -137,7 +150,8 @@ document.getElementById('copy').addEventListener('click',async()=>{{const txt='E
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", default="queue", help="queue (modo sombra, por defecto), history o all")
+    p.add_argument("--source", default="shadow",
+                   help="shadow (cola + «No me interesa», por defecto), queue, discard, history o all")
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args(argv)
     evals = select_evaluations(args.source)

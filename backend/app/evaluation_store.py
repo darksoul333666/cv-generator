@@ -7,6 +7,8 @@ evento:
   componentes, filtros, citas verificadas y rechazadas, ``scoring_version``).
 * ``{"type": "override", "evaluation_id", "content_hash", "decision": "force_generate", ...}``:
   decisión manual de generar aunque el evaluador no la admita.
+* ``{"type": "user_label", "content_hash", "label": "no", "via": "extension", ...}``: tu propia
+  decisión sobre la vacante (p. ej. el botón «No me interesa»), para medir al evaluador.
 
 No se reescribe ni se borra ninguna línea: así se pueden comparar versiones de scoring sobre
 la misma vacante. Todavía no hay SQLite (paso 3 del plan).
@@ -147,3 +149,25 @@ def manual_override_for(content_hash: str) -> Optional[dict[str, Any]]:
         if ev.get("type") == "override" and ev.get("content_hash") == content_hash:
             found = ev
     return found
+
+
+def record_user_label(content_hash: str, *, label: str, via: str, vacancy_url: Optional[str] = None) -> dict[str, Any]:
+    """Tu decisión sobre una vacante, tomada antes de ver al evaluador (etiqueta a ciegas)."""
+    return _append({
+        "type": "user_label",
+        "id": uuid.uuid4().hex[:16],
+        "created_at": _now(),
+        "content_hash": content_hash,
+        "label": label,
+        "via": via,
+        "vacancy_url": vacancy_url,
+    })
+
+
+def user_labels() -> dict[str, dict[str, Any]]:
+    """Última etiqueta tuya por vacante (``content_hash`` → evento)."""
+    out: dict[str, dict[str, Any]] = {}
+    for ev in _events():
+        if ev.get("type") == "user_label" and ev.get("content_hash"):
+            out[ev["content_hash"]] = ev
+    return out
