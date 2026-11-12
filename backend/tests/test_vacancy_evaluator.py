@@ -709,3 +709,24 @@ def test_label_page_prefills_discarded_as_no(master, monkeypatch):
     evals = label_page.select_evaluations()
     assert len(evals) == 1 and evals[0]["_user_label"] == "no"
     assert 'data-pre="no"' in label_page.build_page(evals)
+
+
+# --------------------------------------------------------------------------- explicación en lenguaje claro
+
+
+def test_explain_says_why(master):
+    from app.vacancy_evaluator import explain
+
+    ok = evaluate_text(BASE_TEXT, master, fake(facts()))
+    assert explain(ok).startswith("Se aprueba con")
+    text = BASE_TEXT.replace("Inglés intermedio B1.", "Inglés C1 indispensable.")
+    gate_r = evaluate_text(text, master, fake(facts(english={"level": "C1", "requirement": "mandatory",
+                                                             "quote": "Inglés C1 indispensable"})))
+    assert "Inglés C1 indispensable" in explain(gate_r)
+    stack = "Stack obligatorio: React, Elixir, Haskell y Erlang."
+    reqs = [{"any_of": [t], "requirement": "mandatory", "quote": stack.rstrip(".")}
+            for t in ["React", "Elixir", "Haskell", "Erlang"]]
+    low = evaluate_text(BASE_TEXT + stack + "\n", master, fake(facts(tech_requirements=reqs)))
+    assert low["decision"] == DECISION_REJECTED_SCORE
+    msg = explain(low)
+    assert "necesita más de 85" in msg and "Elixir" in msg

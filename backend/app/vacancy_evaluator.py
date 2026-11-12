@@ -929,5 +929,125 @@ def summarize(result: dict[str, Any]) -> str:
     return head + (" · " + " | ".join(rejects) if rejects else "")
 
 
+_GATE_PLAIN = {
+    "G0_vacante_activa": "no es una vacante abierta (listado de talento)",
+    "G1_modalidad": "la modalidad", "G2_alcance_remoto": "el país del remoto",
+    "G3_hibrido": "la ubicación del híbrido", "G4_ingles": "el inglés", "G5_tecnologia": "la tecnología",
+}
+
+
+def _alts(d: dict[str, Any]) -> str:
+    return " / ".join(d.get("any_of") or [])
+
+
+def _losses(result: dict[str, Any]) -> list[tuple[float, str]]:
+    """Dónde pierde puntos la vacante, en palabras. (puntos perdidos, frase)."""
+    comps = result.get("components") or {}
+    out: list[tuple[float, str]] = []
+    t = comps.get("T")
+    if t:
+        lost = t["max"] - t["points"]
+        detail = t.get("detail") or []
+        missing = [_alts(d) for d in detail if d["credit"] == 0]
+        partial = [_alts(d) for d in detail if 0 < d["credit"] < 1]
+        have = sum(1 for d in detail if d["credit"] >= 1)
+        if detail and lost >= 1:
+            bits = [f"cubres {have} de {len(detail)} tecnologías que pide"]
+            if missing:
+                bits.append("te faltan " + ", ".join(missing[:5]) + ("…" if len(missing) > 5 else ""))
+            if partial:
+                bits.append("solo parcial: " + ", ".join(partial[:4]) + ("…" if len(partial) > 4 else ""))
+            out.append((lost, "; ".join(bits)))
+        elif not detail:
+            out.append((lost, "no se identificaron tecnologías concretas"))
+    n = comps.get("N")
+    if n and n["max"] - n["points"] >= 1:
+        miss = [_alts(d) for d in n.get("detail") or [] if d.get("credit", 1) < 1]
+        out.append((n["max"] - n["points"], "deseables que no tienes: " + ", ".join(miss[:4])))
+    r1 = comps.get("R1")
+    if r1 and r1["max"] - r1["points"] >= 1:
+        txt = ("no se pudo identificar el tipo de puesto" if r1["conf"] < 1
+               else f"el tipo de puesto ({r1['detail']}) no es tu perfil principal")
+        out.append((r1["max"] - r1["points"], txt))
+    r2 = comps.get("R2")
+    if r2 and r2["max"] - r2["points"] >= 1:
+        txt = "no dice cuántos años de experiencia pide" if r2["detail"] == "no especificado" else f"años: {r2['detail']}"
+        out.append((r2["max"] - r2["points"], txt))
+    lang = comps.get("L")
+    if lang and lang["max"] - lang["points"] >= 1:
+        out.append((lang["max"] - lang["points"], f"pide inglés {lang['detail']}"))
+    m = comps.get("M")
+    if m and m["max"] - m["points"] >= 1:
+        mod, scope, _loc = (str(m["detail"]).split(" / ") + ["", "", ""])[:3]
+        if mod == "remote" and scope == "global":
+            txt = "remoto global (más competencia que uno para México/LATAM)"
+        elif mod == "remote":
+            txt = "remoto sin decir desde qué países"
+        elif mod == "hybrid":
+            txt = "híbrido sin una ciudad clara"
+        else:
+            txt = "no dice si es remoto, híbrido o presencial"
+        out.append((m["max"] - m["points"], txt))
+    d = comps.get("D")
+    if d and d["max"] - d["points"] >= 1:
+        txt = ("no se verificaron responsabilidades" if "sin responsabilidades" in str(d["detail"])
+               else f"responsabilidades: {d['detail']}")
+        out.append((d["max"] - d["points"], txt))
+    return sorted(out, key=lambda x: -x[0])
+
+
+def explain(result: dict[str, Any]) -> str:
+    """Por qué se aprueba o se rechaza, en lenguaje claro. Solo lee el resultado guardado."""
+    decision = result.get("decision")
+    fit = result.get("fit_score")
+    gates = result.get("gates") or []
+    rejects = [g for g in gates if g["result"] == "REJECT"]
+    unknown = [g for g in gates if g["result"] == "UNKNOWN"]
+    losses = _losses(result)
+    loss_txt = "; ".join(f"{txt} (−{pts:.0f})" for pts, txt in losses[:4])
+
+    def cite(g: dict[str, str]) -> str:
+        return g["rule"] + (f": «{g['quote']}»" if g.get("quote") else "")
+
+    if decision == DECISION_INSUFFICIENT:
+        return "No se evaluó: el texto de la vacante es demasiado corto."
+    if decision == DECISION_ERROR:
+        return "No se pudo evaluar (error del LLM)."
+    if decision == DECISION_REJECTED_GATE:
+        return "Se rechaza por un requisito que no cumples, sin importar el puntaje. " + " · ".join(cite(g) for g in rejects)
+    if decision == DECISION_REJECTED_SCORE:
+        return f"Saca {fit} y necesita más de {THRESHOLD:g}. Pierde puntos por: {loss_txt or 'varios detalles menores'}."
+    if decision == DECISION_REVIEW:
+        if unknown:
+            why = " · ".join(f"duda sobre {_GATE_PLAIN.get(g['gate'], g['gate'])} ({cite(g)})" for g in unknown)
+        else:
+            names = {"T": "tecnologías", "R1": "tipo de puesto", "R2": "años de experiencia", "L": "nivel de inglés",
+                     "M": "modalidad o país del remoto", "D": "responsabilidades"}
+            comps = result.get("components") or {}
+            vague = [names[k] for k, c in comps.items() if k in names and c.get("conf", 1) < 1]
+            failed = (result.get("facts") or {}).get("quote_failures") or []
+            parts = []
+            if vague:
+                parts.append("la vacante no deja claro: " + ", ".join(vague))
+            if failed:
+                parts.append(f"{len(failed)} dato(s) del LLM no aparecen tal cual en el texto")
+            why = "; ".join(parts) or "la confianza del evaluador es baja"
+            why = "no hay datos suficientes para aprobarla sola (" + why + ")"
+        return f"Queda para que la revises tú: {why}. Puntaje {fit}."
+    if decision == DECISION_ADMITTED:
+        t = (result.get("components") or {}).get("T") or {}
+        detail = t.get("detail") or []
+        have = [_alts(d) for d in detail if d["credit"] >= 1]
+        head = f"Se aprueba con {fit} de 100 y pasa todos los filtros (modalidad, ubicación, inglés, tecnología)."
+        if have:
+            missing = [_alts(d) for d in detail if d["credit"] < 1]
+            head += f" Cubres {len(have)} de {len(detail)} tecnologías: " + ", ".join(have[:6]) + ("…" if len(have) > 6 else ".")
+            if missing:
+                head += " Te falta: " + ", ".join(missing[:4]) + "."
+        minor = "; ".join(f"{txt} (−{pts:.0f})" for pts, txt in losses[:4] if not txt.startswith("cubres "))
+        return head + (f" Pierde algo por: {minor}." if minor else "")
+    return ""
+
+
 def to_json(result: dict[str, Any]) -> str:
     return json.dumps(result, ensure_ascii=False)

@@ -17,12 +17,14 @@ from pathlib import Path
 from typing import Any
 
 from . import evaluation_store
-from .vacancy_evaluator import SCORING_VERSION
+from .vacancy_evaluator import SCORING_VERSION, explain
 
 GATE_NAMES = {
     "G0_vacante_activa": "Vacante activa", "G1_modalidad": "Modalidad", "G2_alcance_remoto": "Alcance remoto",
     "G3_hibrido": "Híbrido", "G4_ingles": "Inglés", "G5_tecnologia": "Tecnología",
 }
+_COMP = {"T": "tecnologías", "N": "deseables", "R1": "tipo de puesto", "R2": "años", "L": "inglés",
+         "M": "modalidad", "D": "responsabilidades"}
 DECISIONS = {
     "ADMITTED": ("Admitida", "ok"), "REVIEW": ("Revisar", "warn"),
     "REJECTED_GATE": ("Rechazada por filtro", "bad"), "REJECTED_SCORE": ("Rechazada por puntaje", "bad"),
@@ -88,8 +90,12 @@ def _card(n: int, e: dict[str, Any]) -> str:
   <div class="reveal" hidden>
     <div class="verdict {cls}">Evaluador: <b>{label}</b>{f" · fit {fit}" if fit is not None else ""}{eng_note}
       <span class="match"></span></div>
+    <p class="why">{esc(explain(e))}</p>
+    <details><summary>Detalle</summary>
     {'<ul class="gates">' + gate_html + '</ul>' if gate_html else ''}
     {'<p class="miss">Le falta / parcial: ' + esc('; '.join(missing)) + '</p>' if missing else ''}
+    <p class="miss">Puntos: {esc(' · '.join(f"{_COMP.get(k, k)} {v['points']:g}/{v['max']}" for k, v in comps.items()))}</p>
+    </details>
     <input class="reason" type="text" placeholder="Si no estás de acuerdo, ¿por qué? (opcional)">
   </div>
 </article>"""
@@ -113,6 +119,7 @@ h2{{font-size:17px;margin:0}} .sub{{color:var(--mut);font-size:13px}} a{{color:i
 .reveal{{border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:14px}}
 .ok b{{color:var(--ok)}} .bad b{{color:var(--bad)}} .warn b{{color:var(--warn)}}
 .match{{margin-left:8px;font-weight:600}} .agree{{color:var(--ok)}} .disagree{{color:var(--bad)}}
+.why{{margin:6px 0;font-size:14px}} details{{margin:4px 0}} summary{{cursor:pointer;color:var(--mut);font-size:13px}}
 .gates{{margin:6px 0;padding-left:18px}} q,.miss{{color:var(--mut)}}
 .reason{{width:100%;box-sizing:border-box;margin-top:8px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}}
 button{{padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;font-weight:600}}
