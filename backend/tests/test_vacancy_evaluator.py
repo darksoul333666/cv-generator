@@ -657,3 +657,20 @@ def test_talent_community_tech_list_is_not_a_hard_requirement(master):
     r = evaluate_text(text, master, fake(facts(tech_requirements=reqs)))
     assert r["decision"] == DECISION_REVIEW
     assert gate(r, "G5_tecnologia")["result"] == "UNKNOWN"
+
+
+# --------------------------------------------------------------------------- página de etiquetado a ciegas
+
+
+def test_label_page_hides_verdict_and_keeps_latest_per_vacancy(master, monkeypatch):
+    from app import evaluation_routes, label_page
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="queue", extract=fake(facts()))
+    evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="queue", extract=fake(facts()), use_cache=False)
+    evaluation_routes.evaluate_and_store_sync(BASE_TEXT + "otra", source="history", extract=fake(facts()))
+    evals = label_page.select_evaluations("queue")
+    assert len(evals) == 1
+    page = label_page.build_page(evals)
+    assert '<div class="reveal" hidden>' in page and "Admitida" in page
+    assert len(label_page.select_evaluations("all")) == 2
