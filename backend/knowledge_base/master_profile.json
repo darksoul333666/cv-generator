@@ -147,7 +147,9 @@
       "Axios",
       "React Context API",
       "Canvas",
-      "Figma"
+      "Figma",
+      "React Query",
+      "Storybook"
     ],
     "backend": [
       "Node.js",
@@ -214,7 +216,9 @@
       "ESLint",
       "Code reviews",
       "Sentry",
-      "AWS CodeCommit"
+      "AWS CodeCommit",
+      "Git",
+      "GitHub"
     ],
     "testing": [
       "Jest",
@@ -222,7 +226,10 @@
       "Jasmine",
       "E2E",
       "TDD",
-      "Unit Testing"
+      "Unit Testing",
+      "Cypress",
+      "Playwright",
+      "React Testing Library"
     ],
     "architecture": [
       "MVVM",
@@ -244,9 +251,16 @@
     "security": [
       "JWT",
       "Argon2",
-      "Helmet"
+      "Helmet",
+      "OAuth2",
+      "OWASP"
     ],
-    "ai": [],
+    "ai": [
+      "Claude Code",
+      "Cursor",
+      "GitHub Copilot",
+      "LLM"
+    ],
     "softSkills": [
       "Liderazgo técnico",
       "Manejo de personal",
