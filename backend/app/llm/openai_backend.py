@@ -189,6 +189,12 @@ class OpenAICvLlmBackend:
             master,
         )
 
+    def complete_json(self, prompt: str, schema_model: type, *, kind: str, max_tokens: int) -> str:
+        """Una llamada JSON genérica (p. ej. el evaluador de vacantes). Devuelve el texto crudo."""
+        if not self.is_configured():
+            raise RuntimeError("OPENAI_API_KEY no configurada")
+        return self._chat_json(prompt, max_tokens=max_tokens, n=1, kind=kind)
+
     async def tailor_cv(
         self, vacancy_text: str, cv: CvDocument
     ) -> Tuple[CvDocument, float, str, List[str], List[str], List[str], Dict[str, Any]]:

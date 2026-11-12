@@ -1,0 +1,933 @@
+"""Evaluación de una vacante contra el perfil ANTES de generar el CV (modo sombra).
+
+Regla central: **el LLM extrae, el código decide**.
+
+1. Prefiltro determinista (sin LLM): texto insuficiente o un título que solo pide Java/C#/.NET
+   sin mencionar ninguna tecnología tuya.
+2. Extracción: el LLM devuelve hechos estructurados (modalidad, alcance remoto, inglés,
+   tecnologías obligatorias con alternativas, responsabilidades…), cada uno con una cita.
+3. Verificación: cada cita debe existir en el texto de la vacante. Una cita que no aparece
+   invalida ese hecho: queda como ``unspecified`` y se registra. Una tecnología o alternativa
+   que no aparece en el texto se descarta. Ningún rechazo se apoya en una cita no verificada.
+4. Filtros duros (G1–G5) y ``vacancy_fit_score`` (0–100) con pesos fijos y versionados.
+
+El resultado nunca bloquea nada: en modo sombra solo se guarda para compararlo después.
+El ``match_percent`` que calcula el LLM al generar el CV no se usa aquí.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from dataclasses import dataclass
+from typing import Any, Callable, Iterable, List, Optional
+
+from pydantic import BaseModel, Field
+
+# fit-v1: primera corrida real. fit-v2: requisitos sin nivel cuentan, nombres compuestos,
+# conceptos genéricos, CSS3≈CSS, rol deducido del título. Ver informe del modo sombra.
+# fit-v3: G5 ambiguo («TS and Python») → UNKNOWN; modalidad respaldada por la cita; «ES6+».
+# fit-v4: «Amazon S3» ya no se confunde con «Amazon SageMaker»; servicio AWS no usado = 0.5.
+# fit-v5: calibrado con 21 etiquetas. El nivel de inglés lo decide la cita (fluent/fluido/C1
+# rechazan aunque el LLM diga B2); «APIs»/«servicios REST» ≈ REST APIs; talent pools → REVIEW;
+# el perfil también lee projects[].platforms (Android, iOS, macOS).
+# fit-v6: Python pasa a tecnología profesional (decisión del usuario, 2026-11-12). Django, Flask y
+# FastAPI ya no rechazan por filtro: si no están en el perfil solo restan puntaje.
+SCORING_VERSION = "fit-v6"
+# Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
+# SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
+EXTRACTOR_VERSION = "ext-v2"
+THRESHOLD = 85.0
+# Con 0.6 una vacante de dos líneas (sin inglés, años ni modalidad) se admitía solo con puntos
+# neutros. 0.8 admite como mucho dos componentes desconocidos; con más, pasa a REVIEW.
+MIN_CONFIDENCE = 0.8
+MIN_TEXT_CHARS = 80
+MAX_QUOTE_FAILURE_RATIO = 0.3
+
+DECISION_ADMITTED = "ADMITTED"
+DECISION_REVIEW = "REVIEW"
+DECISION_REJECTED_GATE = "REJECTED_GATE"
+DECISION_REJECTED_SCORE = "REJECTED_SCORE"
+DECISION_INSUFFICIENT = "INSUFFICIENT_TEXT"
+DECISION_ERROR = "ERROR"
+
+WEIGHTS = {"T": 45, "R1": 10, "R2": 10, "L": 10, "M": 10, "D": 10, "N": 5}
+
+# Zona metropolitana de CDMX: lista PROVISIONAL (decisión pendiente del usuario).
+DEFAULT_HYBRID_PLACES = [
+    "ciudad de mexico", "cdmx", "mexico city", "distrito federal",
+    "naucalpan", "tlalnepantla", "ecatepec", "nezahualcoyotl", "huixquilucan", "interlomas",
+    "cuautitlan izcalli", "cuautitlan", "atizapan", "coacalco", "tultitlan", "tecamac",
+    "chimalhuacan", "nicolas romero", "ixtapaluca", "chalco", "valle de chalco", "texcoco",
+    "la paz", "tultepec", "zumpango", "melchor ocampo", "teoloyucan", "huehuetoca",
+    "veracruz", "boca del rio", "puebla", "xalapa", "jalapa",
+]
+
+# Familias de tecnologías que el usuario NO domina profesionalmente. Python salió de la lista en
+# fit-v6; su familia se conserva para poder volver a declararla en master["evaluationPolicy"].
+NON_PROFESSIONAL_FAMILIES: dict[str, list[str]] = {
+    "Java": ["Java", "Spring", "Spring Boot", "Java EE", "J2EE", "Jakarta EE", "Hibernate"],
+    "C#": ["C#", "CSharp", "C Sharp"],
+    ".NET": [".NET", "dotnet", ".NET Core", "ASP.NET", "ASP.NET Core", "ASP.NET MVC",
+             "Entity Framework", "EF Core", "Blazor", "VB.NET"],
+    "Python": ["Python", "Django", "Flask", "FastAPI"],
+}
+
+DEFAULT_POLICY: dict[str, Any] = {
+    "nonProfessionalTechs": ["Java", "C#", ".NET"],
+    # Si la frase que pide una tecnología no profesional también nombra una de estas, el «y/o»
+    # es ambiguo («TypeScript and Java», «Java, Node… or similar»): G5 queda UNKNOWN, no REJECT.
+    "coreTechs": ["JavaScript", "TypeScript", "React", "Angular", "Node.js", "NestJS", "Next.js"],
+    "hybridAllowedPlaces": DEFAULT_HYBRID_PLACES,
+    "hybridAllowedPlacesStatus": "provisional",
+}
+
+_ENGLISH_REJECT = {"advanced", "fluent", "bilingual", "C1", "C2"}
+
+# El LLM tiende a bajar el nivel («Fluent… B2 or higher» → B2, «conversacional fluido» → B1).
+# Si la cita verificada contiene una de estas palabras, la cita manda sobre el nivel elegido.
+_ENG_HIGH = re.compile(r"\b(?:fluent|fluency|fluid[oa]|fluidez|bilingu[ae]l?|bilingue|nativ[oe]|native|c1|c2|"
+                       r"excellent|excelente)\b")
+_ENG_ADVANCED = re.compile(r"\b(?:advanced|avanzad[oa])\b")
+# «intermedio/avanzado», «B2 o avanzado»: hay una cota baja aceptable, no se escala.
+_ENG_LOWER = re.compile(r"\b(?:intermedi[oa]|intermediate|basic[oa]?|basico|b1|b2)\b")
+_ENG_NEGATED = re.compile(r"\bno (?:es |se )?(?:necesari|requerid|indispensable|obligatori)|\bnot (?:required|necessary)")
+
+
+def english_level_from_quote(llm_level: str, quote: str) -> tuple[str, Optional[str]]:
+    """Corrige el nivel de inglés con la propia cita. Devuelve (nivel, motivo del cambio o None)."""
+    q = _fold(quote)
+    if _ENG_NEGATED.search(q):
+        return llm_level, None
+    high = _ENG_HIGH.search(q)
+    if high and llm_level not in {"fluent", "bilingual", "C1", "C2"}:
+        word = high.group(0)
+        level = word.upper() if word in {"c1", "c2"} else ("bilingual" if word.startswith("biling") else "fluent")
+        return level, f"la cita dice «{word}»"
+    if _ENG_LOWER.search(q):
+        if llm_level == "advanced" and _ENG_ADVANCED.search(q) and not high:
+            return "B2", "la cita acepta un nivel intermedio"
+        return llm_level, None
+    if _ENG_ADVANCED.search(q) and llm_level in {"basic", "B1", "B2", "unspecified"}:
+        return "advanced", "la cita dice «avanzado» sin cota menor"
+    return llm_level, None
+
+
+# Listados que no son una vacante abierta: se muestran (REVIEW) pero no se admiten ni rechazan.
+_TALENT_POOL = re.compile(r"talent (?:community|pool|network)|not an active (?:job )?(?:opening|position)|"
+                          r"bolsa de talento|comunidad de talento")
+
+
+def talent_pool_quote(vacancy_text: str) -> Optional[str]:
+    m = _TALENT_POOL.search(_fold(vacancy_text))
+    if not m:
+        return None
+    return m.group(0)
+
+
+# --------------------------------------------------------------------------- extracción LLM
+
+
+class EvidencedValue(BaseModel):
+    value: str = Field(description="Valor normalizado o 'unspecified'")
+    quote: str = Field(description="Cita literal copiada del texto de la vacante; vacía si unspecified")
+
+
+class YearsRequirement(BaseModel):
+    years: float = Field(description="Años mínimos pedidos; -1 si no se mencionan")
+    quote: str
+
+
+class EnglishRequirement(BaseModel):
+    level: str = Field(description="basic|B1|B2|advanced|fluent|bilingual|C1|C2|unspecified")
+    requirement: str = Field(description="mandatory|nice|unspecified")
+    quote: str
+
+
+class TechRequirement(BaseModel):
+    any_of: List[str] = Field(description="Alternativas aceptables; una sola si no hay alternativas")
+    requirement: str = Field(description="mandatory|nice")
+    quote: str
+
+
+class ResponsibilityItem(BaseModel):
+    text: str
+    quote: str
+    evidence_ids: List[str] = Field(description="ids de experiencia/proyecto del perfil que la cubren")
+
+
+class VacancyFactsOut(BaseModel):
+    title: EvidencedValue
+    company: EvidencedValue
+    role_family: EvidencedValue
+    years_required: YearsRequirement
+    modality: EvidencedValue
+    remote_scope: EvidencedValue
+    location: EvidencedValue
+    english: EnglishRequirement
+    tech_requirements: List[TechRequirement]
+    responsibilities: List[ResponsibilityItem]
+
+
+_JSON_SHAPE = (
+    '{"title":{"value":"","quote":""},"company":{"value":"","quote":""},'
+    '"role_family":{"value":"","quote":""},"years_required":{"years":-1,"quote":""},'
+    '"modality":{"value":"","quote":""},"remote_scope":{"value":"","quote":""},'
+    '"location":{"value":"","quote":""},'
+    '"english":{"level":"","requirement":"","quote":""},'
+    '"tech_requirements":[{"any_of":[""],"requirement":"","quote":""}],'
+    '"responsibilities":[{"text":"","quote":"","evidence_ids":[""]}]}'
+)
+
+ExtractFn = Callable[[str], str]
+"""Recibe el prompt y devuelve el JSON (texto) del modelo."""
+
+
+def build_extraction_prompt(vacancy_text: str, master: dict) -> str:
+    evidence = profile_evidence_catalog(master)
+    return (
+        "Eres un extractor de hechos de vacantes. NO evalúas ni opinas: solo copias hechos.\n"
+        "Devuelve JSON con el esquema indicado. Reglas estrictas:\n"
+        "- Cada 'quote' debe ser una copia LITERAL y contigua del texto de la vacante (máx. 200 "
+        "caracteres). Si el dato no aparece, value='unspecified' y quote=''. No inventes ni "
+        "parafrasees citas.\n"
+        "- role_family: frontend|fullstack|backend|mobile|tech_lead|other. Dedúcelo del título del "
+        "puesto (quote = el título) y, si el título es ambiguo, de las responsabilidades. Usa "
+        "'unspecified' solo si no hay título ni responsabilidades.\n"
+        "- modality: remote|hybrid|onsite|unspecified. 'onsite' SOLO si el texto dice que es 100% "
+        "presencial / on-site sin días remotos. Si menciona días en oficina y días remotos es hybrid.\n"
+        "- remote_scope: mexico|latam|americas|global|us_only|other_only|unspecified. us_only solo "
+        "si el texto exige residir/estar autorizado a trabajar en EE. UU. Que la empresa sea de "
+        "EE. UU. NO implica us_only. other_only si exige residir en otro país que no es México.\n"
+        "- location: ciudad/estado/país tal como lo dice el texto, o 'unspecified'.\n"
+        "- english.level: basic|B1|B2|advanced|fluent|bilingual|C1|C2|unspecified. Si dice "
+        "'avanzado (B2)' usa B2. 'Conversacional' = B1. 'Fluido/fluent' = fluent. "
+        "english.requirement: mandatory si está en requisitos/indispensable; nice si es deseable/"
+        "plus; unspecified si no se puede distinguir.\n"
+        "- tech_requirements: SOLO tecnologías concretas (lenguajes, frameworks, librerías, bases "
+        "de datos, nube, herramientas). Si el texto ofrece alternativas ('Java o Node.js', "
+        "'C#, Java or JavaScript') ponlas juntas en any_of de UN requisito. Si pide varias a la vez "
+        "('Node and React', 'React y TypeScript') crea un requisito por tecnología. "
+        "requirement es SIEMPRE mandatory o nice: nice si dice deseable/plus/nice to have/preferred/"
+        "bonus; en cualquier otro caso (requisitos, 'experience with', 'knowledge of') mandatory. "
+        "Usa los nombres tal como aparecen en el texto. No agregues alternativas que el texto no "
+        "menciona. No listes habilidades blandas ni metodologías (Agile, Scrum, liderazgo).\n"
+        "- responsibilities: hasta 8 responsabilidades principales. evidence_ids: ids del catálogo "
+        "del candidato (abajo) cuya experiencia cubre esa responsabilidad; lista vacía si ninguna.\n"
+        "- years_required.years: años mínimos pedidos (número) o -1.\n\n"
+        f"FORMA EXACTA DEL JSON:\n{_JSON_SHAPE}\n\n"
+        f"CATÁLOGO DEL CANDIDATO (solo para evidence_ids):\n{evidence}\n\n"
+        f"VACANTE:\n<<<\n{vacancy_text}\n>>>\n"
+    )
+
+
+def profile_evidence_catalog(master: dict, *, max_items: int = 6) -> str:
+    lines: list[str] = []
+    for exp in master.get("experience") or []:
+        if not exp.get("id"):
+            continue
+        roles = ", ".join(exp.get("roles") or [])
+        resp = "; ".join(str(r)[:140] for r in (exp.get("responsibilities") or [])[:max_items])
+        techs = ", ".join(exp.get("technologies") or [])
+        lines.append(f"- {exp['id']} ({exp.get('company', '')} · {roles}): {resp} [{techs}]")
+    for proj in master.get("projects") or []:
+        if not proj.get("id"):
+            continue
+        desc = str(proj.get("description") or "")[:220]
+        techs = ", ".join(proj.get("technologies") or [])
+        lines.append(f"- {proj['id']} ({proj.get('name', '')}): {desc} [{techs}]")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- normalización
+
+
+def _fold(text: str) -> str:
+    t = unicodedata.normalize("NFKD", str(text or ""))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = t.lower()
+    t = t.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    t = re.sub(r"[‐-―]", "-", t)
+    return " ".join(t.split())
+
+
+def canon_tech(name: str) -> str:
+    s = _fold(name)
+    s = re.sub(r"\(.*?\)", " ", s)
+    s = s.replace("c#", "csharp").replace(".net", "dotnet")
+    s = re.sub(r"[^a-z0-9+#]", "", s)
+    s = re.sub(r"^amazon(?:webservices)?", "aws", s.replace("restful", "rest"))
+    # «Angular 17» → angular, «CSS3» → css, «Vue 3» → vue. «S3», «EC2», «ES6», «Amazon S3» se
+    # conservan: un número pegado a una palabra de 1–2 letras es parte del nombre, no versión.
+    last_word = re.sub(r"\(.*?\)", " ", _fold(name)).split()[-1:] or [""]
+    m = re.match(r"^(.*?[a-z+#])\d+(?:x)?$", s)
+    if m and len(m.group(1)) >= 3 and not s.startswith("es") and not re.fullmatch(r"[a-z]{1,2}\d+", last_word[0]):
+        s = m.group(1)
+    if s.endswith("js") and len(s) > 4:
+        s = s[:-2]
+    return s
+
+
+def content_hash(vacancy_text: str) -> str:
+    return hashlib.sha256(_fold(vacancy_text).encode("utf-8")).hexdigest()[:24]
+
+
+def verify_quote(quote: str, vacancy_text: str) -> bool:
+    """True si la cita (o cada fragmento separado por «…») aparece literalmente en la vacante."""
+    q = _fold(quote).strip(" \"'.,;:")
+    if len(q) < 3:
+        return False
+    hay = _fold(vacancy_text)
+    parts = [p.strip(" \"'.,;:") for p in re.split(r"\.\.\.|…", q)]
+    parts = [p for p in parts if p]
+    return bool(parts) and all(len(p) >= 3 and p in hay for p in parts)
+
+
+# --------------------------------------------------------------------------- perfil
+
+
+@dataclass
+class ProfileView:
+    yours: set[str]
+    alias_to_canon: dict[str, str]
+    needles: dict[str, list[str]]
+    non_professional: dict[str, str]  # canon → familia
+    families: set[str]
+    years: float
+    evidence_ids: set[str]
+    hybrid_places: list[str]
+    hybrid_status: str
+    master: dict
+    core_techs: list[str] = None  # type: ignore[assignment]
+
+
+def load_policy(master: dict) -> dict[str, Any]:
+    policy = dict(DEFAULT_POLICY)
+    custom = master.get("evaluationPolicy")
+    if isinstance(custom, dict):
+        policy.update({k: v for k, v in custom.items() if v is not None})
+    return policy
+
+
+def _role_families_from_titles(titles: Iterable[str]) -> set[str]:
+    out: set[str] = set()
+    for t in titles:
+        f = _fold(t)
+        if "full stack" in f or "fullstack" in f:
+            out.add("fullstack")
+        if "react native" in f or "mobile" in f or "movil" in f:
+            out.add("mobile")
+        if "frontend" in f or "front end" in f or "angular" in f or ("react" in f and "native" not in f):
+            out.add("frontend")
+        if "leader" in f or "lead" in f or "lider" in f:
+            out.add("tech_lead")
+        if "backend" in f or "back end" in f:
+            out.add("backend")
+    return out
+
+
+def build_profile_view(master: dict) -> ProfileView:
+    from .skill_stack import _alias_index
+
+    policy = load_policy(master)
+    non_prof: dict[str, str] = {}
+    for fam in policy.get("nonProfessionalTechs") or []:
+        for name in NON_PROFESSIONAL_FAMILIES.get(fam, [fam]):
+            non_prof[canon_tech(name)] = fam
+
+    aliases = _alias_index(master)
+    alias_to_canon: dict[str, str] = {}
+    needles: dict[str, list[str]] = {}
+    for canon_name, alts in aliases.items():
+        c = canon_tech(canon_name)
+        needles.setdefault(c, [canon_name])
+        for a in alts:
+            alias_to_canon[canon_tech(a)] = c
+            needles[c].append(a)
+
+    raw: list[str] = []
+    skills = master.get("skills") or {}
+    if isinstance(skills, dict):
+        for vals in skills.values():
+            raw.extend(str(v) for v in vals or [] if isinstance(v, str))
+    for item in list(master.get("experience") or []) + list(master.get("projects") or []):
+        raw.extend(str(t) for t in item.get("technologies") or [])
+        raw.extend(str(t) for t in item.get("platforms") or [])  # Android, iOS, macOS
+    yours = set()
+    for name in raw:
+        c = alias_to_canon.get(canon_tech(name), canon_tech(name))
+        if c and c not in non_prof:
+            yours.add(c)
+
+    titles = list((master.get("positioningProfiles") or {}).keys())
+    titles += list((master.get("profile") or {}).get("professionalTitles") or [])
+    yoe = master.get("yearsOfExperience") or {}
+    years = float(yoe.get("value") or 0) if isinstance(yoe, dict) else float(yoe or 0)
+    ids = {str(x.get("id")) for x in list(master.get("experience") or []) + list(master.get("projects") or []) if x.get("id")}
+    return ProfileView(
+        yours=yours,
+        alias_to_canon=alias_to_canon,
+        needles=needles,
+        non_professional=non_prof,
+        families=_role_families_from_titles(titles),
+        years=years,
+        evidence_ids=ids,
+        hybrid_places=[_fold(p) for p in policy.get("hybridAllowedPlaces") or []],
+        hybrid_status=str(policy.get("hybridAllowedPlacesStatus") or ""),
+        master=master,
+        core_techs=[str(t) for t in policy.get("coreTechs") or []],
+    )
+
+
+def _resolve(name: str, view: ProfileView) -> str:
+    c = canon_tech(name)
+    return view.alias_to_canon.get(c, c)
+
+
+def tech_in_text(name: str, vacancy_text: str, view: ProfileView) -> bool:
+    """La tecnología (o un alias suyo) aparece en el texto de la vacante."""
+    hay = _fold(vacancy_text)
+    c = _resolve(name, view)
+    cands = {name, *view.needles.get(c, [])}
+    for n in cands:
+        f = _fold(n)
+        if f and re.search(rf"(?<![a-z0-9]){re.escape(f)}(?![a-z0-9])", hay):
+            return True
+    tokens = {canon_tech(t) for t in re.split(r"[\s,;/()|]+", hay) if t}
+    tokens = {view.alias_to_canon.get(t, t) for t in tokens}
+    return c in tokens
+
+
+# --------------------------------------------------------------------------- verificación
+
+
+def _norm_enum(value: str, allowed: set[str], mapping: Optional[dict[str, str]] = None) -> str:
+    v = _fold(value).replace("-", "_").replace(" ", "_")
+    if mapping and v in mapping:
+        v = mapping[v]
+    return v if v in allowed else "unspecified"
+
+
+_ENGLISH_MAP = {
+    "basico": "basic", "basic": "basic", "a1": "basic", "a2": "basic", "beginner": "basic",
+    "intermediate": "B1", "intermedio": "B1", "b1": "B1", "conversational": "B1", "conversacional": "B1",
+    "b2": "B2", "upper_intermediate": "B2", "intermedio_avanzado": "B2",
+    "advanced": "advanced", "avanzado": "advanced",
+    "fluent": "fluent", "fluido": "fluent", "fluency": "fluent", "native": "fluent", "nativo": "fluent",
+    "bilingual": "bilingual", "bilingue": "bilingual", "c1": "C1", "c2": "C2",
+}
+
+
+def _evidenced(value: str, quote: str, vacancy_text: str, normalized: str) -> dict[str, Any]:
+    if normalized == "unspecified":
+        return {"value": "unspecified", "quote": "", "status": "unspecified"}
+    if verify_quote(quote, vacancy_text):
+        return {"value": normalized, "quote": quote.strip(), "status": "verified"}
+    return {"value": "unspecified", "quote": "", "status": "rejected_quote", "claimed": value, "claimed_quote": quote}
+
+
+_MODALITY_MARKERS = {
+    "remote": re.compile(r"remot|home ?office|desde casa|work from home|wfh|teletrabajo|anywhere|distributed"),
+    "hybrid": re.compile(r"h[iy]brid|dias? (?:a la semana )?(?:en|de) (?:la )?oficina|days? (?:a week )?(?:in|at) (?:the )?office|dias presenciales"),
+    "onsite": re.compile(r"presencial|on-?site|in-?office|en oficina|en sitio"),
+}
+
+
+def modality_supported(value: str, quote: str) -> bool:
+    """La cita debe decir lo que el modelo afirma. «Presencial» con «remoto» al lado no es onsite."""
+    q = _fold(quote)
+    if value == "onsite":
+        return bool(_MODALITY_MARKERS["onsite"].search(q)) and not (
+            _MODALITY_MARKERS["remote"].search(q) or _MODALITY_MARKERS["hybrid"].search(q))
+    pattern = _MODALITY_MARKERS.get(value)
+    return bool(pattern and pattern.search(q))
+
+
+def verify_facts(raw: dict, vacancy_text: str, view: ProfileView) -> dict[str, Any]:
+    facts = VacancyFactsOut.model_validate(raw)
+    out: dict[str, Any] = {"quote_failures": [], "dropped": []}
+
+    def fail(field: str, item: dict) -> None:
+        if item["status"] == "rejected_quote":
+            out["quote_failures"].append({"field": field, "claimed": item.get("claimed"), "quote": item.get("claimed_quote")})
+
+    for field, val, allowed, mapping in (
+        ("role_family", facts.role_family, {"frontend", "fullstack", "backend", "mobile", "tech_lead", "other"},
+         {"full_stack": "fullstack", "front_end": "frontend", "back_end": "backend"}),
+    ):
+        item = _evidenced(val.value, val.quote, vacancy_text, _norm_enum(val.value, allowed, mapping))
+        out[field] = item
+        fail(field, item)
+
+    mod_item = _evidenced(facts.modality.value, facts.modality.quote, vacancy_text,
+                          _norm_enum(facts.modality.value, {"remote", "hybrid", "onsite"},
+                                     {"remoto": "remote", "hibrido": "hybrid", "presencial": "onsite", "on_site": "onsite"}))
+    if mod_item["status"] == "verified" and not modality_supported(mod_item["value"], mod_item["quote"]):
+        # La cita existe pero no dice lo que el modelo afirma («Home Office» clasificado como híbrido).
+        out["quote_failures"].append({"field": "modality", "claimed": mod_item["value"], "quote": mod_item["quote"],
+                                      "reason": "la cita no respalda el valor"})
+        mod_item = {"value": "unspecified", "quote": "", "status": "unsupported_quote",
+                    "claimed": mod_item["value"], "claimed_quote": mod_item["quote"]}
+    out["modality"] = mod_item
+
+    for field, val, allowed, mapping in (
+        ("remote_scope", facts.remote_scope,
+         {"mexico", "latam", "americas", "global", "us_only", "other_only"}, None),
+    ):
+        item = _evidenced(val.value, val.quote, vacancy_text, _norm_enum(val.value, allowed, mapping))
+        out[field] = item
+        fail(field, item)
+
+    for field, val in (("title", facts.title), ("company", facts.company), ("location", facts.location)):
+        raw_v = (val.value or "").strip()
+        norm = "unspecified" if not raw_v or _fold(raw_v) == "unspecified" else raw_v
+        item = _evidenced(raw_v, val.quote, vacancy_text, norm)
+        out[field] = item
+        fail(field, item)
+
+    y = facts.years_required
+    years_item = _evidenced(str(y.years), y.quote, vacancy_text, "unspecified" if y.years is None or y.years < 0 else str(y.years))
+    if years_item["status"] == "verified":
+        years_item["value"] = float(y.years)
+    out["years_required"] = years_item
+    fail("years_required", years_item)
+
+    e = facts.english
+    level = _norm_enum(e.level, {"basic", "B1", "B2", "advanced", "fluent", "bilingual", "C1", "C2"}, _ENGLISH_MAP)
+    eng = _evidenced(e.level, e.quote, vacancy_text, level)
+    eng["requirement"] = _norm_enum(e.requirement, {"mandatory", "nice"}) if eng["status"] == "verified" else "unspecified"
+    if eng["status"] == "verified":
+        fixed, why = english_level_from_quote(eng["value"], eng["quote"])
+        if why:
+            eng["llm_value"], eng["value"], eng["override"] = eng["value"], fixed, why
+    out["english"] = eng
+    fail("english", eng)
+
+    techs: list[dict[str, Any]] = []
+    for req in facts.tech_requirements:
+        alts_kept, alts_dropped = [], []
+        for alt in req.any_of:
+            (alts_kept if alt.strip() and tech_in_text(alt, vacancy_text, view) else alts_dropped).append(alt)
+        if alts_dropped:
+            out["dropped"].append({"any_of": req.any_of, "not_in_text": alts_dropped})
+        if not alts_kept:
+            continue
+        quote_ok = verify_quote(req.quote, vacancy_text)
+        level_v = _norm_enum(req.requirement, {"mandatory", "nice"})
+        item = {
+            "any_of": alts_kept,
+            "requirement": level_v if quote_ok else "unverified",
+            "quote": req.quote.strip() if quote_ok else "",
+            "status": "verified" if quote_ok else "rejected_quote",
+        }
+        if not quote_ok:
+            out["quote_failures"].append({"field": "tech_requirements", "claimed": req.any_of, "quote": req.quote})
+        techs.append(item)
+    out["tech_requirements"] = techs
+
+    resps: list[dict[str, Any]] = []
+    for r in facts.responsibilities[:8]:
+        if not verify_quote(r.quote, vacancy_text):
+            out["quote_failures"].append({"field": "responsibilities", "claimed": r.text, "quote": r.quote})
+            continue
+        valid = [i for i in r.evidence_ids if i in view.evidence_ids]
+        invalid = [i for i in r.evidence_ids if i not in view.evidence_ids]
+        resps.append({"text": r.text, "quote": r.quote.strip(), "evidence_ids": valid, "invalid_ids": invalid})
+    out["responsibilities"] = resps
+    out["claims_total"] = 10 + len(facts.tech_requirements) + len(facts.responsibilities[:8])
+    return out
+
+
+# --------------------------------------------------------------------------- filtros duros
+
+
+def _gate(gate: str, result: str, rule: str, quote: str = "") -> dict[str, str]:
+    return {"gate": gate, "result": result, "rule": rule, "quote": quote}
+
+
+def _place_status(location: str, extra_text: str, view: ProfileView) -> str:
+    """allowed | outside | unknown."""
+    hay = _fold(f"{location} {extra_text}")
+    if any(re.search(rf"(?<![a-z]){re.escape(p)}(?![a-z])", hay) for p in view.hybrid_places):
+        return "allowed"
+    loc = _fold(location)
+    if not loc or loc == "unspecified":
+        return "unknown"
+    vague = ("estado de mexico", "edomex", "edo. mex", "mexico", "latam", "remote", "remoto")
+    if any(loc == v or loc.startswith(v) for v in vague):
+        return "unknown"
+    return "outside"
+
+
+def apply_gates(facts: dict[str, Any], view: ProfileView) -> list[dict[str, str]]:
+    gates: list[dict[str, str]] = []
+    mod, scope, loc, eng = facts["modality"], facts["remote_scope"], facts["location"], facts["english"]
+
+    if mod["value"] == "onsite":
+        gates.append(_gate("G1_modalidad", "REJECT", "Vacante 100% presencial", mod["quote"]))
+    else:
+        gates.append(_gate("G1_modalidad", "PASS", f"Modalidad: {mod['value']}", mod["quote"]))
+
+    if scope["value"] in {"us_only", "other_only"}:
+        gates.append(_gate("G2_alcance_remoto", "REJECT", f"Remoto restringido ({scope['value']})", scope["quote"]))
+    else:
+        gates.append(_gate("G2_alcance_remoto", "PASS", f"Alcance: {scope['value']}", scope["quote"]))
+
+    if mod["value"] == "hybrid":
+        place = _place_status(loc["value"] if loc["status"] == "verified" else "", mod["quote"], view)
+        if place == "outside":
+            gates.append(_gate("G3_hibrido", "REJECT", f"Híbrido fuera de las zonas permitidas: {loc['value']}", loc["quote"]))
+        else:
+            gates.append(_gate("G3_hibrido", "PASS" if place == "allowed" else "UNKNOWN",
+                               f"Híbrido, lugar {place}", loc.get("quote", "")))
+
+    if eng["status"] == "verified" and eng["value"] in _ENGLISH_REJECT and eng["requirement"] == "mandatory":
+        gates.append(_gate("G4_ingles", "REJECT", f"Inglés {eng['value']} obligatorio", eng["quote"]))
+    else:
+        gates.append(_gate("G4_ingles", "PASS", f"Inglés {eng['value']} ({eng.get('requirement')})", eng["quote"]))
+
+    tech_gate = None
+    for req in facts["tech_requirements"]:
+        if req["requirement"] != "mandatory":
+            continue
+        fams = [view.non_professional.get(_resolve(a, view)) for a in req["any_of"]]
+        if not all(fams):
+            continue
+        mine = [t for t in view.core_techs if tech_in_text(t, req["quote"], view)]
+        if mine:
+            # La misma frase nombra tecnologías tuyas: no se puede saber si es «y» u «o».
+            tech_gate = tech_gate or _gate(
+                "G5_tecnologia", "UNKNOWN",
+                f"Pide {', '.join(req['any_of'])} en la misma frase que {', '.join(mine[:3])}: «y/o» ambiguo",
+                req["quote"])
+            continue
+        tech_gate = _gate("G5_tecnologia", "REJECT",
+                          f"Obligatorio sin alternativa aceptable: {', '.join(req['any_of'])}", req["quote"])
+        break
+    gates.append(tech_gate or _gate("G5_tecnologia", "PASS", "Sin tecnología obligatoria no profesional"))
+    return gates
+
+
+# --------------------------------------------------------------------------- puntaje
+
+
+# Conceptos genéricos que una vacante pide sin nombrar una tecnología. Cuentan si el perfil
+# tiene alguna de las tecnologías concretas de la derecha (comparadas por prefijo canónico).
+CONCEPTS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+    (("relational", "sqldatabase", "basesdedatosrelacional", "rdbms"),
+     ("postgresql", "mysql", "sql")),
+    (("nosql", "nonrelational", "norelacional"), ("mongodb", "mongoose")),
+    (("cloud", "nube", "cloudplatform", "cloudbased", "cloudnative", "aws", "amazonwebservices"), ("aws",)),
+    (("devops",), ("cicd", "docker", "githubaction")),
+    (("cicd", "continuousintegration", "integracioncontinua"), ("cicd", "githubaction", "bitrise", "awscodepipeline")),
+    (("automatedtest", "unittest", "pruebasunitaria", "testing", "tests", "pruebasautomatizada"),
+     ("jest", "unittesting", "karma", "jasmine", "e2e", "tdd")),
+    (("rest", "restapi", "apirest", "apisrest", "apiintegration", "integraciondeapi", "consumodeservicio", "webservice",
+      "api", "apis", "serviciosrest", "serviciorest", "restservice", "webapi"),
+     ("restapis",)),
+    (("microservice", "microservicio"), ("microservicesarchitecture",)),
+    (("statemanagement", "manejodeestado"), ("redux", "ngrx", "zustand", "mobx")),
+]
+
+
+# Claves cortas que solo valen como palabra completa («cloud» sí, «cloudflare» no).
+_CONCEPT_EXACT = {"aws", "rest", "cloud", "nube", "tests", "testing", "api", "apis", "devops"}
+
+
+def _concept_key_hits(c: str, key: str) -> bool:
+    # Claves largas también dentro del nombre: «pipelinesdecicd», «nosqldatabase».
+    return c == key or (key not in _CONCEPT_EXACT and (c.startswith(key) or (len(key) >= 4 and key in c)))
+
+
+def _concept_credit(c: str, view: ProfileView) -> Optional[str]:
+    for keys, mine in CONCEPTS:
+        if any(_concept_key_hits(c, k) for k in keys):
+            hit = sorted(y for y in view.yours if any(y.startswith(m) for m in mine))
+            if hit:
+                return ", ".join(hit[:3])
+    return None
+
+
+def _credit_single(alt: str, view: ProfileView) -> tuple[float, str]:
+    from .tech_equivalence import equivalents_of
+
+    c = _resolve(alt, view)
+    if not c:
+        return 0.0, "falta"
+    if c in view.yours:
+        return 1.0, "directa"
+    if "aws" + c in view.yours:  # «EC2», «Lambda», «S3» escritos sin el prefijo AWS
+        return 1.0, f"directa (AWS {alt})"
+    if c not in view.non_professional:
+        concept = _concept_credit(c, view)
+        if concept:
+            return 1.0, f"concepto ({concept})"
+        # «Cloud Messaging» ⊂ «Firebase Cloud Messaging»: nombre parcial, crédito parcial.
+        if len(c) >= 6:
+            longer = sorted(y for y in view.yours if c in y)
+            if longer:
+                return 0.75, f"nombre parcial ({longer[0]})"
+        # Un servicio AWS que no has usado, teniendo experiencia en otros servicios AWS.
+        if c.startswith("aws") and len(c) > 3 and any(y.startswith("aws") for y in view.yours):
+            return 0.5, "misma nube (AWS)"
+    eq = equivalents_of(alt, view.master)
+    if eq:
+        return 0.5, f"equivalencia ({', '.join(eq[:3])})"
+    return 0.0, "falta"
+
+
+# «+» solo separa entre espacios: «ES6+» y «C++» no se parten.
+_ALL_OF = re.compile(r"\s+(?:and|y|&|\+)\s+", re.IGNORECASE)
+
+
+def _credit(alt: str, view: ProfileView) -> tuple[float, str]:
+    """Crédito de una alternativa. «Node and React» exige ambas; «CSS/SCSS» acepta cualquiera."""
+    alt = re.sub(r"\s*\((?:es\d+\+?|v?\d[\d.x+]*)\)", "", alt, flags=re.IGNORECASE)  # «JavaScript (ES6+)»
+    parts = [p for p in _ALL_OF.split(alt) if p.strip()]
+    if len(parts) > 1:
+        scored = [_credit(p, view) for p in parts]
+        avg = sum(s for s, _ in scored) / len(scored)
+        return avg, "todas de: " + "; ".join(f"{p}={s:g}" for p, (s, _) in zip(parts, scored))
+    alt = re.sub(r"\bCI\s*/\s*CD\b", "CI-CD", alt, flags=re.IGNORECASE)  # «pipelines de CI/CD» no son dos opciones
+    options = [p for p in re.split(r"\s*/\s*", alt) if p.strip()]
+    if len(options) > 1:
+        return max((_credit_single(o, view) for o in options), key=lambda x: x[0])
+    return _credit_single(alt, view)
+
+
+def _req_credit(req: dict[str, Any], view: ProfileView) -> tuple[float, str, str]:
+    best = (0.0, "falta", req["any_of"][0])
+    for alt in req["any_of"]:
+        cr, how = _credit(alt, view)
+        if cr > best[0]:
+            best = (cr, how, alt)
+    return best
+
+
+_ROLE_POINTS_IF_NOT_OWNED = {"frontend": 7, "fullstack": 7, "tech_lead": 7, "backend": 4, "mobile": 4, "other": 0}
+
+
+def score_components(facts: dict[str, Any], view: ProfileView) -> dict[str, dict[str, Any]]:
+    comp: dict[str, dict[str, Any]] = {}
+
+    reqs = facts["tech_requirements"]
+    # «unspecified» (el modelo no distinguió) cuenta como requisito para el puntaje, nunca para filtros.
+    core = [r for r in reqs if r["requirement"] in {"mandatory", "unverified", "unspecified"}]
+    nice = [r for r in reqs if r["requirement"] == "nice"]
+    basis = core or nice
+    if basis:
+        details = []
+        total = 0.0
+        for r in basis:
+            cr, how, alt = _req_credit(r, view)
+            total += cr
+            details.append({"any_of": r["any_of"], "credit": cr, "via": how, "best": alt, "requirement": r["requirement"]})
+        pts = WEIGHTS["T"] * total / len(basis)
+        verified = any(r["status"] == "verified" for r in basis)
+        comp["T"] = {"points": pts, "conf": 1.0 if verified else 0.0, "detail": details,
+                     "note": "" if core else "Sin requisitos obligatorios: se usaron los deseables"}
+    else:
+        comp["T"] = {"points": WEIGHTS["T"] / 2, "conf": 0.5, "detail": [], "note": "Sin tecnologías extraídas"}
+
+    if nice and core:
+        cr_sum = sum(_req_credit(r, view)[0] for r in nice)
+        comp["N"] = {"points": WEIGHTS["N"] * cr_sum / len(nice), "conf": 1.0,
+                     "detail": [{"any_of": r["any_of"], "credit": _req_credit(r, view)[0]} for r in nice]}
+    else:
+        comp["N"] = {"points": WEIGHTS["N"], "conf": 1.0, "detail": [], "note": "Sin deseables aparte"}
+
+    rf = facts["role_family"]
+    title = facts.get("title") or {}
+    if rf["status"] != "verified" and title.get("status") == "verified":
+        # El modelo no clasificó el rol: se deduce del título verificado («Ingeniero Líder … JavaScript»).
+        fams = _role_families_from_titles([title["value"]])
+        if fams:
+            best = max(fams, key=lambda f: 10 if f in view.families else _ROLE_POINTS_IF_NOT_OWNED.get(f, 0))
+            rf = {"value": best, "quote": title.get("quote", ""), "status": "verified", "from": "title"}
+    if rf["status"] != "verified":
+        comp["R1"] = {"points": 5.0, "conf": 0.5 if rf["status"] == "unspecified" else 0.0, "detail": rf["value"]}
+    elif rf["value"] in view.families:
+        comp["R1"] = {"points": 10.0, "conf": 1.0, "detail": rf["value"]}
+    else:
+        comp["R1"] = {"points": float(_ROLE_POINTS_IF_NOT_OWNED.get(rf["value"], 0)), "conf": 1.0, "detail": rf["value"]}
+    if rf.get("from") == "title":
+        comp["R1"]["detail"] = f"{rf['value']} (deducido del título)"
+
+    yr = facts["years_required"]
+    if yr["status"] != "verified":
+        comp["R2"] = {"points": 7.0, "conf": 0.5 if yr["status"] == "unspecified" else 0.0, "detail": "no especificado"}
+    else:
+        req_y = float(yr["value"])
+        pts = 10.0 if req_y <= view.years else 6.0 if req_y <= view.years + 1 else 0.0
+        comp["R2"] = {"points": pts, "conf": 1.0, "detail": f"pide {req_y:g}, tienes {view.years:g}"}
+
+    eng = facts["english"]
+    if eng["status"] != "verified" or eng["value"] not in _ENGLISH_REJECT:
+        comp["L"] = {"points": 10.0, "conf": 1.0 if eng["status"] == "verified" else 0.5 if eng["status"] == "unspecified" else 0.0,
+                     "detail": eng["value"]}
+    else:
+        comp["L"] = {"points": 6.0, "conf": 1.0, "detail": f"{eng['value']} ({eng['requirement']})"}
+
+    mod, scope, loc = facts["modality"], facts["remote_scope"], facts["location"]
+    if mod["value"] == "remote":
+        if scope["value"] in {"mexico", "latam", "americas"}:
+            m, conf = 10.0, 1.0
+        elif scope["value"] == "global":
+            m, conf = 8.0, 1.0
+        else:
+            m, conf = 5.0, 0.5
+    elif mod["value"] == "hybrid":
+        place = _place_status(loc["value"] if loc["status"] == "verified" else "", mod["quote"], view)
+        m, conf = (8.0, 1.0) if place == "allowed" else (5.0, 0.5)
+    else:
+        m, conf = 5.0, 0.5 if mod["status"] == "unspecified" else 0.0
+    comp["M"] = {"points": m, "conf": conf, "detail": f"{mod['value']} / {scope['value']} / {loc['value']}"}
+
+    resps = facts["responsibilities"]
+    if resps:
+        covered = sum(1 for r in resps if r["evidence_ids"])
+        comp["D"] = {"points": WEIGHTS["D"] * covered / len(resps), "conf": 1.0,
+                     "detail": f"{covered}/{len(resps)} con evidencia en el perfil"}
+    else:
+        comp["D"] = {"points": 5.0, "conf": 0.5, "detail": "sin responsabilidades verificadas"}
+
+    for k, v in comp.items():
+        v["max"] = WEIGHTS[k]
+        v["points"] = round(float(v["points"]), 2)
+    return comp
+
+
+def decide(fit_score: float, confidence: float, gates: list[dict[str, str]], quote_failure_ratio: float = 0.0,
+           *, talent_pool: bool = False) -> str:
+    """Decisión de admisión. La compuerta es estricta: 85.0 no pasa, 85.1 sí."""
+    if any(g["result"] == "REJECT" for g in gates):
+        return DECISION_REJECTED_GATE
+    if talent_pool:
+        return DECISION_REVIEW  # no es una vacante abierta: sus «requisitos» son ejemplos, no se puntúan
+    if not round(fit_score, 1) > THRESHOLD:
+        return DECISION_REJECTED_SCORE
+    if confidence < MIN_CONFIDENCE or quote_failure_ratio > MAX_QUOTE_FAILURE_RATIO:
+        return DECISION_REVIEW
+    if any(g["result"] == "UNKNOWN" for g in gates):
+        return DECISION_REVIEW  # un filtro no se pudo resolver: no se rechaza, pero tampoco se admite solo
+    return DECISION_ADMITTED
+
+
+# --------------------------------------------------------------------------- orquestación
+
+
+_NONPROF_TITLE = re.compile(
+    r"^\s*(?:sr\.?|senior|ssr\.?|semi[- ]?senior|jr\.?|junior|mid|lead|principal|staff)?\s*"
+    r"(java|c#|\.net|dotnet)\s+(?:developer|engineer|programmer|desarrollador|ingeniero|dev)\b",
+    re.IGNORECASE,
+)
+_YOUR_CORE = ("javascript", "typescript", "node", "react", "angular", "nest")
+
+
+def prefilter(vacancy_text: str) -> Optional[dict[str, Any]]:
+    """Decisión sin LLM solo cuando no hay ambigüedad. None = hay que extraer."""
+    text = (vacancy_text or "").strip()
+    if len(text) < MIN_TEXT_CHARS:
+        return {"decision": DECISION_INSUFFICIENT, "gates": [], "note": f"Texto de {len(text)} caracteres"}
+    first = text.split("\n", 1)[0].strip()
+    m = _NONPROF_TITLE.match(first)
+    if m:
+        tokens = {canon_tech(t) for t in re.split(r"[\s,;/()|]+", _fold(text)) if t}
+        if not any(any(tok.startswith(c) for tok in tokens) for c in _YOUR_CORE):
+            gate = _gate("G5_tecnologia", "REJECT", f"Título {m.group(1)} sin ninguna tecnología del perfil", first)
+            return {"decision": DECISION_REJECTED_GATE, "gates": [gate], "note": "prefiltro por título"}
+    return None
+
+
+def evaluate_text(
+    vacancy_text: str,
+    master: dict,
+    extract: Optional[ExtractFn],
+    *,
+    llm_meta: Optional[dict] = None,
+) -> dict[str, Any]:
+    """Evalúa una vacante. Nunca lanza: los errores quedan en ``decision=ERROR``."""
+    from .llm.parse_json import parse_json_object
+
+    base = _base(vacancy_text, llm_meta)
+    pre = prefilter(vacancy_text)
+    if pre:
+        return {**base, "prefilter": True, "decision": pre["decision"], "fit_score": None, "confidence": None,
+                "gates": pre["gates"], "components": {}, "facts": {}, "note": pre["note"]}
+    if extract is None:
+        return {**base, "decision": DECISION_ERROR, "fit_score": None, "confidence": None, "gates": [],
+                "components": {}, "facts": {}, "error": "No hay backend LLM configurado para extraer"}
+    raw: Any = None
+    try:
+        raw = parse_json_object(extract(build_extraction_prompt(vacancy_text, master)), context="evaluador")
+        return score_extraction(raw, vacancy_text, master, llm_meta=llm_meta)
+    except Exception as exc:  # noqa: BLE001 — el modo sombra nunca debe romper el flujo
+        return {**base, "decision": DECISION_ERROR, "fit_score": None, "confidence": None, "gates": [],
+                "components": {}, "facts": {}, "raw_extraction": raw,
+                "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+
+
+def _base(vacancy_text: str, llm_meta: Optional[dict]) -> dict[str, Any]:
+    return {
+        "scoring_version": SCORING_VERSION,
+        "extractor_version": EXTRACTOR_VERSION,
+        "threshold": THRESHOLD,
+        "content_hash": content_hash(vacancy_text),
+        "llm": llm_meta or {},
+        "prefilter": False,
+    }
+
+
+def score_extraction(raw: dict, vacancy_text: str, master: dict, *, llm_meta: Optional[dict] = None,
+                     extractor_version: Optional[str] = None) -> dict[str, Any]:
+    """Verifica y puntúa una extracción ya hecha. Sirve para re-puntuar sin volver a llamar al LLM."""
+    view = build_profile_view(master)
+    facts = verify_facts(raw, vacancy_text, view)
+    gates = apply_gates(facts, view)
+    pool = talent_pool_quote(vacancy_text)
+    if pool:
+        # En un talent pool la lista de tecnologías son ejemplos («may include»), no requisitos:
+        # G5 no rechaza. Inglés, modalidad y ubicación sí siguen aplicando.
+        gates = [_gate(g["gate"], "UNKNOWN", g["rule"] + " (listado de talento: ejemplo, no requisito)", g["quote"])
+                 if g["gate"] == "G5_tecnologia" and g["result"] == "REJECT" else g for g in gates]
+        gates.append(_gate("G0_vacante_activa", "UNKNOWN", "Listado de talento, no una vacante abierta", pool))
+    comps = score_components(facts, view)
+    fit = round(sum(c["points"] for c in comps.values()), 1)
+    conf = round(sum(c["conf"] for k, c in comps.items() if k != "N") / (len(comps) - 1), 2)
+    ratio = len(facts["quote_failures"]) / max(1, facts["claims_total"])
+    base = _base(vacancy_text, llm_meta)
+    if extractor_version:
+        base["extractor_version"] = extractor_version
+    return {**base, "decision": decide(fit, conf, gates, ratio, talent_pool=bool(pool)), "fit_score": fit, "confidence": conf,
+            "gates": gates, "components": comps, "facts": facts, "quote_failure_ratio": round(ratio, 2),
+            "title": facts["title"]["value"], "company": facts["company"]["value"], "raw_extraction": raw}
+
+
+def default_extractor() -> tuple[Optional[ExtractFn], dict]:
+    """Extractor con el backend LLM configurado (o None si no hay credenciales)."""
+    from .llm import get_cv_llm_backend
+
+    try:
+        backend = get_cv_llm_backend()
+    except Exception:  # noqa: BLE001
+        return None, {}
+    if not backend.is_configured() or not hasattr(backend, "complete_json"):
+        return None, {}
+
+    def run(prompt: str) -> str:
+        return backend.complete_json(prompt, VacancyFactsOut, kind="evaluate", max_tokens=4096)
+
+    return run, {"provider": backend.provider_id, "model": backend.model_id}
+
+
+def summarize(result: dict[str, Any]) -> str:
+    """Una línea legible con la decisión y sus motivos."""
+    rejects = [f"{g['gate']}: {g['rule']}" for g in result.get("gates") or [] if g["result"] == "REJECT"]
+    head = f"{result['decision']} fit={result.get('fit_score')} conf={result.get('confidence')}"
+    return head + (" · " + " | ".join(rejects) if rejects else "")
+
+
+def to_json(result: dict[str, Any]) -> str:
+    return json.dumps(result, ensure_ascii=False)

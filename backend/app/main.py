@@ -46,6 +46,7 @@ from .cv_queue import (
     stop_queue_worker,
     wait_for_job,
 )
+from .evaluation_routes import router as evaluation_router, schedule_shadow_evaluation
 from .extension_routes import router as extension_router
 from .fetch_vacancy import text_from_url
 from .llm import (
@@ -146,6 +147,7 @@ app.add_middleware(
 )
 
 app.include_router(extension_router)
+app.include_router(evaluation_router)
 
 def _kb_dir() -> Path:
     return profile_kb_dir()
@@ -406,11 +408,16 @@ def _history_from_queue(job) -> HistorySummaryOut:
 async def enqueue_cv(body: VacancyRequest) -> QueueEnqueueOut:
     """Encola la vacante en el lote (auto a 5, o flush manual)."""
     try:
-        return enqueue_optimize(
+        out = enqueue_optimize(
             body.vacancy_text or "",
             vacancy_url=body.vacancy_url,
             company_name=body.company_name,
         )
+        # Modo sombra (CV_EVALUATOR_SHADOW=1): evalúa en segundo plano; no cambia la respuesta.
+        schedule_shadow_evaluation(
+            body.vacancy_text or "", vacancy_url=body.vacancy_url, company_name=body.company_name
+        )
+        return out
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:

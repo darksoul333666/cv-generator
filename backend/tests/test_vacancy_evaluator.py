@@ -1,0 +1,659 @@
+"""Evaluador de vacantes en modo sombra: filtros, citas, puntaje, almacenamiento y endpoints.
+
+El LLM se sustituye por un extractor falso que devuelve hechos fijos. Lo que se prueba es lo
+que hace el código con esos hechos: verificar citas, aplicar filtros y calcular el puntaje.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app import evaluation_store
+from app.profile_store import read_profile
+from app.vacancy_evaluator import (
+    DECISION_ADMITTED,
+    DECISION_ERROR,
+    DECISION_INSUFFICIENT,
+    DECISION_REJECTED_GATE,
+    DECISION_REJECTED_SCORE,
+    DECISION_REVIEW,
+    SCORING_VERSION,
+    build_profile_view,
+    canon_tech,
+    decide,
+    evaluate_text,
+    verify_quote,
+)
+
+
+@pytest.fixture(autouse=True)
+def _store(tmp_path, monkeypatch):
+    monkeypatch.setenv("CV_EVALUATIONS_FILE", str(tmp_path / "evals.jsonl"))
+    monkeypatch.delenv("CV_EVALUATOR_SHADOW", raising=False)
+
+
+@pytest.fixture(scope="module")
+def master():
+    return read_profile()
+
+
+BASE_TEXT = (
+    "Senior Frontend Developer\nAcme Corp\n"
+    "Trabajo 100% remoto para candidatos en México.\n"
+    "Requisitos: 5 años de experiencia. React y TypeScript indispensables.\n"
+    "Responsabilidades: construir dashboards financieros con React; mejorar el rendimiento de tablas.\n"
+    "Inglés intermedio B1.\n"
+)
+
+
+def ev(value="unspecified", quote=""):
+    return {"value": value, "quote": quote}
+
+
+def facts(**over):
+    base = {
+        "title": ev("Senior Frontend Developer", "Senior Frontend Developer"),
+        "company": ev("Acme Corp", "Acme Corp"),
+        "role_family": ev("frontend", "Senior Frontend Developer"),
+        "years_required": {"years": 5, "quote": "5 años de experiencia"},
+        "modality": ev("remote", "100% remoto"),
+        "remote_scope": ev("mexico", "candidatos en México"),
+        "location": ev(),
+        "english": {"level": "B1", "requirement": "mandatory", "quote": "Inglés intermedio B1"},
+        "tech_requirements": [
+            {"any_of": ["React"], "requirement": "mandatory", "quote": "React y TypeScript indispensables"},
+            {"any_of": ["TypeScript"], "requirement": "mandatory", "quote": "React y TypeScript indispensables"},
+        ],
+        "responsibilities": [
+            {"text": "dashboards", "quote": "construir dashboards financieros con React", "evidence_ids": ["exp_grainchain"]},
+            {"text": "rendimiento", "quote": "mejorar el rendimiento de tablas", "evidence_ids": ["exp_lumston"]},
+        ],
+    }
+    base.update(over)
+    return base
+
+
+def fake(payload, calls=None):
+    def run(prompt: str) -> str:
+        if calls is not None:
+            calls.append(prompt)
+        return json.dumps(payload, ensure_ascii=False)
+
+    return run
+
+
+def gate(result, name):
+    return next(g for g in result["gates"] if g["gate"] == name)
+
+
+# --------------------------------------------------------------------------- caso base
+
+
+def test_strong_match_is_admitted_with_evidence(master):
+    r = evaluate_text(BASE_TEXT, master, fake(facts()))
+    assert r["decision"] == DECISION_ADMITTED
+    assert r["fit_score"] > 85
+    assert r["scoring_version"] == SCORING_VERSION
+    assert all(g["result"] == "PASS" for g in r["gates"])
+    assert r["facts"]["quote_failures"] == []
+    assert r["components"]["T"]["points"] == 45
+
+
+# --------------------------------------------------------------------------- regla 4.3 de tecnologías
+
+
+def tech_case(text_line: str, reqs: list[dict]):
+    text = BASE_TEXT + text_line + "\n"
+    return text, facts(tech_requirements=reqs)
+
+
+@pytest.mark.parametrize(
+    "line,reqs,expected",
+    [
+        ("Backend: JavaScript, Java o C#.",
+         [{"any_of": ["JavaScript", "Java", "C#"], "requirement": "mandatory", "quote": "JavaScript, Java o C#"}], "PASS"),
+        ("Lenguaje: TypeScript o Java.",
+         [{"any_of": ["TypeScript", "Java"], "requirement": "mandatory", "quote": "TypeScript o Java"}], "PASS"),
+        ("APIs con Node.js o .NET.",
+         [{"any_of": ["Node.js", ".NET"], "requirement": "mandatory", "quote": "Node.js o .NET"}], "PASS"),
+        ("TypeScript indispensable. Java deseable.",
+         [{"any_of": ["TypeScript"], "requirement": "mandatory", "quote": "TypeScript indispensable"},
+          {"any_of": ["Java"], "requirement": "nice", "quote": "Java deseable"}], "PASS"),
+        ("Java obligatorio.",
+         [{"any_of": ["Java"], "requirement": "mandatory", "quote": "Java obligatorio"}], "REJECT"),
+        ("C# indispensable.",
+         [{"any_of": ["C#"], "requirement": "mandatory", "quote": "C# indispensable"}], "REJECT"),
+        (".NET obligatorio.",
+         [{"any_of": [".NET"], "requirement": "mandatory", "quote": ".NET obligatorio"}], "REJECT"),
+        ("Python obligatorio para scripts.",  # fit-v6: Python es profesional
+         [{"any_of": ["Python"], "requirement": "mandatory", "quote": "Python obligatorio"}], "PASS"),
+        ("Flask obligatorio.",  # no está en el perfil: resta puntaje, pero no rechaza por filtro
+         [{"any_of": ["Flask"], "requirement": "mandatory", "quote": "Flask obligatorio"}], "PASS"),
+        ("Spring Boot indispensable.",
+         [{"any_of": ["Spring Boot"], "requirement": "mandatory", "quote": "Spring Boot indispensable"}], "REJECT"),
+    ],
+)
+def test_tech_rules_from_spec(master, line, reqs, expected):
+    text, payload = tech_case(line, reqs)
+    r = evaluate_text(text, master, fake(payload))
+    g = gate(r, "G5_tecnologia")
+    assert g["result"] == expected, (line, g)
+    if expected == "REJECT":
+        assert r["decision"] == DECISION_REJECTED_GATE
+        assert g["quote"] and verify_quote(g["quote"], text)
+
+
+def test_java_in_skills_does_not_count_as_yours(master):
+    view = build_profile_view(master)
+    assert canon_tech("Java") not in view.yours
+    assert canon_tech("JavaScript (ES6+)") in view.yours
+    assert canon_tech("NodeJS") == canon_tech("Node.js")
+
+
+# --------------------------------------------------------------------------- citas inventadas
+
+
+def test_invented_quote_cannot_reject(master):
+    """El modelo dice «Java obligatorio» con una cita que no está en el texto: no se rechaza."""
+    text = BASE_TEXT + "Se valora conocer Java.\n"
+    payload = facts(tech_requirements=[
+        {"any_of": ["Java"], "requirement": "mandatory", "quote": "Java es obligatorio para el puesto"},
+        {"any_of": ["React"], "requirement": "mandatory", "quote": "React y TypeScript indispensables"},
+    ])
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G5_tecnologia")["result"] == "PASS"
+    assert any(f["field"] == "tech_requirements" for f in r["facts"]["quote_failures"])
+    java = next(t for t in r["facts"]["tech_requirements"] if t["any_of"] == ["Java"])
+    assert java["requirement"] == "unverified"
+
+
+def test_invented_technology_is_dropped(master):
+    """Kubernetes no aparece en el texto: se descarta aunque el modelo lo liste."""
+    payload = facts(tech_requirements=facts()["tech_requirements"] + [
+        {"any_of": ["Kubernetes"], "requirement": "mandatory", "quote": "Kubernetes indispensable"},
+    ])
+    r = evaluate_text(BASE_TEXT, master, fake(payload))
+    assert all("Kubernetes" not in t["any_of"] for t in r["facts"]["tech_requirements"])
+    assert r["facts"]["dropped"] == [{"any_of": ["Kubernetes"], "not_in_text": ["Kubernetes"]}]
+    assert r["components"]["T"]["points"] == 45
+
+
+def test_invented_alternative_is_dropped_and_gate_applies(master):
+    """El texto dice «Java obligatorio»; el modelo agrega «o Node.js», que no existe en el texto."""
+    text = BASE_TEXT.replace("React y TypeScript indispensables", "Java obligatorio") + "Frontend con React.\n"
+    payload = facts(tech_requirements=[
+        {"any_of": ["Java", "Node.js"], "requirement": "mandatory", "quote": "Java obligatorio"},
+    ])
+    r = evaluate_text(text, master, fake(payload))
+    assert r["facts"]["dropped"][0]["not_in_text"] == ["Node.js"]
+    assert gate(r, "G5_tecnologia")["result"] == "REJECT"
+
+
+def test_invented_onsite_quote_does_not_reject(master):
+    payload = facts(modality=ev("onsite", "Trabajo 100% presencial en oficina"))
+    r = evaluate_text(BASE_TEXT, master, fake(payload))
+    assert gate(r, "G1_modalidad")["result"] == "PASS"
+    assert r["facts"]["modality"]["status"] == "rejected_quote"
+
+
+def test_invented_evidence_ids_do_not_count(master):
+    payload = facts(responsibilities=[
+        {"text": "dashboards", "quote": "construir dashboards financieros con React", "evidence_ids": ["exp_inventada"]},
+    ])
+    r = evaluate_text(BASE_TEXT, master, fake(payload))
+    resp = r["facts"]["responsibilities"][0]
+    assert resp["evidence_ids"] == [] and resp["invalid_ids"] == ["exp_inventada"]
+    assert r["components"]["D"]["points"] == 0
+
+
+def test_many_invented_quotes_send_to_review(master):
+    bad = ev("frontend", "cita que no existe en ningún lado")
+    payload = facts(role_family=bad, title=bad, company=bad, modality=bad, remote_scope=bad)
+    r = evaluate_text(BASE_TEXT, master, fake(payload))
+    assert r["decision"] in {DECISION_REVIEW, DECISION_REJECTED_SCORE}
+    assert r["decision"] != DECISION_ADMITTED
+
+
+def test_quote_verification_tolerates_spacing_and_case_only():
+    text = "Requisitos:\n  React   y TypeScript  INDISPENSABLES."
+    assert verify_quote("react y typescript indispensables", text)
+    assert verify_quote("Requisitos: … TypeScript", text)
+    assert not verify_quote("React y Angular indispensables", text)
+    assert not verify_quote("ab", text)
+
+
+# --------------------------------------------------------------------------- modalidad ambigua
+
+
+def test_remote_without_country_passes_with_lower_confidence(master):
+    text = BASE_TEXT.replace("Trabajo 100% remoto para candidatos en México.", "Remote position.")
+    payload = facts(modality=ev("remote", "Remote position"), remote_scope=ev())
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G2_alcance_remoto")["result"] == "PASS"
+    assert r["components"]["M"]["points"] == 5
+    assert r["confidence"] < 1
+
+
+def test_us_company_without_restriction_is_not_us_only(master):
+    text = BASE_TEXT + "We are a US-based startup hiring remotely.\n"
+    payload = facts(remote_scope=ev("global", "hiring remotely"))
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G2_alcance_remoto")["result"] == "PASS"
+
+
+def test_us_only_with_explicit_quote_is_rejected(master):
+    text = BASE_TEXT + "Candidates must reside in the United States.\n"
+    payload = facts(remote_scope=ev("us_only", "must reside in the United States"))
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G2_alcance_remoto")["result"] == "REJECT"
+    assert r["decision"] == DECISION_REJECTED_GATE
+
+
+@pytest.mark.parametrize(
+    "city,expected",
+    [("Ciudad de México", "PASS"), ("Naucalpan, Edo. Méx.", "PASS"), ("Xalapa, Veracruz", "PASS"),
+     ("Puebla", "PASS"), ("Guadalajara, Jalisco", "REJECT"), ("Monterrey", "REJECT")],
+)
+def test_hybrid_places(master, city, expected):
+    text = BASE_TEXT.replace("Trabajo 100% remoto para candidatos en México.", f"Esquema híbrido en {city}.")
+    payload = facts(modality=ev("hybrid", "Esquema híbrido"), remote_scope=ev(), location=ev(city, city))
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G3_hibrido")["result"] == expected
+
+
+def test_hybrid_without_city_is_not_rejected(master):
+    text = BASE_TEXT.replace("Trabajo 100% remoto para candidatos en México.", "Modalidad híbrida, 2 días en oficina.")
+    payload = facts(modality=ev("hybrid", "Modalidad híbrida"), remote_scope=ev(), location=ev())
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G3_hibrido")["result"] == "UNKNOWN"
+    assert r["decision"] != DECISION_REJECTED_GATE
+
+
+def test_explicit_onsite_is_rejected(master):
+    text = BASE_TEXT.replace("Trabajo 100% remoto para candidatos en México.", "Trabajo 100% presencial en Monterrey.")
+    payload = facts(modality=ev("onsite", "100% presencial"), remote_scope=ev())
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G1_modalidad")["result"] == "REJECT"
+
+
+# --------------------------------------------------------------------------- inglés
+
+
+@pytest.mark.parametrize(
+    "line,level,req,expected",
+    [
+        ("Inglés C1 indispensable.", "C1", "mandatory", "REJECT"),
+        ("Fluent English required.", "fluent", "mandatory", "REJECT"),
+        ("Inglés avanzado obligatorio.", "avanzado", "mandatory", "REJECT"),
+        ("Inglés avanzado deseable.", "advanced", "nice", "PASS"),
+        ("Inglés B2 requerido.", "B2", "mandatory", "PASS"),
+        ("English: conversational.", "conversational", "mandatory", "PASS"),
+    ],
+)
+def test_english_rules(master, line, level, req, expected):
+    text = BASE_TEXT.replace("Inglés intermedio B1.", line)
+    payload = facts(english={"level": level, "requirement": req, "quote": line.rstrip(".")})
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G4_ingles")["result"] == expected
+
+
+def test_nice_to_have_advanced_english_lowers_score(master):
+    text = BASE_TEXT.replace("Inglés intermedio B1.", "Inglés avanzado deseable.")
+    payload = facts(english={"level": "advanced", "requirement": "nice", "quote": "Inglés avanzado deseable"})
+    r = evaluate_text(text, master, fake(payload))
+    assert r["components"]["L"]["points"] == 6
+
+
+# --------------------------------------------------------------------------- información incompleta
+
+
+def test_very_short_text_is_insufficient_without_llm(master):
+    calls: list[str] = []
+    r = evaluate_text("Frontend Developer React", master, fake(facts(), calls))
+    assert r["decision"] == DECISION_INSUFFICIENT
+    assert calls == []
+
+
+def test_sparse_vacancy_is_not_admitted(master):
+    text = "React Developer\nBuscamos desarrollador React para proyecto de e-commerce. Contáctanos para más información."
+    payload = {
+        "title": ev("React Developer", "React Developer"), "company": ev(), "role_family": ev("frontend", "React Developer"),
+        "years_required": {"years": -1, "quote": ""}, "modality": ev(), "remote_scope": ev(), "location": ev(),
+        "english": {"level": "unspecified", "requirement": "unspecified", "quote": ""},
+        "tech_requirements": [{"any_of": ["React"], "requirement": "mandatory", "quote": "desarrollador React"}],
+        "responsibilities": [],
+    }
+    r = evaluate_text(text, master, fake(payload))
+    assert r["decision"] in {DECISION_REVIEW, DECISION_REJECTED_SCORE}
+    assert r["confidence"] < 0.8
+
+
+def test_no_tech_extracted_gives_half_credit(master):
+    r = evaluate_text(BASE_TEXT, master, fake(facts(tech_requirements=[])))
+    assert r["components"]["T"]["points"] == 22.5
+    assert r["decision"] != DECISION_ADMITTED
+
+
+def test_title_prefilter_skips_llm(master):
+    calls: list[str] = []
+    text = "Senior Java Developer\nSpring Boot, microservicios, Oracle, Kafka. 6 años de experiencia. Remoto LATAM."
+    r = evaluate_text(text, master, fake(facts(), calls))
+    assert r["decision"] == DECISION_REJECTED_GATE and r["prefilter"] is True
+    assert calls == []
+
+
+def test_title_prefilter_defers_when_js_is_mentioned(master):
+    calls: list[str] = []
+    text = "Java Developer\nBackend en Java o Node.js, frontend con React. Remoto para México, 5 años."
+    evaluate_text(text, master, fake(facts(), calls))
+    assert len(calls) == 1
+
+
+def test_llm_failure_is_recorded_not_raised(master):
+    def boom(prompt):
+        raise RuntimeError("429 quota")
+
+    r = evaluate_text(BASE_TEXT, master, boom)
+    assert r["decision"] == DECISION_ERROR and "429" in r["error"]
+
+
+def test_malformed_llm_json_is_error(master):
+    r = evaluate_text(BASE_TEXT, master, lambda p: '{"title": 3}')
+    assert r["decision"] == DECISION_ERROR
+
+
+def test_no_backend_is_error(master):
+    r = evaluate_text(BASE_TEXT, master, None)
+    assert r["decision"] == DECISION_ERROR
+
+
+# --------------------------------------------------------------------------- umbral estricto
+
+
+def test_threshold_is_strict():
+    ok = [{"gate": "G1", "result": "PASS", "rule": "", "quote": ""}]
+    assert decide(85.0, 1.0, ok) == DECISION_REJECTED_SCORE
+    assert decide(85.04, 1.0, ok) == DECISION_REJECTED_SCORE  # redondea a 85.0
+    assert decide(85.1, 1.0, ok) == DECISION_ADMITTED
+    assert decide(85.1, 0.5, ok) == DECISION_REVIEW
+    assert decide(99, 1.0, [{"gate": "G1", "result": "REJECT", "rule": "", "quote": ""}]) == DECISION_REJECTED_GATE
+
+
+# --------------------------------------------------------------------------- almacenamiento y override
+
+
+def test_store_saves_version_cache_and_override(master, monkeypatch):
+    from app import evaluation_routes
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    calls: list[str] = []
+    first = evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="test", extract=fake(facts(), calls))
+    again = evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="test", extract=fake(facts(), calls))
+    assert len(calls) == 1 and again.get("cached") is True and again["id"] == first["id"]
+
+    saved = evaluation_store.get_evaluation(first["id"])
+    assert saved["scoring_version"] == SCORING_VERSION and saved["shadow"] is True
+    assert saved["gates"] and saved["components"] and "quote_failures" in saved["facts"]
+
+    ov = evaluation_store.record_override(first["id"], reason="Me interesa la empresa")
+    assert ov["manual"] is True and ov["decision"] == "force_generate"
+    assert evaluation_store.manual_override_for(first["content_hash"])["reason"] == "Me interesa la empresa"
+    assert evaluation_store.list_evaluations(10)[0]["manual_override"]["id"] == ov["id"]
+
+
+def test_errors_are_not_served_from_cache(master, monkeypatch):
+    from app import evaluation_routes
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="t", extract=lambda p: (_ for _ in ()).throw(RuntimeError("x")))
+    calls: list[str] = []
+    r = evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="t", extract=fake(facts(), calls))
+    assert len(calls) == 1 and r["decision"] == DECISION_ADMITTED
+
+
+# --------------------------------------------------------------------------- endpoints y no-interferencia
+
+
+def test_endpoints(master, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import evaluation_routes
+    from app.main import app
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    monkeypatch.setattr(evaluation_routes, "default_extractor", lambda: (fake(facts()), {"provider": "fake"}))
+    client = TestClient(app)
+    r = client.post("/v1/evaluate", json={"vacancy_text": BASE_TEXT, "source": "test"})
+    assert r.status_code == 200 and r.json()["decision"] == DECISION_ADMITTED
+    eid = r.json()["id"]
+    assert client.get(f"/v1/evaluations/{eid}").status_code == 200
+    assert client.get("/v1/evaluations").json()["items"][0]["id"] == eid
+    o = client.post(f"/v1/evaluations/{eid}/override", json={"reason": "decisión manual"})
+    assert o.status_code == 200 and o.json()["manual"] is True
+    assert client.post("/v1/evaluations/nope/override", json={"reason": "abc"}).status_code == 404
+
+
+def test_queue_does_not_evaluate_when_shadow_disabled(monkeypatch):
+    from app import evaluation_routes
+
+    called = []
+    monkeypatch.setattr(evaluation_routes, "_safe_evaluate", lambda *a: called.append(a))
+    evaluation_routes.schedule_shadow_evaluation(BASE_TEXT, vacancy_url=None, company_name=None)
+    assert called == []
+
+
+def test_shadow_scheduling_never_raises_without_loop(monkeypatch):
+    from app import evaluation_routes
+
+    monkeypatch.setenv("CV_EVALUATOR_SHADOW", "1")
+    # Sin event loop corriendo: debe tragarse el error, no romper el encolado.
+    evaluation_routes.schedule_shadow_evaluation(BASE_TEXT, vacancy_url=None, company_name=None)
+
+
+# --------------------------------------------------------------------------- vocabulario (fit-v2)
+
+
+@pytest.mark.parametrize(
+    "name,min_credit,max_credit",
+    [
+        ("Node and React", 1.0, 1.0),          # ambas tuyas
+        ("React and Go", 0.75, 0.75),          # React=1, Go=0.5 por la tabla de equivalencias del repo
+        ("CSS/SCSS", 1.0, 1.0),                # cualquiera
+        ("CSS", 1.0, 1.0),                     # CSS3 en el perfil
+        ("RESTful APIs", 1.0, 1.0),            # REST APIs en el perfil
+        ("relational databases", 1.0, 1.0),    # concepto → PostgreSQL/MySQL
+        ("AWS", 1.0, 1.0),                     # concepto → AWS S3, Lambda…
+        ("Cloud Messaging", 0.75, 0.75),       # nombre parcial de Firebase Cloud Messaging
+        ("Java", 0.0, 0.5),                    # nunca crédito por parecerse a JavaScript
+        ("Cloudflare", 0.0, 0.0),              # «cloud» solo vale como palabra completa
+        ("SQL Server", 0.0, 0.5),
+        ("Amazon S3", 1.0, 1.0),               # = AWS S3; nunca «nombre parcial» de SageMaker
+        ("Amazon SQS", 0.5, 0.5),              # servicio AWS no usado: misma nube
+        ("EC2", 1.0, 1.0),                     # = AWS EC2 del perfil
+        ("APIs / servicios REST", 1.0, 1.0),   # fit-v5: concepto → REST APIs
+        ("APIs", 1.0, 1.0),
+        ("API Gateway", 1.0, 1.0),             # sigue siendo AWS API Gateway, no el concepto
+        ("Android", 1.0, 1.0),                 # fit-v5: projects[].platforms
+        ("pipelines de CI/CD", 1.0, 1.0),      # fit-v5: CI/CD no se parte en «CI» y «CD»
+        ("Relational and NoSQL databases", 1.0, 1.0),
+        ("Cloud-based applications", 1.0, 1.0),
+        ("Azure DevOps", 0.0, 0.75),           # «devops» solo como palabra completa
+        ("iOS", 1.0, 1.0),
+    ],
+)
+def test_tech_vocabulary_credit(master, name, min_credit, max_credit):
+    from app.vacancy_evaluator import _credit
+
+    view = build_profile_view(master)
+    credit, how = _credit(name, view)
+    assert min_credit <= credit <= max_credit, (name, credit, how)
+
+
+def test_unspecified_requirement_counts_for_score_not_gate(master):
+    text = BASE_TEXT + "Conocimiento de Java.\n"
+    payload = facts(tech_requirements=[
+        {"any_of": ["React"], "requirement": "unspecified", "quote": "React y TypeScript indispensables"},
+        {"any_of": ["Java"], "requirement": "unspecified", "quote": "Conocimiento de Java"},
+    ])
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G5_tecnologia")["result"] == "PASS"
+    assert len(r["components"]["T"]["detail"]) == 2
+
+
+def test_role_family_falls_back_to_title(master):
+    text = BASE_TEXT.replace("Senior Frontend Developer", "Ingeniero Líder de Software JavaScript")
+    payload = facts(title=ev("Ingeniero Líder de Software JavaScript", "Ingeniero Líder de Software JavaScript"),
+                    role_family=ev())
+    r = evaluate_text(text, master, fake(payload))
+    assert "deducido del título" in r["components"]["R1"]["detail"]
+    assert r["components"]["R1"]["points"] >= 7
+
+
+def test_rescore_without_llm_when_only_scoring_version_changes(master, monkeypatch):
+    from app import evaluation_routes
+
+    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
+    calls: list[str] = []
+    first = evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="t", extract=fake(facts(), calls))
+    monkeypatch.setattr(evaluation_routes, "SCORING_VERSION", "fit-test-next")
+    again = evaluation_routes.evaluate_and_store_sync(BASE_TEXT, source="t", extract=fake(facts(), calls))
+    assert len(calls) == 1, "re-puntuar no debe volver a llamar al LLM"
+    assert again["rescored_from"] == first["id"]
+    assert again["raw_extraction"] == first["raw_extraction"]
+    assert again["vacancy_text"] == BASE_TEXT
+
+
+# --------------------------------------------------------------------------- casos reales (fit-v3)
+
+
+def test_es6_plus_is_not_split(master):
+    from app.vacancy_evaluator import _credit
+
+    assert _credit("JavaScript (ES6+)", build_profile_view(master))[0] == 1.0
+
+
+@pytest.mark.parametrize(
+    "line,quote",
+    [
+        # Descripción del stack, no requisito (vacante real «Senior Software Engineer»).
+        ("Our backend services are built primarily in TypeScript and Java.",
+         "built primarily in TypeScript and Java"),
+        # Lista con «or similar» (vacante real «Senior Software Engineer (Fullstack) - Mexico City»).
+        ("Experience across TypeScript, Java, Node, with React, or similar is a strong signal.",
+         "Experience across TypeScript, Java, Node, with React, or similar"),
+    ],
+)
+def test_nonprofessional_next_to_core_tech_is_unknown_not_reject(master, line, quote):
+    text = BASE_TEXT + line + "\n"
+    payload = facts(tech_requirements=facts()["tech_requirements"] + [
+        {"any_of": ["Java"], "requirement": "mandatory", "quote": quote},
+    ])
+    r = evaluate_text(text, master, fake(payload))
+    g = gate(r, "G5_tecnologia")
+    assert g["result"] == "UNKNOWN", g
+    assert r["decision"] in {DECISION_REVIEW, DECISION_REJECTED_SCORE}
+
+
+def test_home_office_quote_cannot_support_hybrid(master):
+    """Vacante real «Front End Architect (Remote in México)»: «Home Office» clasificado como híbrido."""
+    text = BASE_TEXT + "Capgemini · Aguascalientes, Ags. • Home Office (Desde casa)\n"
+    payload = facts(modality=ev("hybrid", "Aguascalientes, Ags. • Home Office (Desde casa)"),
+                    location=ev("Aguascalientes, Ags.", "Aguascalientes, Ags."))
+    r = evaluate_text(text, master, fake(payload))
+    assert r["facts"]["modality"]["status"] == "unsupported_quote"
+    assert all(g["gate"] != "G3_hibrido" for g in r["gates"])
+    assert r["decision"] != DECISION_REJECTED_GATE
+
+
+def test_presencial_with_remote_days_is_not_onsite(master):
+    from app.vacancy_evaluator import modality_supported
+
+    assert modality_supported("onsite", "Modalidad: 100% presencial")
+    assert not modality_supported("onsite", "3 días presencial, 2 remoto")
+    assert modality_supported("hybrid", "Híbrido (2 días en oficina)")
+    assert not modality_supported("hybrid", "Home Office (Desde casa)")
+
+
+# --------------------------------------------------------------------------- fit-v5 (calibración)
+
+
+@pytest.mark.parametrize(
+    "quote,llm_level,expected",
+    [
+        # Casos reales en los que el LLM bajó el nivel.
+        ("Fluent English (written and spoken) at a B2 level or higher", "B2", "REJECT"),
+        ("Inglés conversacional fluido (indispensable)", "B1", "REJECT"),
+        ("Inglés avanzado conversacional", "B2", "REJECT"),
+        ("Inglés bilingüe", "B2", "REJECT"),
+        # Con cota baja aceptable no se escala; «intermedio/avanzado» se acepta.
+        ("Inglés intermedio/avanzado", "advanced", "PASS"),
+        ("Inglés B2 o avanzado", "advanced", "PASS"),
+        ("Inglés intermedio", "B1", "PASS"),
+        # Negación: no se interpreta «fluido» como requisito.
+        ("Inglés fluido no es indispensable", "B1", "PASS"),
+    ],
+)
+def test_english_level_follows_the_quote(master, quote, llm_level, expected):
+    text = BASE_TEXT.replace("Inglés intermedio B1.", quote + ".")
+    payload = facts(english={"level": llm_level, "requirement": "mandatory", "quote": quote})
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G4_ingles")["result"] == expected, r["facts"]["english"]
+
+
+def test_english_override_is_recorded(master):
+    quote = "Fluent English at a B2 level or higher"
+    text = BASE_TEXT.replace("Inglés intermedio B1.", quote + ".")
+    r = evaluate_text(text, master, fake(facts(english={"level": "B2", "requirement": "mandatory", "quote": quote})))
+    eng = r["facts"]["english"]
+    assert eng["llm_value"] == "B2" and eng["value"] == "fluent" and "fluent" in eng["override"]
+
+
+def test_english_override_needs_a_verified_quote(master):
+    # Cita inventada: no se usa para escalar el nivel ni para rechazar.
+    payload = facts(english={"level": "B1", "requirement": "mandatory", "quote": "Fluent English required"})
+    r = evaluate_text(BASE_TEXT, master, fake(payload))
+    assert gate(r, "G4_ingles")["result"] != "REJECT"
+
+
+def test_talent_community_goes_to_review(master):
+    text = BASE_TEXT + "Join our Talent Community. This is not an active job opening.\n"
+    r = evaluate_text(text, master, fake(facts()))
+    assert r["decision"] == DECISION_REVIEW
+    assert gate(r, "G0_vacante_activa")["result"] == "UNKNOWN"
+
+
+def test_talent_community_still_rejected_by_hard_gate(master):
+    text = BASE_TEXT.replace("Inglés intermedio B1.", "Inglés C1 indispensable.") + "Talent community.\n"
+    payload = facts(english={"level": "C1", "requirement": "mandatory", "quote": "Inglés C1 indispensable"})
+    r = evaluate_text(text, master, fake(payload))
+    assert r["decision"] == DECISION_REJECTED_GATE
+
+
+def test_ordinary_vacancy_is_not_a_talent_pool(master):
+    r = evaluate_text(BASE_TEXT, master, fake(facts()))
+    assert not any(g["gate"] == "G0_vacante_activa" for g in r["gates"])
+    assert r["decision"] == DECISION_ADMITTED
+
+
+def test_python_is_professional_but_policy_can_restore_it(master):
+    assert canon_tech("Python") in build_profile_view(master).yours
+    strict = {**master, "evaluationPolicy": {"nonProfessionalTechs": ["Java", "C#", ".NET", "Python"]}}
+    assert canon_tech("Python") not in build_profile_view(strict).yours
+
+
+def test_python_title_is_not_prefiltered(master):
+    calls: list[str] = []
+    evaluate_text("Senior Python Developer\nDjango, PostgreSQL, AWS. Remoto México. 5 años de experiencia.",
+                  master, fake(facts(), calls))
+    assert len(calls) == 1
+
+
+def test_talent_community_tech_list_is_not_a_hard_requirement(master):
+    text = BASE_TEXT + "Talent Community. Experience may include technologies such as Java.\n"
+    reqs = facts()["tech_requirements"] + [
+        {"any_of": ["Java"], "requirement": "mandatory", "quote": "technologies such as Java"}]
+    r = evaluate_text(text, master, fake(facts(tech_requirements=reqs)))
+    assert r["decision"] == DECISION_REVIEW
+    assert gate(r, "G5_tecnologia")["result"] == "UNKNOWN"

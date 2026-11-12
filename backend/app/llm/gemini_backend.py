@@ -224,6 +224,13 @@ class GeminiCvLlmBackend:
 
         return make_translator(call, master)
 
+    def complete_json(self, prompt: str, schema_model: type, *, kind: str, max_tokens: int) -> str:
+        """Una llamada JSON genérica (p. ej. el evaluador de vacantes). Devuelve el texto crudo."""
+        if not self.is_configured():
+            raise RuntimeError("GEMINI_API_KEY no configurada")
+        response = self._generate(prompt, schema_model, max_output_tokens=max_tokens, n=1, kind=kind)
+        return response_text(response)
+
     async def tailor_cv(
         self, vacancy_text: str, cv: CvDocument
     ) -> Tuple[CvDocument, float, str, List[str], List[str], List[str], Dict[str, Any]]:
