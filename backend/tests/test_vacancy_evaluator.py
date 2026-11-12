@@ -730,3 +730,67 @@ def test_explain_says_why(master):
     assert low["decision"] == DECISION_REJECTED_SCORE
     msg = explain(low)
     assert "necesita más de 85" in msg and "Elixir" in msg
+
+
+# --------------------------------------------------------------------------- fit-v7 (prueba a ciegas)
+
+
+@pytest.mark.parametrize(
+    "name,min_credit",
+    [
+        ("React Hooks", 1.0), ("Functional Components", 1.0), ("Reactive Forms", 1.0), ("FormArray", 1.0),
+        ("interceptors HTTP", 1.0), ("standalone components", 1.0), ("inject()", 1.0), ("AJAX", 1.0),
+        ("JSON", 1.0), ("Diseño responsivo", 1.0), ("Git", 1.0), ("bases de datos SQL", 1.0),
+        ("React Navigation v6+", 1.0),            # versión ignorada
+        ("Angular 16 o superior", 1.0),
+        ("Angular Signals", 0.9),                  # contiene tu «Signals»
+    ],
+)
+def test_fundamentals_of_what_you_know_count(master, name, min_credit):
+    from app.vacancy_evaluator import _credit
+
+    credit, how = _credit(name, build_profile_view(master))
+    assert credit >= min_credit, (name, credit, how)
+
+
+@pytest.mark.parametrize("name", ["Drupal", "Kubernetes", "Elixir", "Apache Tomcat", "JSP"])
+def test_unrelated_tech_still_missing(master, name):
+    from app.vacancy_evaluator import _credit
+
+    assert _credit(name, build_profile_view(master))[0] <= 0.5
+
+
+def test_fundamentals_need_the_parent_skill(master):
+    from app.vacancy_evaluator import _credit
+
+    only_react = {**master, "skills": {"frontend": ["React"]}, "experience": [], "projects": []}
+    view = build_profile_view(only_react)
+    assert _credit("Reactive Forms", view)[0] == 0.0  # de Angular, que este perfil no tiene; «React» no cuenta
+    assert _credit("React Hooks", view)[0] == 1.0
+
+
+@pytest.mark.parametrize("city", ["Santa Fe, CDMX", "Polanco", "Estado de México", "Toluca", "Coyoacán"])
+def test_hybrid_anywhere_in_cdmx_and_edomex(master, city):
+    text = BASE_TEXT.replace("Trabajo 100% remoto para candidatos en México.", f"Esquema híbrido en {city}.")
+    payload = facts(modality=ev("hybrid", "Esquema híbrido"), remote_scope=ev(), location=ev(city, city))
+    r = evaluate_text(text, master, fake(payload))
+    assert gate(r, "G3_hibrido")["result"] == "PASS"
+
+
+def test_spanish_vacancy_without_english_is_not_doubtful(master):
+    text = BASE_TEXT.replace("Inglés intermedio B1.\n", "")
+    r = evaluate_text(text, master, fake(facts(english={"level": "unspecified", "requirement": "", "quote": ""})))
+    assert r["components"]["L"]["conf"] == 1.0
+
+
+def test_english_vacancy_without_level_keeps_low_confidence(master):
+    text = ("Senior Frontend Developer\nAcme Corp\nWe are looking for a developer to join our team. "
+            "You will work with React and TypeScript, and you will be part of the product team.\n"
+            "100% remote for candidates in Mexico. 5 years of experience.\n")
+    payload = facts(english={"level": "unspecified", "requirement": "", "quote": ""},
+                    modality=ev("remote", "100% remote"), remote_scope=ev("mexico", "candidates in Mexico"),
+                    years_required={"years": 5, "quote": "5 years of experience"},
+                    tech_requirements=[{"any_of": ["React"], "requirement": "mandatory", "quote": "React and TypeScript"}],
+                    responsibilities=[])
+    r = evaluate_text(text, master, fake(payload))
+    assert r["components"]["L"]["conf"] == 0.5

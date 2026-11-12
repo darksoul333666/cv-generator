@@ -35,7 +35,7 @@ DECISIONS = {
 _SHADOW_SOURCES = {"queue", "discard"}
 
 
-def select_evaluations(source: str = "shadow") -> list[dict[str, Any]]:
+def select_evaluations(source: str = "shadow", since: str = "") -> list[dict[str, Any]]:
     """Última evaluación de cada vacante (por contenido), en orden de llegada. Sin errores.
 
     ``shadow`` = cola de la extensión + botón «No me interesa». Las vacantes que ya etiquetaste
@@ -56,7 +56,8 @@ def select_evaluations(source: str = "shadow") -> list[dict[str, Any]]:
             first_seen = prev["_first"] if prev else e.get("created_at", "")
             label = labels.get(e["content_hash"])
             latest[e["content_hash"]] = {**e, "_first": first_seen, "_user_label": label and label.get("label")}
-    return sorted(latest.values(), key=lambda e: e["_first"])
+    out = [e for e in latest.values() if e["_first"] >= since] if since else list(latest.values())
+    return sorted(out, key=lambda e: e["_first"])
 
 
 def _card(n: int, e: dict[str, Any]) -> str:
@@ -160,8 +161,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--source", default="shadow",
                    help="shadow (cola + «No me interesa», por defecto), queue, discard, history o all")
     p.add_argument("--out", type=Path, default=None)
+    p.add_argument("--since", default="", help="solo vacantes que llegaron desde esta fecha (AAAA-MM-DD)")
     args = p.parse_args(argv)
-    evals = select_evaluations(args.source)
+    evals = select_evaluations(args.source, args.since)
     out = args.out or evaluation_store.store_path().parent / "etiquetado.html"
     out.write_text(build_page(evals), encoding="utf-8")
     print(f"{len(evals)} vacantes → {out}")

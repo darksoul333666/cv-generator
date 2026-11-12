@@ -35,7 +35,11 @@ from pydantic import BaseModel, Field
 # el perfil también lee projects[].platforms (Android, iOS, macOS).
 # fit-v6: Python pasa a tecnología profesional (decisión del usuario, 2026-11-12). Django, Flask y
 # FastAPI ya no rechazan por filtro: si no están en el perfil solo restan puntaje.
-SCORING_VERSION = "fit-v6"
+# fit-v7: medido con 55 vacantes nuevas etiquetadas a ciegas. Los fundamentos de lo que dominas
+# cuentan (hooks, reactive forms, interceptors, AJAX, Git…); se ignoran versiones («v6+», «16 o
+# superior»); «Angular Signals» incluye tu «Signals»; híbrido en todo CDMX y Estado de México;
+# una vacante en español que no menciona inglés no lo pide (no es un dato dudoso).
+SCORING_VERSION = "fit-v7"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
@@ -63,6 +67,13 @@ DEFAULT_HYBRID_PLACES = [
     "chimalhuacan", "nicolas romero", "ixtapaluca", "chalco", "valle de chalco", "texcoco",
     "la paz", "tultepec", "zumpango", "melchor ocampo", "teoloyucan", "huehuetoca",
     "veracruz", "boca del rio", "puebla", "xalapa", "jalapa",
+    # fit-v7: cualquier lugar de CDMX y del Estado de México (decisión del usuario).
+    "estado de mexico", "edomex", "edo. mex", "edo mex", "toluca", "metepec", "lerma",
+    "alvaro obregon", "azcapotzalco", "benito juarez", "coyoacan", "cuajimalpa", "cuauhtemoc",
+    "gustavo a. madero", "gustavo a madero", "iztacalco", "iztapalapa", "magdalena contreras",
+    "miguel hidalgo", "milpa alta", "tlahuac", "tlalpan", "venustiano carranza", "xochimilco",
+    "santa fe", "polanco", "reforma", "insurgentes", "condesa", "roma norte", "roma sur", "del valle",
+    "napoles", "lomas de chapultepec", "anzures", "granada", "nuevo polanco", "periferico sur", "pedregal",
 ]
 
 # Familias de tecnologías que el usuario NO domina profesionalmente. Python salió de la lista en
@@ -555,7 +566,7 @@ def _place_status(location: str, extra_text: str, view: ProfileView) -> str:
     loc = _fold(location)
     if not loc or loc == "unspecified":
         return "unknown"
-    vague = ("estado de mexico", "edomex", "edo. mex", "mexico", "latam", "remote", "remoto")
+    vague = ("mexico", "latam", "remote", "remoto")
     if any(loc == v or loc.startswith(v) for v in vague):
         return "unknown"
     return "outside"
@@ -650,6 +661,43 @@ def _concept_credit(c: str, view: ProfileView) -> Optional[str]:
     return None
 
 
+# Fundamentos que van incluidos en algo que dominas. Si tienes la tecnología de la izquierda
+# (prefijo canónico), estos requisitos cuentan completos: nadie escribe «hooks» en su CV de React.
+SUBTOPICS: dict[str, tuple[str, ...]] = {
+    "angular": ("reactiveform", "templatedrivenform", "formarray", "formgroup", "formulariosreactivo", "httpclient",
+                "interceptor", "standalone", "inject", "angularsignal", "angularcli", "coreshared", "guard", "pipe",
+                "directive", "directiva", "angularrouter", "angularmodule", "lazyloading"),
+    "react": ("reacthook", "hook", "functionalcomponent", "componentesfuncional", "jsx", "tsx", "reactrouter",
+              "virtualdom", "customhook", "contextapi"),
+    "reactnative": ("reactnavigation", "reactnativetestinglibrary", "expo"),
+    "javascript": ("ajax", "json", "fetchapi", "dom", "http", "es6", "promise", "asyncawait"),
+    "responsivedesign": ("responsive", "disenoresponsivo", "disenoadaptable", "crossbrowser",
+                         "compatibilidadentrenavegador", "compatibilidadnavegador", "mobilefirst"),
+    "githubaction": ("git", "github", "gitlab", "bitbucket", "controldeversion", "versioncontrol"),
+    "postgresql": ("basesdedatossql", "basededatossql", "persistenciarelacional", "sqldatabase", "database",
+                   "basesdedato", "basededato"),
+    "jest": ("testing", "pruebasunitaria", "pruebasautomatizada", "unittest", "familiaritywithtesting"),
+}
+
+
+def _subtopic_credit(c: str, view: ProfileView) -> Optional[str]:
+    for parent, keys in SUBTOPICS.items():
+        if any(c == k or c.startswith(k) for k in keys) and any(y.startswith(parent) for y in view.yours):
+            return parent
+    return None
+
+
+def _contained_skill(alt: str, c: str, view: ProfileView) -> Optional[str]:
+    """«Angular Signals» contiene tu «Signals». Palabras completas: «Reactive Forms» no contiene «React»."""
+    words = [w for w in re.split(r"[\s/,()]+", alt) if w]
+    spans = {canon_tech(" ".join(words[:i])) for i in range(1, len(words))}
+    spans |= {canon_tech(" ".join(words[i:])) for i in range(1, len(words))}
+    for y in sorted(view.yours, key=len, reverse=True):
+        if len(y) >= 5 and y != c and y in spans:
+            return y
+    return None
+
+
 def _credit_single(alt: str, view: ProfileView) -> tuple[float, str]:
     from .tech_equivalence import equivalents_of
 
@@ -664,6 +712,12 @@ def _credit_single(alt: str, view: ProfileView) -> tuple[float, str]:
         concept = _concept_credit(c, view)
         if concept:
             return 1.0, f"concepto ({concept})"
+        parent = _subtopic_credit(c, view)
+        if parent:
+            return 1.0, f"fundamento de {parent}"
+        inner = _contained_skill(alt, c, view)
+        if inner:
+            return 0.9, f"incluye {inner}"
         # «Cloud Messaging» ⊂ «Firebase Cloud Messaging»: nombre parcial, crédito parcial.
         if len(c) >= 6:
             longer = sorted(y for y in view.yours if c in y)
@@ -685,6 +739,9 @@ _ALL_OF = re.compile(r"\s+(?:and|y|&|\+)\s+", re.IGNORECASE)
 def _credit(alt: str, view: ProfileView) -> tuple[float, str]:
     """Crédito de una alternativa. «Node and React» exige ambas; «CSS/SCSS» acepta cualquiera."""
     alt = re.sub(r"\s*\((?:es\d+\+?|v?\d[\d.x+]*)\)", "", alt, flags=re.IGNORECASE)  # «JavaScript (ES6+)»
+    # «React Navigation v6+», «Angular 16 o superior», «Drupal 10 or higher»: la versión no cuenta.
+    alt = re.sub(r"\s+v?\d+(?:\.\d+)*\s*(?:\+|o superior|y superior|or (?:higher|above|later|newer))?\s*$", "",
+                 alt, flags=re.IGNORECASE) or alt
     parts = [p for p in _ALL_OF.split(alt) if p.strip()]
     if len(parts) > 1:
         scored = [_credit(p, view) for p in parts]
@@ -880,6 +937,15 @@ def _base(vacancy_text: str, llm_meta: Optional[dict]) -> dict[str, Any]:
     }
 
 
+_EN_WORDS = re.compile(r"\b(?:the|and|with|you|our|will|experience|team|we|for|to|of|is|are)\b")
+_ES_WORDS = re.compile(r"\b(?:el|la|los|las|con|para|del|que|experiencia|equipo|de|en|y|es|un|una)\b")
+
+
+def written_in_english(text: str) -> bool:
+    t = _fold(text)
+    return len(_EN_WORDS.findall(t)) > 1.5 * len(_ES_WORDS.findall(t))
+
+
 def score_extraction(raw: dict, vacancy_text: str, master: dict, *, llm_meta: Optional[dict] = None,
                      extractor_version: Optional[str] = None) -> dict[str, Any]:
     """Verifica y puntúa una extracción ya hecha. Sirve para re-puntuar sin volver a llamar al LLM."""
@@ -894,6 +960,10 @@ def score_extraction(raw: dict, vacancy_text: str, master: dict, *, llm_meta: Op
                  if g["gate"] == "G5_tecnologia" and g["result"] == "REJECT" else g for g in gates]
         gates.append(_gate("G0_vacante_activa", "UNKNOWN", "Listado de talento, no una vacante abierta", pool))
     comps = score_components(facts, view)
+    if facts["english"]["status"] == "unspecified" and not written_in_english(vacancy_text):
+        # Vacante en español que no menciona inglés: no lo pide. No es un dato dudoso.
+        comps["L"]["conf"] = 1.0
+        comps["L"]["detail"] = "no lo menciona (vacante en español)"
     fit = round(sum(c["points"] for c in comps.values()), 1)
     conf = round(sum(c["conf"] for k, c in comps.items() if k != "N") / (len(comps) - 1), 2)
     ratio = len(facts["quote_failures"]) / max(1, facts["claims_total"])
