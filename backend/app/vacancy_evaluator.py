@@ -43,11 +43,16 @@ from pydantic import BaseModel, Field
 # sin depender del LLM («Excellent English communication skills» rechaza, decisión del usuario);
 # «(deseable)», «nice to have», «plus» en la cita no son obligatorios; más fundamentos de
 # Angular/React (decorators, DI, routing, services, components, lifecycle, props, state).
-SCORING_VERSION = "fit-v8"
+# fit-v9: los puntajes cerca del umbral (80 a 86.9) van a REVIEW: el LLM los mueve 3-8 puntos
+# entre lecturas y no son una decisión estable (decisión del usuario, 2026-11-13).
+SCORING_VERSION = "fit-v9"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
 THRESHOLD = 85.0
+# Franja dudosa [BORDERLINE_LOW, BORDERLINE_HIGH): ni se admite ni se rechaza sola.
+BORDERLINE_LOW = 80.0
+BORDERLINE_HIGH = 87.0
 # Con 0.6 una vacante de dos líneas (sin inglés, años ni modalidad) se admitía solo con puntos
 # neutros. 0.8 admite como mucho dos componentes desconocidos; con más, pasa a REVIEW.
 MIN_CONFIDENCE = 0.8
@@ -884,6 +889,10 @@ def score_components(facts: dict[str, Any], view: ProfileView) -> dict[str, dict
     return comp
 
 
+def is_borderline(fit_score: float) -> bool:
+    return BORDERLINE_LOW <= round(fit_score, 1) < BORDERLINE_HIGH
+
+
 def decide(fit_score: float, confidence: float, gates: list[dict[str, str]], quote_failure_ratio: float = 0.0,
            *, talent_pool: bool = False) -> str:
     """Decisión de admisión. La compuerta es estricta: 85.0 no pasa, 85.1 sí."""
@@ -891,6 +900,8 @@ def decide(fit_score: float, confidence: float, gates: list[dict[str, str]], quo
         return DECISION_REJECTED_GATE
     if talent_pool:
         return DECISION_REVIEW  # no es una vacante abierta: sus «requisitos» son ejemplos, no se puntúan
+    if is_borderline(fit_score):
+        return DECISION_REVIEW
     if not round(fit_score, 1) > THRESHOLD:
         return DECISION_REJECTED_SCORE
     if confidence < MIN_CONFIDENCE or quote_failure_ratio > MAX_QUOTE_FAILURE_RATIO:
@@ -1116,6 +1127,9 @@ def explain(result: dict[str, Any]) -> str:
     if decision == DECISION_REJECTED_SCORE:
         return f"Saca {fit} y necesita más de {THRESHOLD:g}. Pierde puntos por: {loss_txt or 'varios detalles menores'}."
     if decision == DECISION_REVIEW:
+        if not unknown and not result.get("talent_pool") and fit is not None and is_borderline(fit):
+            return (f"Queda para que la revises tú: saca {fit}, muy cerca del umbral de {THRESHOLD:g}, y en otra "
+                    f"lectura podría quedar arriba o abajo. Pierde puntos por: {loss_txt or 'varios detalles menores'}.")
         if unknown:
             why = " · ".join(f"duda sobre {_GATE_PLAIN.get(g['gate'], g['gate'])} ({cite(g)})" for g in unknown)
         else:

@@ -372,13 +372,36 @@ def test_no_backend_is_error(master):
 # --------------------------------------------------------------------------- umbral estricto
 
 
-def test_threshold_is_strict():
+def test_threshold_is_strict(monkeypatch):
+    import app.vacancy_evaluator as V
+
+    monkeypatch.setattr(V, "BORDERLINE_HIGH", V.BORDERLINE_LOW)  # sin franja dudosa, para probar solo el umbral
     ok = [{"gate": "G1", "result": "PASS", "rule": "", "quote": ""}]
     assert decide(85.0, 1.0, ok) == DECISION_REJECTED_SCORE
     assert decide(85.04, 1.0, ok) == DECISION_REJECTED_SCORE  # redondea a 85.0
     assert decide(85.1, 1.0, ok) == DECISION_ADMITTED
     assert decide(85.1, 0.5, ok) == DECISION_REVIEW
     assert decide(99, 1.0, [{"gate": "G1", "result": "REJECT", "rule": "", "quote": ""}]) == DECISION_REJECTED_GATE
+
+
+@pytest.mark.parametrize("score,expected", [
+    (79.9, DECISION_REJECTED_SCORE), (79.96, DECISION_REVIEW), (80.0, DECISION_REVIEW), (85.0, DECISION_REVIEW),
+    (85.3, DECISION_REVIEW), (86.9, DECISION_REVIEW), (87.0, DECISION_ADMITTED), (95, DECISION_ADMITTED),
+])
+def test_borderline_scores_go_to_review(score, expected):
+    ok = [{"gate": "G1", "result": "PASS", "rule": "", "quote": ""}]
+    assert decide(score, 1.0, ok) == expected
+
+
+def test_borderline_never_overrides_a_gate_reject():
+    assert decide(83, 1.0, [{"gate": "G4", "result": "REJECT", "rule": "", "quote": ""}]) == DECISION_REJECTED_GATE
+
+
+def test_borderline_explanation_says_why():
+    from app.vacancy_evaluator import explain
+
+    txt = explain({"decision": DECISION_REVIEW, "fit_score": 83.4, "gates": [], "components": {}})
+    assert "cerca del umbral" in txt and "83.4" in txt
 
 
 # --------------------------------------------------------------------------- almacenamiento y override
