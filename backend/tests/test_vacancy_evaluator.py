@@ -794,3 +794,56 @@ def test_english_vacancy_without_level_keeps_low_confidence(master):
                     responsibilities=[])
     r = evaluate_text(text, master, fake(payload))
     assert r["components"]["L"]["conf"] == 0.5
+
+
+# --------------------------------------------------------------------------- fit-v8 (estabilidad)
+
+EN_TEXT = ("Senior Frontend Developer\nAcme Corp\nWe are looking for a developer to join our team. "
+           "You will work with React and TypeScript, and you will be part of the product team.\n"
+           "100% remote for candidates in Mexico. 5 years of experience.\n")
+
+
+def _en_payload(**kw):
+    base = dict(english={"level": "unspecified", "requirement": "", "quote": ""},
+                modality=ev("remote", "100% remote"), remote_scope=ev("mexico", "candidates in Mexico"),
+                years_required={"years": 5, "quote": "5 years of experience"},
+                tech_requirements=[{"any_of": ["React"], "requirement": "mandatory", "quote": "React and TypeScript"}],
+                responsibilities=[])
+    base.update(kw)
+    return facts(**base)
+
+
+def test_english_line_found_even_if_llm_missed_it(master):
+    text = EN_TEXT + "Excellent English communication skills.\n"
+    r = evaluate_text(text, master, fake(_en_payload()))
+    assert r["decision"] == "REJECTED_GATE"
+    assert "Excellent English" in r["facts"]["english"]["quote"]
+
+
+def test_desirable_english_line_is_not_a_gate(master):
+    text = EN_TEXT + "Fluent English is a plus.\n"
+    r = evaluate_text(text, master, fake(_en_payload()))
+    assert r["facts"]["english"]["requirement"] == "nice"
+    assert r["decision"] != "REJECTED_GATE"
+
+
+def test_negated_english_line_is_ignored(master):
+    text = EN_TEXT + "Advanced English not required.\n"
+    r = evaluate_text(text, master, fake(_en_payload()))
+    assert r["facts"]["english"]["status"] == "unspecified"
+
+
+def test_desirable_quote_downgrades_mandatory(master):
+    text = BASE_TEXT + "Java (deseable).\n"
+    payload = facts(tech_requirements=[{"any_of": ["Java"], "requirement": "mandatory", "quote": "Java (deseable)"}])
+    r = evaluate_text(text, master, fake(payload))
+    java = [t for t in r["facts"]["tech_requirements"] if "Java" in t["any_of"]][0]
+    assert java["requirement"] == "nice" and java["llm_requirement"] == "mandatory"
+    assert r["decision"] != "REJECTED_GATE"
+
+
+@pytest.mark.parametrize("name", ["Decorators", "Dependency Injection", "Routing", "Services", "Components", "Props"])
+def test_more_angular_react_fundamentals(master, name):
+    from app.vacancy_evaluator import _credit
+
+    assert _credit(name, build_profile_view(master))[0] == 1.0

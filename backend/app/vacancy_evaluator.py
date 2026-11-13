@@ -39,7 +39,11 @@ from pydantic import BaseModel, Field
 # cuentan (hooks, reactive forms, interceptors, AJAX, Git…); se ignoran versiones («v6+», «16 o
 # superior»); «Angular Signals» incluye tu «Signals»; híbrido en todo CDMX y Estado de México;
 # una vacante en español que no menciona inglés no lo pide (no es un dato dudoso).
-SCORING_VERSION = "fit-v7"
+# fit-v8: estabilidad entre re-extracciones (47/55 → 51/55). La línea de inglés se busca en el texto
+# sin depender del LLM («Excellent English communication skills» rechaza, decisión del usuario);
+# «(deseable)», «nice to have», «plus» en la cita no son obligatorios; más fundamentos de
+# Angular/React (decorators, DI, routing, services, components, lifecycle, props, state).
+SCORING_VERSION = "fit-v8"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
@@ -105,6 +109,22 @@ _ENG_ADVANCED = re.compile(r"\b(?:advanced|avanzad[oa])\b")
 # «intermedio/avanzado», «B2 o avanzado»: hay una cota baja aceptable, no se escala.
 _ENG_LOWER = re.compile(r"\b(?:intermedi[oa]|intermediate|basic[oa]?|basico|b1|b2)\b")
 _ENG_NEGATED = re.compile(r"\bno (?:es |se )?(?:necesari|requerid|indispensable|obligatori)|\bnot (?:required|necessary)")
+# fit-v8: el LLM a veces omite la línea de inglés; se busca en el texto completo de forma determinista.
+_ENG_LINE = re.compile(r"(?:excellent|fluent|advanced|strong|native|proficient)[^.\n]{0,40}\benglish\b|"
+                       r"\benglish\b[^.\n]{0,30}(?:fluent|fluency|advanced|c1|c2|native)|"
+                       r"ingles[^.\n]{0,25}(?:avanzado|fluido|bilingue|c1|c2)|(?:avanzado|fluido)[^.\n]{0,15}ingles")
+# fit-v8: «(deseable)», «nice to have», «plus» en la cita: el requisito no es obligatorio aunque el LLM diga lo contrario.
+_NICE = re.compile(r"deseable|nice to have|nice-to-have|\bplus\b|preferred|preferible|valorable|bonus|ideally|idealmente")
+
+
+def english_line_in_text(vacancy_text: str) -> Optional[dict[str, Any]]:
+    """Primera línea del texto que exige inglés alto (no negada), como requisito verificado."""
+    for line in vacancy_text.splitlines():
+        f = _fold(line)
+        if _ENG_LINE.search(f) and not _ENG_NEGATED.search(f):
+            return {"value": "fluent", "quote": line.strip()[:200], "status": "verified",
+                    "requirement": "nice" if _NICE.search(f) else "mandatory", "from": "texto"}
+    return None
 
 
 def english_level_from_quote(llm_level: str, quote: str) -> tuple[str, Optional[str]]:
@@ -515,6 +535,10 @@ def verify_facts(raw: dict, vacancy_text: str, view: ProfileView) -> dict[str, A
             eng["llm_value"], eng["value"], eng["override"] = eng["value"], fixed, why
     out["english"] = eng
     fail("english", eng)
+    if eng["status"] != "verified" or eng["value"] == "unspecified":
+        found = english_line_in_text(vacancy_text)
+        if found:
+            out["english"] = found
 
     techs: list[dict[str, Any]] = []
     for req in facts.tech_requirements:
@@ -533,6 +557,8 @@ def verify_facts(raw: dict, vacancy_text: str, view: ProfileView) -> dict[str, A
             "quote": req.quote.strip() if quote_ok else "",
             "status": "verified" if quote_ok else "rejected_quote",
         }
+        if quote_ok and item["requirement"] != "nice" and _NICE.search(_fold(item["quote"])):
+            item["llm_requirement"], item["requirement"] = item["requirement"], "nice"
         if not quote_ok:
             out["quote_failures"].append({"field": "tech_requirements", "claimed": req.any_of, "quote": req.quote})
         techs.append(item)
@@ -666,9 +692,11 @@ def _concept_credit(c: str, view: ProfileView) -> Optional[str]:
 SUBTOPICS: dict[str, tuple[str, ...]] = {
     "angular": ("reactiveform", "templatedrivenform", "formarray", "formgroup", "formulariosreactivo", "httpclient",
                 "interceptor", "standalone", "inject", "angularsignal", "angularcli", "coreshared", "guard", "pipe",
-                "directive", "directiva", "angularrouter", "angularmodule", "lazyloading"),
+                "directive", "directiva", "angularrouter", "angularmodule", "lazyloading", "decorator", "component",
+                "componente", "dependencyinjection", "inyecciondedependencia", "routing", "service", "servicio",
+                "module", "modulo", "lifecycle", "ngmodule", "databinding"),
     "react": ("reacthook", "hook", "functionalcomponent", "componentesfuncional", "jsx", "tsx", "reactrouter",
-              "virtualdom", "customhook", "contextapi"),
+              "virtualdom", "customhook", "contextapi", "lifecycle", "props", "state", "component", "componente"),
     "reactnative": ("reactnavigation", "reactnativetestinglibrary", "expo"),
     "javascript": ("ajax", "json", "fetchapi", "dom", "http", "es6", "promise", "asyncawait"),
     "responsivedesign": ("responsive", "disenoresponsivo", "disenoadaptable", "crossbrowser",
