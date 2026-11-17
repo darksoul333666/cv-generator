@@ -722,6 +722,29 @@ def last_run() -> Optional[dict[str, Any]]:
     return json.loads(lines[-1]) if lines else None
 
 
+def _email_row(dry_run: bool) -> dict[str, Any]:
+    """Alertas de LinkedIn/Indeed/OCC por correo: no se evalúan (no traen la descripción), quedan pendientes."""
+    from . import email_alerts
+
+    row: dict[str, Any] = {"source": "correo", "name": "Alertas por correo", "site": None,
+                           "kind": "LinkedIn, Indeed y OCC · IMAP solo lectura",
+                           "keys": list(email_alerts.SOURCE_NAMES.values()), "result": 0, "to_evaluate": 0}
+    if not email_alerts.configured():
+        row["result"] = "sin configurar"
+        return row
+    if dry_run:
+        row["result"] = "omitida (prueba en seco)"
+        return row
+    try:
+        res = email_alerts.collect()
+        row.update(result=sum(v["jobs"] for v in res["per_source"].values()), new_leads=res["new"],
+                   pending_leads=res["pending"], per_source=res["per_source"])
+    except Exception as exc:  # noqa: BLE001 — el correo nunca tumba la búsqueda
+        logger.warning("[discovery] correo de alertas falló: %s", exc)
+        row["result"] = f"error: {exc}"[:200]
+    return row
+
+
 def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
     if not RUNS_PATH.exists():
         return []
@@ -777,6 +800,7 @@ def _run(*, max_new: int = DEFAULT_MAX_NEW, dry_run: bool = False, sources: Opti
          "result": fetched[name], "to_evaluate": passed.get(name, 0)}
         for name in FETCHERS if name in fetched
     ]
+    searched.append(_email_row(dry_run))
     summary: dict[str, Any] = {"started": started, "trigger": trigger or run_trigger(), "fetched": fetched,
                                "searched": searched, "filter": counts, "max_age_days": cfg.get("max_age_days", 14),
                                "max_age_days_by_source": cfg.get("max_age_days_by_source") or {},

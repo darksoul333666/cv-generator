@@ -18,6 +18,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(D, "TRIAGE_PATH", tmp_path / "triage.jsonl")
     monkeypatch.setattr(D, "AUTOQUEUE_PATH", tmp_path / "autoqueue.jsonl")
+    monkeypatch.delenv("EMAIL_ALERTS_USER", raising=False)  # nunca leer correo real en pruebas
     monkeypatch.setitem(D.DEFAULT_CONFIG, "min_hours", {})  # el límite por fuente se prueba aparte
     monkeypatch.setattr(D, "CONFIG_PATH", tmp_path / "no-existe.json")
 

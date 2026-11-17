@@ -10,9 +10,10 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from fastapi.responses import HTMLResponse
 
-from . import discovery
+from . import discovery, email_alerts
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/discovery", tags=["discovery"])
@@ -68,3 +69,26 @@ async def labeling_page() -> HTMLResponse:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, f"No se pudo generar la página: {exc}") from exc
     return HTMLResponse(out.read_text(encoding="utf-8"))
+
+
+class LeadStatusIn(BaseModel):
+    url: str
+    status: str  # new | done | discarded
+
+
+@router.get("/leads")
+async def list_leads(status: str = "new") -> dict[str, Any]:
+    """Vacantes de los correos de alertas (LinkedIn, Indeed, OCC) para abrir con la extensión."""
+    items = email_alerts.leads()
+    if status != "all":
+        items = [x for x in items if x["status"] == status]
+    return {"configured": email_alerts.configured(), "items": items}
+
+
+@router.post("/leads/status")
+async def set_lead_status(body: LeadStatusIn) -> dict[str, Any]:
+    if body.status not in {"new", "done", "discarded"}:
+        raise HTTPException(400, "Estado inválido")
+    if not email_alerts.set_status(body.url, body.status):
+        raise HTTPException(404, "No está en las alertas")
+    return {"ok": True}

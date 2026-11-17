@@ -481,7 +481,8 @@ export async function renameCvHistoryItem(
 export type DiscoverySearched = {
   source: string;
   name: string;
-  site?: string;
+  site?: string | null;
+  new_leads?: number;
   kind?: string;
   keys: string[];
   result: number | string;
@@ -544,4 +545,31 @@ export async function listDiscoveryRuns(limit = 30): Promise<{ running: boolean;
   const res = await fetch(`${apiBase()}/v1/discovery/runs?limit=${limit}`, { method: "GET" });
   if (!res.ok) throw new Error("No se pudieron cargar las búsquedas");
   return res.json();
+}
+
+export type EmailLead = {
+  source: "linkedin" | "indeed" | "occ";
+  job_id: string;
+  url: string;
+  title: string;
+  company: string;
+  location: string;
+  received_at: string;
+  alert_subject?: string;
+  status: "new" | "done" | "discarded";
+};
+
+export async function listEmailLeads(): Promise<{ configured: boolean; items: EmailLead[] }> {
+  const res = await fetch(`${apiBase()}/v1/discovery/leads?status=new`, { method: "GET" });
+  if (!res.ok) throw new Error("No se pudieron cargar las alertas por correo");
+  return res.json();
+}
+
+export async function setEmailLeadStatus(url: string, status: EmailLead["status"]): Promise<void> {
+  const res = await fetch(`${apiBase()}/v1/discovery/leads/status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, status }),
+  });
+  if (!res.ok) throw new Error("No se pudo actualizar la vacante");
 }

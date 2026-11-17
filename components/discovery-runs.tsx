@@ -6,7 +6,10 @@ import {
   getDiscoveryStatus,
   listDiscoveryRuns,
   runDiscovery,
+  listEmailLeads,
+  setEmailLeadStatus,
   type DiscoveryItem,
+  type EmailLead,
   type DiscoverySummary,
 } from "@/lib/api";
 
@@ -121,6 +124,100 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
   );
 }
 
+const LEAD_SOURCE: Record<string, string> = { linkedin: "LinkedIn", indeed: "Indeed", occ: "OCC" };
+
+function EmailLeads() {
+  const [items, setItems] = useState<EmailLead[]>([]);
+  const [configured, setConfigured] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(
+    () =>
+      listEmailLeads()
+        .then((r) => {
+          setItems(r.items);
+          setConfigured(r.configured);
+        })
+        .catch(() => undefined)
+        .finally(() => setLoaded(true)),
+    [],
+  );
+
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), 15000); // la extensión las marca al generar/descartar
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  const mark = useCallback(async (url: string, status: EmailLead["status"]) => {
+    setItems((prev) => prev.filter((x) => x.url !== url));
+    try {
+      await setEmailLeadStatus(url, status);
+    } catch {
+      void load();
+    }
+  }, [load]);
+
+  if (!loaded) return null;
+  if (!configured) {
+    return (
+      <section className="rounded-xl border border-dashed border-zinc-300 bg-white p-4 text-sm text-zinc-600">
+        <h2 className="font-semibold text-zinc-900">Alertas de LinkedIn, Indeed y OCC</h2>
+        <p className="mt-1">
+          Sin configurar: agrega EMAIL_ALERTS_USER y EMAIL_ALERTS_APP_PASSWORD en backend/.env para leer tus
+          correos de alertas (solo lectura).
+        </p>
+      </section>
+    );
+  }
+  return (
+    <section className="rounded-xl border border-zinc-200 bg-white p-4 text-zinc-900">
+      <h2 className="font-semibold">
+        Alertas de LinkedIn, Indeed y OCC{" "}
+        <span className="text-sm font-normal text-zinc-500">· {items.length} pendiente{items.length === 1 ? "" : "s"}</span>
+      </h2>
+      <p className="mt-1 text-xs text-zinc-500">
+        Vienen de tus correos de alertas y no traen la descripción completa. Ábrelas y usa la extensión
+        («Generar CV» o «No me interesa»): se quitan solas de aquí.
+      </p>
+      {items.length === 0 ? (
+        <p className="mt-3 text-sm text-zinc-500">No hay pendientes.</p>
+      ) : (
+        <ul className="mt-2 max-h-[420px] overflow-auto">
+          {items.map((lead) => (
+            <li key={lead.url} className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-100 py-2 last:border-0">
+              <div className="min-w-0 flex-1">
+                <a href={lead.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
+                  {lead.title}
+                </a>
+                <p className="text-xs text-zinc-600">
+                  {[lead.company, lead.location, LEAD_SOURCE[lead.source]].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => void mark(lead.url, "done")}
+                  className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-800 hover:bg-zinc-100"
+                >
+                  Ya la vi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void mark(lead.url, "discarded")}
+                  className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-800 hover:bg-zinc-100"
+                >
+                  No me interesa
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
   const fetched = totalFetched(run);
   const days = run.max_age_days ?? 14;
@@ -191,6 +288,9 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">
                       <SourceResult value={s.result} />
+                      {"new_leads" in s && typeof s.new_leads === "number" ? (
+                        <p className="text-[11px] text-zinc-500">{s.new_leads} nuevas pendientes</p>
+                      ) : null}
                     </td>
                     <td className="py-2 text-right tabular-nums">{Number.isNaN(s.to_evaluate) ? "—" : s.to_evaluate}</td>
                   </tr>
@@ -351,6 +451,8 @@ export function DiscoveryRuns() {
           {error}
         </p>
       ) : null}
+
+      <EmailLeads />
 
       {loading ? (
         <p className="text-sm text-zinc-500">Cargando búsquedas…</p>

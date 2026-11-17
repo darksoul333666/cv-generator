@@ -47,7 +47,7 @@ from .cv_queue import (
     wait_for_job,
 )
 from .discovery_routes import router as discovery_router
-from .evaluation_routes import router as evaluation_router, schedule_shadow_evaluation
+from .evaluation_routes import _mark_email_lead, router as evaluation_router, schedule_shadow_evaluation
 from .extension_routes import router as extension_router
 from .fetch_vacancy import text_from_url
 from .llm import (
@@ -419,6 +419,7 @@ async def enqueue_cv(body: VacancyRequest) -> QueueEnqueueOut:
         schedule_shadow_evaluation(
             body.vacancy_text or "", vacancy_url=body.vacancy_url, company_name=body.company_name
         )
+        _mark_email_lead(body.vacancy_url, "done")
         return out
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

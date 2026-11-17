@@ -135,6 +135,7 @@ async def discard_vacancy(body: DiscardIn) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="No se encontró la vacante")
     h = content_hash(text)
     evaluation_store.record_user_label(h, label="no", via="extension", vacancy_url=body.vacancy_url)
+    _mark_email_lead(body.vacancy_url, "discarded")
     try:
         task = asyncio.get_running_loop().create_task(
             asyncio.to_thread(_safe_evaluate, text, body.vacancy_url, None, "discard"))
@@ -156,6 +157,16 @@ async def override_evaluation(evaluation_id: str, body: OverrideIn) -> dict[str,
         return evaluation_store.record_override(evaluation_id, reason=body.reason)
     except KeyError:
         raise HTTPException(status_code=404, detail="Evaluación no encontrada") from None
+
+
+def _mark_email_lead(url: Optional[str], status: str) -> None:
+    """Si la vacante venía de un correo de alertas, deja de estar pendiente."""
+    try:
+        from . import email_alerts
+
+        email_alerts.mark_done_by_url(url, status)
+    except Exception:  # noqa: BLE001 — nunca afecta a la extensión
+        logger.exception("[alerts] no se pudo marcar la vacante de correo")
 
 
 def shadow_enabled() -> bool:
