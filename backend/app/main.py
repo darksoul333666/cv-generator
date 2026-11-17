@@ -46,6 +46,7 @@ from .cv_queue import (
     stop_queue_worker,
     wait_for_job,
 )
+from .discovery_routes import router as discovery_router
 from .evaluation_routes import router as evaluation_router, schedule_shadow_evaluation
 from .extension_routes import router as extension_router
 from .fetch_vacancy import text_from_url
@@ -148,6 +149,7 @@ app.add_middleware(
 
 app.include_router(extension_router)
 app.include_router(evaluation_router)
+app.include_router(discovery_router)
 
 def _kb_dir() -> Path:
     return profile_kb_dir()

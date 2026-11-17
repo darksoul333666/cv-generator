@@ -10,6 +10,10 @@ import {
   retryQueuedCv,
   flushQueueBatch,
   retryFailedQueueBatch,
+  runDiscovery,
+  getDiscoveryStatus,
+  discoveryPageUrl,
+  type DiscoverySummary,
 } from "@/lib/api";
 import { defaultCvSaveName, docxDownloadName, pdfDownloadName, resolveCvSaveName } from "@/lib/cv-filename";
 import {
@@ -60,6 +64,20 @@ function uniqueSorted(values: string[]): string[] {
   );
 }
 
+function discoveryMessage(summary: DiscoverySummary): string {
+  const d = summary.decisions || {};
+  if (!summary.evaluated) return "Búsqueda terminada: no hay vacantes nuevas por ahora.";
+  const parts = [
+    d.ADMITTED ? `${d.ADMITTED} aprobada${d.ADMITTED === 1 ? "" : "s"}` : "",
+    d.REVIEW ? `${d.REVIEW} a revisar` : "",
+    (d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0)
+      ? `${(d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0)} rechazada${(d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0) === 1 ? "" : "s"}`
+      : "",
+    d.ERROR ? `${d.ERROR} con error` : "",
+  ].filter(Boolean);
+  return `Búsqueda terminada: ${summary.evaluated} vacante${summary.evaluated === 1 ? "" : "s"} nueva${summary.evaluated === 1 ? "" : "s"} (${parts.join(", ")}).`;
+}
+
 function matchesFilters(
   item: HistorySummary,
   filters: { dateFrom: string; dateTo: string; company: string; role: string },
@@ -86,8 +104,9 @@ export function HistoryWorkbench() {
   const [selectedId, setSelectedId] = useState<string | null>(requestedId);
   const [detail, setDetail] = useState<HistoryDetail | null>(null);
   const [cvName, setCvName] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // Por defecto, solo lo de hoy. Si llegas con ?id= (desde la extensión), se muestra todo.
+  const [dateFrom, setDateFrom] = useState(() => (requestedId ? "" : localDayKey()));
+  const [dateTo, setDateTo] = useState(() => (requestedId ? "" : localDayKey()));
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [loadingList, setLoadingList] = useState(true);
@@ -103,6 +122,9 @@ export function HistoryWorkbench() {
   const [regenIds, setRegenIds] = useState<Set<string>>(() => new Set());
   const [regenerating, setRegenerating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const dateFromRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const didAutofocus = useRef(false);
@@ -266,6 +288,75 @@ export function HistoryWorkbench() {
     }
   }, [detail, refreshList]);
 
+  const onCopyDescription = useCallback(async () => {
+    const text = detail?.vacancy_text;
+    if (!text) return;
+    try {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // Sin permiso de portapapeles: método clásico con un textarea temporal.
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (!ok) throw new Error("copy");
+      }
+      const id = detail.id;
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
+    } catch {
+      setError("No se pudo copiar al portapapeles");
+    }
+  }, [detail]);
+
+  const onSearch = useCallback(async () => {
+    setSearching(true);
+    setSearchNotice("Buscando vacantes… tarda 1–3 minutos.");
+    try {
+      const started = await runDiscovery();
+      if (!started.started && !started.running) {
+        setSearchNotice(started.error || "No se pudo iniciar la búsqueda.");
+        setSearching(false);
+      }
+    } catch (e) {
+      setSearchNotice(e instanceof Error ? e.message : "No se pudo lanzar la búsqueda");
+      setSearching(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void getDiscoveryStatus()
+      .then((s) => {
+        if (s.running) {
+          setSearching(true);
+          setSearchNotice("Buscando vacantes… tarda 1–3 minutos.");
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!searching) return;
+    const timer = window.setInterval(() => {
+      void getDiscoveryStatus()
+        .then((s) => {
+          if (s.running) return;
+          setSearching(false);
+          if (s.error) setSearchNotice(s.error);
+          else if (s.summary) setSearchNotice(discoveryMessage(s.summary));
+          else setSearchNotice(null);
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [searching]);
+
   const regenerate = useCallback(
     async (ids: string[]) => {
       if (!ids.length) return;
@@ -327,6 +418,8 @@ export function HistoryWorkbench() {
     [items],
   );
   const hasActiveFilters = Boolean(dateFrom || dateTo || company || role);
+  const today = localDayKey();
+  const showingToday = dateFrom === today && dateTo === today && !company && !role;
 
   const filtered = useMemo(
     () =>
@@ -348,6 +441,13 @@ export function HistoryWorkbench() {
   );
   const allVisibleChecked =
     readyVisibleIds.length > 0 && readyVisibleIds.every((id) => regenIds.has(id));
+
+  const showToday = useCallback(() => {
+    setDateFrom(localDayKey());
+    setDateTo(localDayKey());
+    setCompany("");
+    setRole("");
+  }, []);
 
   const clearFilters = useCallback(() => {
     setDateFrom("");
@@ -396,9 +496,50 @@ export function HistoryWorkbench() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-          Historial
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
+            Historial
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={discoveryPageUrl()}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
+            >
+              Etiquetar encontradas
+            </a>
+            <button
+              type="button"
+              onClick={() => void onSearch()}
+              disabled={searching}
+              title="Busca vacantes nuevas en Get on Board, Remotive, RemoteOK, We Work Remotely y tableros de empresas, y las evalúa. No genera CV ni aplica."
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-60"
+            >
+              {searching ? "Buscando…" : "Buscar vacantes ahora"}
+            </button>
+          </div>
+        </div>
+        {searchNotice ? (
+          <p className="mt-2 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900" role="status">
+            {searchNotice}
+            {!searching &&
+            searchNotice.startsWith("Búsqueda terminada") &&
+            !searchNotice.includes("no hay vacantes nuevas") ? (
+              <>
+                {" "}
+                <a
+                  href={discoveryPageUrl()}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium underline underline-offset-2"
+                >
+                  Etiquetarlas
+                </a>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
           Las vacantes se acumulan en un lote de 5. Al llenarse se generan
           juntas; si hay menos, pulsa Generar lote. Para probar cambios sin
@@ -538,15 +679,26 @@ export function HistoryWorkbench() {
                   </select>
                 </label>
             </form>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="self-start text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
-              >
-                Quitar filtros
-              </button>
-            ) : null}
+            <div className="flex flex-wrap gap-3">
+              {!showingToday ? (
+                <button
+                  type="button"
+                  onClick={showToday}
+                  className="text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
+                >
+                  Solo hoy
+                </button>
+              ) : null}
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
+                >
+                  {showingToday ? "Ver todos" : "Quitar filtros"}
+                </button>
+              ) : null}
+            </div>
             {readyVisibleIds.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-2">
                 <label className="flex items-center gap-1.5 text-xs text-zinc-700">
@@ -576,9 +728,11 @@ export function HistoryWorkbench() {
             ) : null}
             {filtered.length === 0 ? (
               <p className="px-1 py-2 text-sm text-zinc-500">
-                {hasActiveFilters
-                  ? "Nada coincide con esos filtros."
-                  : "No hay CVs en el historial."}
+                {showingToday
+                  ? "Hoy aún no hay CVs. Pulsa «Ver todos» para ver los anteriores."
+                  : hasActiveFilters
+                    ? "Nada coincide con esos filtros."
+                    : "No hay CVs en el historial."}
               </p>
             ) : (
               <ul
@@ -755,9 +909,19 @@ export function HistoryWorkbench() {
                     </p>
                   )}
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-                      Vacante
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                        Vacante
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void onCopyDescription()}
+                        disabled={!detail.vacancy_text}
+                        className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-40"
+                      >
+                        {copiedId === detail.id ? "¡Copiada!" : "Copiar descripción"}
+                      </button>
+                    </div>
                     <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-zinc-200 bg-white p-3 text-xs text-zinc-700">
                       {detail.vacancy_text}
                     </pre>

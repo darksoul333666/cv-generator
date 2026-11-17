@@ -402,8 +402,43 @@ def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
     return out, counts
 
 
-def run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
-        get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4) -> dict[str, Any]:
+class DiscoveryBusy(RuntimeError):
+    """Ya hay una búsqueda corriendo (launchd o el botón)."""
+
+
+def run(**kwargs: Any) -> dict[str, Any]:
+    """Una sola búsqueda a la vez entre procesos (launchd, CLI y el botón de la web)."""
+    import fcntl
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with (CACHE / "discovery.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise DiscoveryBusy("Ya hay una búsqueda en curso") from exc
+        try:
+            return _run(**kwargs)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def refresh_label_page() -> Path:
+    from . import label_page
+
+    out = CACHE / "etiquetado-busqueda.html"
+    label_page.main(["--since", load_config().get("label_since", "2026-11-14"), "--out", str(out)])
+    return out
+
+
+def last_run() -> Optional[dict[str, Any]]:
+    if not RUNS_PATH.exists():
+        return None
+    lines = [ln for ln in RUNS_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return json.loads(lines[-1]) if lines else None
+
+
+def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
+         get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4) -> dict[str, Any]:
     from . import evaluation_store
 
     cfg = load_config()
@@ -461,16 +496,16 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     load_dotenv(BACKEND / ".env")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    summary = run(max_new=args.max, dry_run=args.dry_run, sources=args.sources)
+    try:
+        summary = run(max_new=args.max, dry_run=args.dry_run, sources=args.sources)
+    except DiscoveryBusy as exc:
+        print(exc)
+        return 0
     print(json.dumps({k: v for k, v in summary.items() if k != "preview"}, ensure_ascii=False, indent=1))
     for line in summary.get("preview", []):
         print("  ", line)
     if not args.dry_run and not args.no_page:
-        from . import label_page
-
-        # Página aparte solo con lo encontrado desde el inicio de la prueba honesta (vacantes nuevas).
-        since = load_config().get("label_since", "2026-11-14")
-        label_page.main(["--since", since, "--out", str(CACHE / "etiquetado-busqueda.html")])
+        refresh_label_page()  # solo lo encontrado desde el inicio de la prueba honesta
     return 0
 
 

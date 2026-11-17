@@ -477,3 +477,34 @@ export async function renameCvHistoryItem(
   }
   return res.json() as Promise<HistoryDetail>;
 }
+
+export type DiscoverySummary = {
+  evaluated: number;
+  decisions: Record<string, number>;
+  filter?: Record<string, number>;
+  finished?: string;
+};
+
+export type DiscoveryStatus = {
+  running: boolean;
+  started_at: string | null;
+  error: string | null;
+  summary: DiscoverySummary | null;
+  last_run: DiscoverySummary | null;
+};
+
+export async function runDiscovery(): Promise<DiscoveryStatus & { started: boolean }> {
+  const res = await fetch(`${apiBase()}/v1/discovery/run`, { method: "POST" });
+  if (!res.ok) throw new Error("No se pudo lanzar la búsqueda");
+  return res.json();
+}
+
+export async function getDiscoveryStatus(): Promise<DiscoveryStatus> {
+  const res = await fetch(`${apiBase()}/v1/discovery/status`, { method: "GET" });
+  if (!res.ok) throw new Error("No se pudo consultar la búsqueda");
+  return res.json();
+}
+
+export function discoveryPageUrl(): string {
+  return `${apiBase()}/v1/discovery/page`;
+}

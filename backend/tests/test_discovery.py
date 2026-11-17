@@ -161,3 +161,34 @@ def test_source_rate_limit_is_respected():
     D.collect(get, cfg, ["remotive"])
     _, stats = D.collect(get, cfg, ["remotive"])
     assert len(calls) == 1 and stats["remotive"].startswith("omitida")
+
+
+def test_only_one_run_at_a_time(monkeypatch):
+    import fcntl
+
+    with (D.CACHE / "discovery.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # simula la corrida de launchd
+        with pytest.raises(D.DiscoveryBusy):
+            D.run(sources=["remotive"], get=lambda url: {"jobs": []}, evaluate=lambda *a, **k: {})
+
+
+def test_manual_run_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import discovery_routes
+    from app.main import app
+
+    monkeypatch.setattr(D, "run", lambda **k: {"evaluated": 2, "decisions": {"REVIEW": 2}})
+    monkeypatch.setattr(D, "refresh_label_page", lambda: D.CACHE / "x.html")
+    discovery_routes._state.update(running=False, summary=None, error=None)
+    with TestClient(app) as client:
+        r = client.post("/v1/discovery/run").json()
+        assert r["started"] is True
+        for _ in range(50):
+            s = client.get("/v1/discovery/status").json()
+            if not s["running"]:
+                break
+            import time
+
+            time.sleep(0.05)
+        assert s["summary"] == {"evaluated": 2, "decisions": {"REVIEW": 2}} and s["error"] is None
