@@ -9,7 +9,6 @@
   window.__cvGenSweep = true;
 
   const HOST_ID = "cvgen-sweep-host";
-  const READ_TIMEOUT_MS = 12000;
 
   const api = () => window.__cvGen;
   const site = () => (api() ? api().siteFromHost(location.hostname) : "generic");
@@ -67,21 +66,6 @@
     return false;
   }
 
-  // Las listas cargan tarjetas al hacer scroll: se baja poco a poco por la lista y la página.
-  async function loadWholeList() {
-    const scrollable = (el) =>
-      el && el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
-    // El contenedor con scroll que envuelve la lista: se sube desde el primer enlace de vacante.
-    const first = document.querySelector('a[href*="currentJobId="], a[href*="/jobs/view/"], [data-jk], a[href*="/empleo/oferta/"]');
-    let box = first;
-    while (box && !scrollable(box)) box = box.parentElement;
-    const targets = [box, document.scrollingElement].filter(Boolean);
-    for (let i = 0; i < 8; i += 1) {
-      targets.forEach((el) => el.scrollBy(0, Math.max(400, el.clientHeight * 0.8)));
-      await sleep(500);
-    }
-  }
-
   // ------------------------------------------------------------------ captcha / login / verificación
 
   function blocker() {
@@ -103,45 +87,43 @@
     return "";
   }
 
-  async function readWhenReady() {
-    const t0 = Date.now();
-    while (Date.now() - t0 < READ_TIMEOUT_MS) {
-      const why = blocker();
-      if (why) return { blocked: why };
-      const ui = window.__cvGenUiApi;
-      if (ui) {
-        const r = await ui.readVacancy();
-        if (r.ok) return { ok: true, text: r.text };
-      }
-      await sleep(800);
+  // Lectura de UN intento, sin esperas: en una pestaña de fondo Chrome frena los temporizadores
+  // (hasta 1 por minuto), así que los reintentos y pausas los hace el service worker, no esta pestaña.
+  function readOnce() {
+    const why = blocker();
+    if (why) return { blocked: why };
+    const a = api();
+    if (!a) return { ok: false };
+    try {
+      a.clickExpanders(a.descriptionRoot(document)); // «ver más»: el siguiente intento ya lo trae
+      const text = a.extractVacancy(document, location) || "";
+      const body = text.split("\n").filter((l) => l.trim() && !/^(url|empresa|company)\s*:/i.test(l.trim())).join("\n");
+      return body.length >= 400 ? { ok: true, text } : { ok: false };
+    } catch {
+      return { ok: false };
     }
-    return { ok: false };
+  }
+
+  // Un paso de scroll de la lista (las tarjetas cargan al bajar).
+  function scrollStep() {
+    const scrollable = (el) =>
+      el && el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+    const first = document.querySelector('a[href*="currentJobId="], a[href*="/jobs/view/"], [data-jk], a[href*="/empleo/oferta/"]');
+    let box = first;
+    while (box && !scrollable(box)) box = box.parentElement;
+    [box, document.scrollingElement].filter(Boolean).forEach((el) => el.scrollBy(0, Math.max(400, el.clientHeight * 0.8)));
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return;
-    if (msg.type === "CVGEN_SW_BLOCKED") {
-      sendResponse({ blocked: blocker() });
-      return;
-    }
-    if (msg.type === "CVGEN_SW_SCAN") {
-      (async () => {
-        // La lista de LinkedIn tarda en pintar las tarjetas: se espera un poco.
-        for (let i = 0; i < 10; i += 1) {
-          const why = blocker();
-          if (why) return sendResponse({ blocked: why });
-          if (jobUrls().length) break;
-          await sleep(800);
-        }
-        await loadWholeList();
-        sendResponse({ jobs: jobUrls() });
-      })();
-      return true;
-    }
-    if (msg.type === "CVGEN_SW_READ") {
-      readWhenReady().then(sendResponse);
-      return true;
-    }
+    if (msg.type === "CVGEN_SW_BLOCKED") sendResponse({ blocked: blocker() });
+    else if (msg.type === "CVGEN_SW_SCAN_ONCE") {
+      const why = blocker();
+      sendResponse(why ? { blocked: why } : { jobs: jobUrls() });
+    } else if (msg.type === "CVGEN_SW_SCROLL") {
+      scrollStep();
+      sendResponse({ ok: true });
+    } else if (msg.type === "CVGEN_SW_READ_ONCE") sendResponse(readOnce());
   });
 
   // ------------------------------------------------------------------ panel en tu pestaña

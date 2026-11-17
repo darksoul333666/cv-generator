@@ -35,9 +35,34 @@ export async function runSavedSearchesNow(): Promise<{ ok: boolean; message: str
   return { ok: Boolean(r.ok), message: String(r.message ?? ""), searches: typeof r.searches === "number" ? r.searches : undefined };
 }
 
-export async function savedSweepStatus(): Promise<{ active: boolean; seen: number; sent: number; blocked: string } | null> {
+export type SweepStatus = {
+  active: boolean;
+  seen: number;
+  sent: number;
+  blocked: string;
+  term: string;
+  n: number;
+  total: number;
+};
+
+export async function savedSweepStatus(): Promise<SweepStatus | null> {
   const r = await ask("CVGEN_BG_SWEEP_STATUS", 800);
   if (!r) return null;
   const stats = (r.stats ?? {}) as { seen?: number; sent?: number };
-  return { active: Boolean(r.active), seen: stats.seen ?? 0, sent: stats.sent ?? 0, blocked: String(r.blocked ?? "") };
+  const cur = (r.current ?? null) as { label?: string; n?: number; total?: number } | null;
+  return {
+    active: Boolean(r.active),
+    seen: stats.seen ?? 0,
+    sent: stats.sent ?? 0,
+    blocked: String(r.blocked ?? ""),
+    term: cur?.label ?? "",
+    n: cur?.n ?? 0,
+    total: cur?.total ?? 0,
+  };
+}
+
+/** Detiene la búsqueda en segundo plano (cierra su pestaña y guarda lo que llevaba). */
+export async function stopSavedSweep(): Promise<boolean> {
+  const r = await ask("CVGEN_BG_SWEEP_STOP", 5000);
+  return Boolean(r);
 }

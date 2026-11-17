@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CV Generator — copiar vacante",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Copia o envía la vacante al generador de CV y sigue el objetivo diario.",
   "permissions": [
     "activeTab",

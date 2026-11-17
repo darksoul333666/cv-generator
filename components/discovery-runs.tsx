@@ -17,7 +17,7 @@ import {
   type EmailLead,
   type DiscoverySummary,
 } from "@/lib/api";
-import { extensionVersion, runSavedSearchesNow, savedSweepStatus } from "@/lib/extension-bridge";
+import { extensionVersion, runSavedSearchesNow, savedSweepStatus, stopSavedSweep } from "@/lib/extension-bridge";
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   ADMITTED: { label: "Aprobada", cls: "bg-teal-100 text-teal-900" },
@@ -211,10 +211,11 @@ function SavedSearches() {
         if (!s) return;
         setActive(s.active);
         if (s.active) {
+          const where = s.term ? ` Búsqueda ${s.n} de ${s.total}: ${s.term}.` : "";
           setStatus(
             s.blocked
               ? `En pausa: ${s.blocked}. Ve a la pestaña de LinkedIn/Indeed/OCC que se abrió.`
-              : `Revisando en una pestaña de fondo… ${s.seen} vacantes abiertas · ${s.sent} nuevas a evaluar.`,
+              : `Revisando en una pestaña de fondo…${where} ${s.seen} vacantes abiertas · ${s.sent} nuevas a evaluar.`,
           );
         }
       });
@@ -248,6 +249,20 @@ function SavedSearches() {
           Búsquedas guardadas en LinkedIn, Indeed y OCC{" "}
           <span className="text-sm font-normal text-zinc-500">· {items.length}</span>
         </h2>
+        {active ? (
+          <button
+            type="button"
+            onClick={() =>
+              void stopSavedSweep().then(() => {
+                setActive(false);
+                setStatus("Detenida. Lo que alcanzó a revisar quedó guardado.");
+              })
+            }
+            className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-800 hover:bg-red-50"
+          >
+            Detener
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => void runNow()}

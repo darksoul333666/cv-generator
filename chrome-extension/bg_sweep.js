@@ -89,11 +89,12 @@ async function swGo(state, url) {
   await swWaitLoad(state.tabId);
 }
 
-// Pregunta al content script de la pestaña de fondo (reintenta mientras carga).
+// Pregunta al content script de la pestaña de fondo. Cada intento tiene límite de tiempo: si Chrome
+// congeló la pestaña, el mensaje podría no responder nunca.
 async function swAsk(tabId, msg, tries = 12) {
   for (let i = 0; i < tries; i += 1) {
     try {
-      const r = await chrome.tabs.sendMessage(tabId, msg);
+      const r = await Promise.race([chrome.tabs.sendMessage(tabId, msg), swSleep(5000).then(() => null)]);
       if (r) return r;
     } catch {
       /* el content script aún no está */
@@ -101,6 +102,31 @@ async function swAsk(tabId, msg, tries = 12) {
     await swSleep(1000);
   }
   return null;
+}
+
+// Las esperas viven aquí (el service worker no se frena); la pestaña solo responde al instante.
+async function swScan(tabId) {
+  let r = null;
+  for (let i = 0; i < 12; i += 1) {
+    r = await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 3);
+    if (r && (r.blocked || (r.jobs && r.jobs.length))) break;
+    await swSleep(800);
+  }
+  if (!r || r.blocked || !(r.jobs && r.jobs.length)) return r || { jobs: [] };
+  for (let i = 0; i < 8; i += 1) {
+    await swAsk(tabId, { type: "CVGEN_SW_SCROLL" }, 1);
+    await swSleep(600);
+  }
+  return (await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 3)) || r;
+}
+
+async function swRead(tabId) {
+  for (let i = 0; i < 16; i += 1) {
+    const r = await swAsk(tabId, { type: "CVGEN_SW_READ_ONCE" }, 2);
+    if (r && (r.blocked || r.ok)) return r;
+    await swSleep(800);
+  }
+  return { ok: false };
 }
 
 async function swTabAlive(state) {
@@ -240,7 +266,7 @@ async function bgSweepLoop() {
       // Juntar los enlaces de la página de resultados.
       if (!c.jobs) {
         await swGo(state, swPageUrl(c.searchUrl, c.page));
-        const scan = await swAsk(state.tabId, { type: "CVGEN_SW_SCAN" });
+        const scan = await swScan(state.tabId);
         if (scan && scan.blocked) {
           if (!(await swNeedHuman(state, scan.blocked))) break;
           continue; // vuelve a escanear ya resuelto
@@ -263,7 +289,7 @@ async function bgSweepLoop() {
       if (c.idx < c.jobs.length) {
         const jobUrl = c.jobs[c.idx];
         await swGo(state, jobUrl);
-        const read = await swAsk(state.tabId, { type: "CVGEN_SW_READ" });
+        const read = await swRead(state.tabId);
         state = (await swState()) || state;
         if (!state.active) break;
         if (read && read.blocked) {
@@ -360,9 +386,25 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-chrome.runtime.onInstalled.addListener(() => void swScheduleSaved());
-chrome.runtime.onStartup.addListener(() => void swScheduleSaved());
+// Si el recorrido quedó a medias (recargaste la extensión, se reinició Chrome o el service worker se
+// durmió), se retoma solo.
+async function swResume() {
+  const state = await swState();
+  if (!state || !state.active) return;
+  await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
+  if (!state.blocked) void bgSweepLoop();
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  void swScheduleSaved();
+  void swResume();
+});
+chrome.runtime.onStartup.addListener(() => {
+  void swScheduleSaved();
+  void swResume();
+});
 void swScheduleSaved();
+void swResume();
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
