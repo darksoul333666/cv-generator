@@ -1,0 +1,137 @@
+"""Búsqueda en modo sombra: sin red ni LLM (fuentes y evaluador falsos)."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app import discovery as D
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("CV_EVALUATIONS_FILE", str(tmp_path / "evals.jsonl"))
+    monkeypatch.setattr(D, "CACHE", tmp_path)
+    monkeypatch.setattr(D, "SEEN_PATH", tmp_path / "seen.jsonl")
+    monkeypatch.setattr(D, "RUNS_PATH", tmp_path / "runs.jsonl")
+    monkeypatch.setattr(D, "CONFIG_PATH", tmp_path / "no-existe.json")
+
+
+NOW = datetime(2026, 11, 16, tzinfo=timezone.utc)
+BODY = "<p>Buscamos desarrollador con React, TypeScript y Node.</p>" + "<p>Detalle del puesto y responsabilidades.</p>" * 10
+
+
+def job(title="Frontend Developer (React)", location="Remote", days=1, url="https://x/1", body=BODY, source="remotive"):
+    return D.Job(source, url, url, title, "Acme", location, (NOW - timedelta(days=days)).isoformat(),
+                 D.compose(title, "Acme", location, D.html_to_text(body)))
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("Senior Frontend Engineer", True), ("Desarrollador Full-Stack", True), ("React Native Developer", True),
+    ("Ingeniero de Software Senior", True), ("Java Developer", False), (".NET Engineer", False),
+    ("JavaScript Engineer", True), ("Customer Success Engineer", False), ("Data Scientist", False),
+    ("Account Executive", False), ("Engineering Manager", False),
+])
+def test_title_filter(title, ok):
+    assert D.title_matches(title) is ok
+
+
+@pytest.mark.parametrize("loc,excluded", [
+    ("USA Only", True), ("Remote, United States", True), ("Chile", True), ("New York, NY (HQ)", True),
+    ("Mexico", False), ("LATAM", False), ("LATAM, Europe, USA", False), ("Remote", False), ("", False),
+    ("North America", False), ("Anywhere in the World", False), ("Americas", False),
+])
+def test_location_only_excludes_the_unambiguous(loc, excluded):
+    assert D.location_excluded(job(location=loc)) is excluded
+
+
+def test_html_to_text_keeps_lines_and_bullets():
+    txt = D.html_to_text("<p>Requisitos:</p><ul><li>React</li><li>Inglés B2</li></ul>")
+    assert "Requisitos:" in txt and "- React" in txt and "- Inglés B2" in txt
+
+
+def test_select_new_filters_old_seen_and_duplicates():
+    a, dup = job(url="https://x/a"), job(url="https://x/a-copia")  # mismo texto en dos URLs
+    old = job(url="https://x/old", days=40, title="Frontend Dev")
+    seen = job(url="https://x/seen", title="Angular Developer")
+    short = job(url="https://x/s", body="<p>corto</p>", title="Fullstack Engineer")
+    out, counts = D.select_new([a, dup, old, seen, short, job(title="Java Developer", url="https://x/j")],
+                               {"max_age_days": 14}, now=NOW, seen_urls={"https://x/seen"})
+    assert [j.url for j, _ in out] == ["https://x/a"]
+    assert counts == {"titulo_fuera_de_perfil": 1, "ubicacion_sin_mexico": 0, "vieja": 1, "ya_vista": 2,
+                      "texto_corto": 1, "nuevas": 1}
+
+
+def _fake_get(payloads):
+    def get(url):
+        for key, value in payloads.items():
+            if key in url:
+                if isinstance(value, Exception):
+                    raise value
+                return value
+        raise AssertionError(url)
+    return get
+
+
+def test_run_evaluates_marks_seen_and_survives_a_broken_source():
+    recent = NOW.isoformat()
+    remotive = {"jobs": [{"id": 1, "url": "https://remotive.com/1", "title": "Senior React Developer",
+                          "company_name": "Acme", "candidate_required_location": "LATAM",
+                          "publication_date": datetime.now(timezone.utc).isoformat(), "description": BODY}]}
+    calls = []
+
+    def evaluate(text, *, source, vacancy_url, company_name):
+        calls.append((source, vacancy_url))
+        return {"decision": "REVIEW"}
+
+    get = _fake_get({"remotive": remotive, "remoteok": RuntimeError("caída")})
+    s = D.run(sources=["remotive", "remoteok"], get=get, evaluate=evaluate, workers=1)
+    assert calls == [("discovery", "https://remotive.com/1")]
+    assert s["decisions"] == {"REVIEW": 1} and s["fetched"]["remotive"] == 1
+    assert s["fetched"]["remoteok"].startswith("error")
+    # segunda corrida: ya vista, no se vuelve a evaluar
+    s2 = D.run(sources=["remotive"], get=get, evaluate=evaluate, workers=1)
+    assert s2["evaluated"] == 0 and len(calls) == 1
+    assert recent  # noqa
+
+
+def test_failed_evaluation_is_retried_next_run():
+    remotive = {"jobs": [{"id": 2, "url": "https://remotive.com/2", "title": "Fullstack Engineer",
+                          "company_name": "Acme", "candidate_required_location": "Worldwide",
+                          "publication_date": datetime.now(timezone.utc).isoformat(), "description": BODY}]}
+    get = _fake_get({"remotive": remotive})
+    D.run(sources=["remotive"], get=get, evaluate=lambda *a, **k: {"decision": "ERROR"}, workers=1)
+    s = D.run(sources=["remotive"], get=get, evaluate=lambda *a, **k: {"decision": "ADMITTED"}, workers=1)
+    assert s["decisions"] == {"ADMITTED": 1}
+
+
+def test_dry_run_calls_nothing():
+    remotive = {"jobs": [{"id": 3, "url": "https://remotive.com/3", "title": "Frontend Engineer",
+                          "company_name": "Acme", "candidate_required_location": "Mexico",
+                          "publication_date": datetime.now(timezone.utc).isoformat(), "description": BODY}]}
+
+    def boom(*a, **k):
+        raise AssertionError("no debe evaluar")
+
+    s = D.run(sources=["remotive"], get=_fake_get({"remotive": remotive}), evaluate=boom, dry_run=True)
+    assert s["preview"] and not D.SEEN_PATH.exists()
+
+
+def test_getonbrd_parsing():
+    data = {"data": [{"id": "fe-react", "links": {"public_url": "https://www.getonbrd.com/jobs/fe-react"},
+                      "attributes": {"title": "Frontend React", "description": BODY, "functions": "<p>Hacer cosas</p>",
+                                     "remote_modality": "fully_remote", "countries": ["Mexico"],
+                                     "location_cities": {"data": []}, "published_at": NOW.timestamp(),
+                                     "company": {"data": {"attributes": {"name": "Acme MX"}}}}}]}
+    jobs = D.fetch_getonbrd(lambda url: data, {"getonbrd_queries": ["react"]})
+    assert len(jobs) == 1 and jobs[0].company == "Acme MX"
+    assert "Modalidad: 100% remoto" in jobs[0].text and "Hacer cosas" in jobs[0].text
+
+
+def test_label_page_includes_discovery(monkeypatch):
+    from app import evaluation_store, label_page
+
+    evaluation_store._append({"type": "evaluation", "id": "e1", "content_hash": "h1", "source": "discovery",
+                              "decision": "REVIEW", "scoring_version": "x", "created_at": NOW.isoformat()})
+    assert [e["id"] for e in label_page.select_evaluations()] == ["e1"]

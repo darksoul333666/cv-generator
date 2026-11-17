@@ -32,7 +32,7 @@ DECISIONS = {
 }
 
 
-_SHADOW_SOURCES = {"queue", "discard"}
+_SHADOW_SOURCES = {"queue", "discard", "discovery"}
 
 
 def select_evaluations(source: str = "shadow", since: str = "") -> list[dict[str, Any]]:

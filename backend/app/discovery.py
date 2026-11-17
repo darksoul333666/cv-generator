@@ -1,0 +1,446 @@
+"""Búsqueda de vacantes en modo sombra.
+
+Solo fuentes que publican sus vacantes para consumo automático (API o RSS públicos):
+Get on Board, Remotive, RemoteOK, We Work Remotely y los tableros públicos de Greenhouse,
+Lever y Ashby de las empresas listadas en ``discovery_sources.json``. Nada de scraping de
+páginas, evasión de CAPTCHAs ni sitios que lo prohíben (LinkedIn, OCC, Indeed).
+
+Cada vacante nueva se evalúa con el evaluador (fuente ``discovery``) y se guarda en el mismo
+JSONL. No se aplica a nada, no se genera CV y no se esconde ninguna: todas aparecen en la
+página de etiquetado a ciegas.
+
+Uso::
+
+    python -m app.discovery              # busca y evalúa hasta 40 vacantes nuevas
+    python -m app.discovery --dry-run    # solo muestra qué encontraría, sin LLM
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any, Callable, Iterable, Optional
+from xml.etree import ElementTree
+
+import httpx
+from bs4 import BeautifulSoup
+
+from .vacancy_evaluator import content_hash
+
+logger = logging.getLogger(__name__)
+
+BACKEND = Path(__file__).resolve().parent.parent
+CACHE = BACKEND / ".cache"
+SEEN_PATH = CACHE / "discovery_seen.jsonl"
+RUNS_PATH = CACHE / "discovery_runs.jsonl"
+CONFIG_PATH = BACKEND / "discovery_sources.json"
+
+USER_AGENT = "cv-generator-personal-job-search/0.1 (personal use, one run per day)"
+SOURCE = "discovery"
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "max_age_days": 14,
+    "getonbrd_queries": ["react", "angular", "frontend", "fullstack", "node", "typescript", "react native"],
+    "wwr_feeds": ["remote-front-end-programming-jobs", "remote-full-stack-programming-jobs"],
+    "remotive_categories": ["software-dev"],
+    "remoteok": True,
+    "greenhouse": ["gitlab"],
+    "lever": [],
+    "ashby": ["ramp", "belvo"],
+    "label_since": "2026-11-14",
+}
+
+# Títulos de tu perfil. Lo que no coincide ni se manda al LLM (ahorra costo); el evaluador
+# decide sobre todo lo demás.
+_TITLE_IN = re.compile(
+    r"front|full.?stack|react|angular|node|typescript|javascript|\bweb\b|mobile|m[oó]vil|"
+    r"software (?:engineer|developer)|desarrollador|ingenier[oa] de software|programador|developer|engineer",
+    re.IGNORECASE,
+)
+_TITLE_OUT = re.compile(
+    r"\bjava\b(?!script)|\.net|\bc#|dotnet|\bphp\b|ruby|golang|\bgo\b|rust|scala|kotlin|swift(?!ui)|"
+    r"data (?:scien|engineer|analyst)|machine learning|\bml\b|devops|\bsre\b|security|seguridad|qa\b|test(?:ing)? |"
+    r"sales|ventas|marketing|recruit|designer|diseñador|product manager|manager|director|head of|vp |"
+    r"intern|becari|trainee|salesforce|sap\b|embedded|firmware|hardware|support|soporte|customer|success|"
+    r"professional services|solutions engineer|vlsi|unity|game|robotic|blockchain|research|gis\b|unreal|"
+    r"android|\bios\b",
+    re.IGNORECASE,
+)
+
+
+# Ubicación: solo se descarta antes del LLM lo inequívoco (un país o región que no incluye a México).
+# Lo ambiguo («North America», «Remote», «Americas») pasa y lo decide el evaluador.
+_LOC_OK = re.compile(r"mexico|méxico|cdmx|latam|latin america|latinoam|americas|worldwide|anywhere|global|"
+                     r"\bwork from anywhere\b", re.IGNORECASE)
+_LOC_ONLY = re.compile(
+    r"\b(?:usa|us|u\.s\.|united states|canada|uk|united kingdom|europe|eu|emea|apac|asia|india|singapore|chile|"
+    r"colombia|argentina|per[uú]|brazil|brasil|spain|españa|germany|poland|israel|ireland|france|netherlands|"
+    r"australia|philippines|pakistan|nigeria|south africa|portugal|uruguay|ecuador|bolivia|venezuela|"
+    r"costa rica|guatemala|new york|san francisco|california|seattle|boston|chicago|austin|denver|"
+    r"toronto|vancouver|london|berlin|warsaw|madrid|barcelona|amsterdam|paris|dublin|bangalore|any state)\b"
+    r"|\b(?:ny|ca|tx|wa|ma|il|co|nc|dc)\b(?:,|\s*$)|only\b",
+    re.IGNORECASE,
+)
+
+
+def location_excluded(job: "Job") -> bool:
+    """True solo si la ubicación nombra países/regiones y ninguno abarca México."""
+    loc = job.location or ""
+    if not loc.strip() or _LOC_OK.search(loc):
+        return False
+    if job.source == "getonbrd" and "Modalidad: 100% remoto" in job.text and "Remote" in loc:
+        return False
+    return bool(_LOC_ONLY.search(loc))
+
+
+@dataclass
+class Job:
+    source: str
+    external_id: str
+    url: str
+    title: str
+    company: str
+    location: str
+    published: str  # ISO
+    text: str
+
+
+# --------------------------------------------------------------------------- utilidades
+
+
+def html_to_text(html: str) -> str:
+    if not html:
+        return ""
+    soup = BeautifulSoup(html, "html.parser")
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    for tag in soup.find_all(["p", "li", "h1", "h2", "h3", "h4", "div"]):
+        tag.insert_before("\n")
+        if tag.name == "li":
+            tag.insert_before("- ")
+    text = soup.get_text()
+    lines = [re.sub(r"[ \t\xa0]+", " ", ln).strip() for ln in text.splitlines()]
+    out: list[str] = []
+    for ln in lines:
+        if ln or (out and out[-1]):
+            out.append(ln)
+    return "\n".join(out).strip()
+
+
+def _iso(ts: Any) -> str:
+    try:
+        if isinstance(ts, (int, float)):
+            return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+        if isinstance(ts, str) and ts:
+            if re.match(r"^\d{4}-\d{2}-\d{2}", ts):
+                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            else:
+                dt = parsedate_to_datetime(ts)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc).isoformat()
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return ""
+
+
+def compose(title: str, company: str, location: str, body: str, extra: Iterable[str] = ()) -> str:
+    head = [title.strip(), company.strip()]
+    if location.strip():
+        head.append(f"Ubicación: {location.strip()}")
+    head.extend(x for x in extra if x)
+    return "\n".join(h for h in head if h) + "\n\n" + body.strip()
+
+
+def title_matches(title: str) -> bool:
+    return bool(_TITLE_IN.search(title or "")) and not _TITLE_OUT.search(title or "")
+
+
+# --------------------------------------------------------------------------- fuentes
+
+Getter = Callable[[str], Any]
+
+_GOB_MODALITY = {"fully_remote": "100% remoto", "remote_local": "Remoto (solo en el país indicado)",
+                 "temporarily_remote": "Remoto temporal", "hybrid": "Híbrido", "no_remote": "Presencial"}
+
+
+def fetch_getonbrd(get: Getter, cfg: dict) -> list[Job]:
+    jobs: dict[str, Job] = {}
+    for q in cfg.get("getonbrd_queries", []):
+        data = get(f"https://www.getonbrd.com/api/v0/search/jobs?query={q}&per_page=50&expand=[\"company\"]")
+        for d in data.get("data", []):
+            a = d["attributes"]
+            company = (((a.get("company") or {}).get("data") or {}).get("attributes") or {}).get("name", "")
+            cities = ", ".join(c.get("attributes", {}).get("name", "") for c in (a.get("location_cities") or {}).get("data", [])
+                               if isinstance(c, dict))
+            countries = ", ".join(a.get("countries") or [])
+            location = ", ".join(x for x in (cities, countries) if x)
+            extra = [f"Modalidad: {_GOB_MODALITY.get(a.get('remote_modality') or '', a.get('remote_modality') or '')}"]
+            if a.get("remote_zone"):
+                extra.append(f"Zona remota: {a['remote_zone']}")
+            body = "\n\n".join(html_to_text(a.get(k) or "") for k in ("description", "projects", "functions", "desirable", "benefits"))
+            url = (d.get("links") or {}).get("public_url") or f"https://www.getonbrd.com/jobs/{d['id']}"
+            jobs[d["id"]] = Job("getonbrd", d["id"], url, a.get("title", ""), company, location,
+                                _iso(a.get("published_at")), compose(a.get("title", ""), company, location, body, extra))
+        time.sleep(1)
+    return list(jobs.values())
+
+
+def fetch_remotive(get: Getter, cfg: dict) -> list[Job]:
+    out = []
+    for cat in cfg.get("remotive_categories", []):
+        for j in get(f"https://remotive.com/api/remote-jobs?category={cat}&limit=100").get("jobs", []):
+            loc = j.get("candidate_required_location") or ""
+            out.append(Job("remotive", str(j["id"]), j["url"], j["title"], j.get("company_name", ""), loc,
+                           _iso(j.get("publication_date")),
+                           compose(j["title"], j.get("company_name", ""), loc, html_to_text(j.get("description", "")),
+                                   ["Modalidad: 100% remoto"])))
+    return out
+
+
+def fetch_remoteok(get: Getter, cfg: dict) -> list[Job]:
+    if not cfg.get("remoteok"):
+        return []
+    out = []
+    for j in get("https://remoteok.com/api"):
+        if not isinstance(j, dict) or "position" not in j:
+            continue  # el primer elemento es el aviso legal
+        loc = j.get("location") or ""
+        out.append(Job("remoteok", str(j["id"]), j.get("url") or f"https://remoteok.com/remote-jobs/{j['id']}",
+                       j["position"], j.get("company", ""), loc, _iso(j.get("date") or j.get("epoch")),
+                       compose(j["position"], j.get("company", ""), loc, html_to_text(j.get("description", "")),
+                               ["Modalidad: 100% remoto"])))
+    return out
+
+
+def fetch_wwr(get: Getter, cfg: dict) -> list[Job]:
+    out = []
+    for feed in cfg.get("wwr_feeds", []):
+        root = ElementTree.fromstring(get(f"https://weworkremotely.com/categories/{feed}.rss"))
+        for it in root.iter("item"):
+            raw_title = (it.findtext("title") or "").strip()
+            company, _, title = raw_title.partition(": ")
+            if not title:
+                company, title = "", raw_title
+            link = (it.findtext("link") or "").strip()
+            loc = (it.findtext("region") or "").strip()
+            out.append(Job("wwr", link, link, title, company, loc, _iso(it.findtext("pubDate")),
+                           compose(title, company, loc, html_to_text(it.findtext("description") or ""),
+                                   ["Modalidad: 100% remoto"])))
+    return out
+
+
+def fetch_greenhouse(get: Getter, cfg: dict) -> list[Job]:
+    out = []
+    for board in cfg.get("greenhouse", []):
+        data = get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true")
+        for j in data.get("jobs", []):
+            loc = (j.get("location") or {}).get("name", "")
+            body = html_to_text(BeautifulSoup(j.get("content") or "", "html.parser").get_text())  # viene escapado
+            out.append(Job(f"greenhouse:{board}", str(j["id"]), j.get("absolute_url", ""), j["title"], board, loc,
+                           _iso(j.get("updated_at")), compose(j["title"], board, loc, body)))
+    return out
+
+
+def fetch_lever(get: Getter, cfg: dict) -> list[Job]:
+    out = []
+    for company in cfg.get("lever", []):
+        for j in get(f"https://api.lever.co/v0/postings/{company}?mode=json"):
+            cat = j.get("categories") or {}
+            loc = ", ".join(x for x in (cat.get("location", ""), j.get("workplaceType", "")) if x)
+            parts = [j.get("descriptionPlain") or html_to_text(j.get("description", ""))]
+            for lst in j.get("lists") or []:
+                parts.append(lst.get("text", "") + "\n" + html_to_text(lst.get("content", "")))
+            parts.append(j.get("additionalPlain") or "")
+            out.append(Job(f"lever:{company}", j["id"], j.get("hostedUrl", ""), j["text"], company, loc,
+                           _iso((j.get("createdAt") or 0) / 1000), compose(j["text"], company, loc, "\n\n".join(parts))))
+    return out
+
+
+def fetch_ashby(get: Getter, cfg: dict) -> list[Job]:
+    out = []
+    for board in cfg.get("ashby", []):
+        for j in get(f"https://api.ashbyhq.com/posting-api/job-board/{board}").get("jobs", []):
+            loc = ", ".join(x for x in (j.get("location", ""), j.get("workplaceType") or "",
+                                        "Remote" if j.get("isRemote") else "") if x)
+            body = j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", ""))
+            out.append(Job(f"ashby:{board}", j["id"], j.get("jobUrl", ""), j["title"], board, loc,
+                           _iso(j.get("publishedAt")), compose(j["title"], board, loc, body)))
+    return out
+
+
+FETCHERS: dict[str, Callable[[Getter, dict], list[Job]]] = {
+    "getonbrd": fetch_getonbrd, "remotive": fetch_remotive, "remoteok": fetch_remoteok, "wwr": fetch_wwr,
+    "greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
+}
+
+
+# --------------------------------------------------------------------------- vistas y corrida
+
+
+def load_config() -> dict[str, Any]:
+    if CONFIG_PATH.exists():
+        return {**DEFAULT_CONFIG, **json.loads(CONFIG_PATH.read_text(encoding="utf-8"))}
+    return dict(DEFAULT_CONFIG)
+
+
+def seen() -> tuple[set[str], set[str]]:
+    urls, hashes = set(), set()
+    if SEEN_PATH.exists():
+        for line in SEEN_PATH.read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            urls.add(e.get("url", ""))
+            hashes.add(e.get("content_hash", ""))
+    return urls, hashes
+
+
+def mark_seen(job: Job, h: str, outcome: str) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with SEEN_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"url": job.url, "content_hash": h, "source": job.source, "title": job.title,
+                            "outcome": outcome, "at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False) + "\n")
+
+
+def http_getter(client: httpx.Client) -> Getter:
+    def get(url: str) -> Any:
+        r = client.get(url)
+        r.raise_for_status()
+        return r.text if url.endswith(".rss") else r.json()
+    return get
+
+
+def collect(get: Getter, cfg: dict, sources: Optional[Iterable[str]] = None) -> tuple[list[Job], dict[str, Any]]:
+    """Trae de todas las fuentes. Una fuente que falla no tumba las demás."""
+    jobs: list[Job] = []
+    stats: dict[str, Any] = {}
+    for name, fn in FETCHERS.items():
+        if sources and name not in sources:
+            continue
+        try:
+            got = fn(get, cfg)
+            jobs.extend(got)
+            stats[name] = len(got)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[discovery] %s falló: %s", name, exc)
+            stats[name] = f"error: {exc}"[:200]
+    return jobs, stats
+
+
+def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
+               seen_urls: Optional[set[str]] = None, seen_hashes: Optional[set[str]] = None,
+               evaluated_hashes: Optional[set[str]] = None) -> tuple[list[tuple[Job, str]], dict[str, int]]:
+    now = now or datetime.now(timezone.utc)
+    max_age = float(cfg.get("max_age_days", 14)) * 86400
+    seen_urls, seen_hashes = seen_urls or set(), seen_hashes or set()
+    evaluated_hashes = evaluated_hashes or set()
+    counts = {"titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0, "nuevas": 0}
+    picked: dict[str, tuple[Job, str]] = {}
+    for j in jobs:
+        if not title_matches(j.title):
+            counts["titulo_fuera_de_perfil"] += 1
+            continue
+        if location_excluded(j):
+            counts["ubicacion_sin_mexico"] += 1
+            continue
+        if j.published:
+            age = (now - datetime.fromisoformat(j.published)).total_seconds()
+            if age > max_age:
+                counts["vieja"] += 1
+                continue
+        if len(j.text) < 300:
+            counts["texto_corto"] += 1
+            continue
+        h = content_hash(j.text)
+        if j.url in seen_urls or h in seen_hashes or h in evaluated_hashes or h in picked:
+            counts["ya_vista"] += 1
+            continue
+        picked[h] = (j, h)
+    out = sorted(picked.values(), key=lambda p: p[0].published, reverse=True)
+    counts["nuevas"] = len(out)
+    return out, counts
+
+
+def run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
+        get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4) -> dict[str, Any]:
+    from . import evaluation_store
+
+    cfg = load_config()
+    started = datetime.now(timezone.utc).isoformat()
+    if get is None:
+        client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=30, follow_redirects=True)
+        get = http_getter(client)
+    jobs, fetched = collect(get, cfg, sources)
+    s_urls, s_hashes = seen()
+    evaluated = {e.get("content_hash") for e in evaluation_store._events() if e.get("type") == "evaluation"}  # noqa: SLF001
+    new, counts = select_new(jobs, cfg, seen_urls=s_urls, seen_hashes=s_hashes, evaluated_hashes=evaluated)
+    todo = new[:max_new]
+    summary: dict[str, Any] = {"started": started, "fetched": fetched, "filter": counts, "evaluated": 0,
+                               "decisions": {}, "dry_run": dry_run, "pending_for_next_run": len(new) - len(todo)}
+    if dry_run:
+        summary["preview"] = [f"{j.source} · {j.title} · {j.company} · {j.location}" for j, _ in todo]
+        return summary
+
+    if evaluate is None:
+        from .evaluation_routes import evaluate_and_store_sync as evaluate
+
+    def one(item: tuple[Job, str]) -> str:
+        job, h = item
+        try:
+            r = evaluate(job.text, source=SOURCE, vacancy_url=job.url, company_name=job.company)
+            decision = r.get("decision", "ERROR")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[discovery] evaluación falló %s: %s", job.url, exc)
+            decision = "ERROR"
+        if decision != "ERROR":
+            mark_seen(job, h, decision)  # los errores se reintentan en la siguiente corrida
+        return decision
+
+    with ThreadPoolExecutor(max(1, workers)) as pool:
+        decisions = list(pool.map(one, todo))
+    for d in decisions:
+        summary["decisions"][d] = summary["decisions"].get(d, 0) + 1
+    summary["evaluated"] = len(decisions)
+    summary["finished"] = datetime.now(timezone.utc).isoformat()
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with RUNS_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(summary, ensure_ascii=False) + "\n")
+    return summary
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--max", type=int, default=40, help="máximo de vacantes nuevas a evaluar con el LLM")
+    p.add_argument("--dry-run", action="store_true", help="no llama al LLM ni guarda nada")
+    p.add_argument("--sources", nargs="*", choices=sorted(FETCHERS), help="solo estas fuentes")
+    p.add_argument("--no-page", action="store_true", help="no regenerar la página de etiquetado")
+    args = p.parse_args(argv)
+
+    from dotenv import load_dotenv
+
+    load_dotenv(BACKEND / ".env")
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    summary = run(max_new=args.max, dry_run=args.dry_run, sources=args.sources)
+    print(json.dumps({k: v for k, v in summary.items() if k != "preview"}, ensure_ascii=False, indent=1))
+    for line in summary.get("preview", []):
+        print("  ", line)
+    if not args.dry_run and not args.no_page:
+        from . import label_page
+
+        # Página aparte solo con lo encontrado desde el inicio de la prueba honesta (vacantes nuevas).
+        since = load_config().get("label_since", "2026-11-14")
+        label_page.main(["--since", since, "--out", str(CACHE / "etiquetado-busqueda.html")])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
