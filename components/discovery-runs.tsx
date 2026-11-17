@@ -73,6 +73,8 @@ function decisionLine(run: DiscoverySummary): string {
     rejected ? `${rejected} rechazada${rejected === 1 ? "" : "s"}` : "",
     d.ERROR ? `${d.ERROR} con error` : "",
   ].filter(Boolean);
+  const queued = (run.items || []).filter((i) => i.queue === "queued").length;
+  if (queued) parts.push(`${queued} CV${queued === 1 ? "" : "s"} a la cola`);
   return parts.length ? parts.join(" · ") : "sin vacantes nuevas";
 }
 
@@ -92,6 +94,18 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
         </a>
         <p className="text-xs text-zinc-600">
           {[item.company, item.location, item.source].filter(Boolean).join(" · ")}
+          {item.queue === "queued" ? (
+            <a href="/historial" className="ml-2 rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              CV en cola
+            </a>
+          ) : item.queue === "pending" ? (
+            <span
+              title="El backend no respondía; se vuelve a intentar en la siguiente búsqueda."
+              className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900"
+            >
+              Pendiente de encolar
+            </span>
+          ) : null}
           {item.rescued ? (
             <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
               Rescatada por LLM
@@ -303,7 +317,8 @@ export function DiscoveryRuns() {
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
             Cada búsqueda automática (8, 10, 12, 15 y 17 h) o manual: qué sitios consultó, con qué términos,
-            cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. No genera CV ni aplica.
+            cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. Las aprobadas pasan solas a
+            la cola de CVs (las ves en Historial); las de «Revisar» las decides tú. Nunca aplica por ti.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

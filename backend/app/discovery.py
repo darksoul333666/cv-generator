@@ -65,6 +65,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "himalayas_country": "Mexico",
     # Red de seguridad: un LLM revisa los TÍTULOS que las reglas descartan (1 llamada por búsqueda).
     "llm_title_triage": True,
+    # Las ADMITTED pasan solas a la cola de CVs del backend (como «Generar CV»). Nunca se aplica a nada.
+    "auto_queue_admitted": True,
+    "api_base": "http://127.0.0.1:8000",
     "label_since": "2026-11-14",
 }
 
@@ -506,6 +509,67 @@ def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
     return out, counts
 
 
+# --------------------------------------------------------------------------- cola de CVs automática
+
+AUTOQUEUE_PATH = CACHE / "discovery_autoqueue.jsonl"
+PostFn = Callable[[str, dict], dict]
+
+
+def _autoqueue_state() -> dict[str, dict[str, Any]]:
+    """Último estado por URL: queued (ya está en la cola) o pending (falta encolar)."""
+    out: dict[str, dict[str, Any]] = {}
+    if AUTOQUEUE_PATH.exists():
+        for ln in AUTOQUEUE_PATH.read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(ln)
+                out[e["url"]] = e
+            except (ValueError, KeyError):
+                continue
+    return out
+
+
+def _http_post(api_base: str) -> PostFn:
+    def post(path: str, body: dict) -> dict:
+        r = httpx.post(api_base.rstrip("/") + path, json=body, timeout=30)
+        r.raise_for_status()
+        return r.json() if r.content else {}
+    return post
+
+
+def auto_queue(admitted: list[dict[str, Any]], post: PostFn) -> list[dict[str, Any]]:
+    """Encola las aprobadas (y las que quedaron pendientes antes). Devuelve el resultado por vacante."""
+    state = _autoqueue_state()
+    todo = {it["url"]: it for it in admitted if it.get("url")}
+    for url, e in state.items():
+        if e.get("status") == "pending" and url not in todo:
+            todo[url] = e
+    results = []
+    queued_any = False
+    for url, it in todo.items():
+        if state.get(url, {}).get("status") == "queued":
+            continue
+        rec = {"url": url, "title": it.get("title", ""), "company": it.get("company", ""), "text": it.get("text", ""),
+               "at": datetime.now(timezone.utc).isoformat()}
+        try:
+            out = post("/v1/queue", {"vacancy_text": it.get("text", ""), "vacancy_url": url,
+                                     "company_name": it.get("company") or None})
+            rec.update(status="queued", job_id=out.get("job_id") or out.get("id"))
+            queued_any = True
+        except Exception as exc:  # noqa: BLE001 — backend apagado o cola llena: se reintenta luego
+            rec.update(status="pending", error=str(exc)[:200])
+        results.append(rec)
+    if queued_any:
+        try:
+            post("/v1/queue/flush", {})  # que no esperen a juntar 5
+        except Exception as exc:  # noqa: BLE001
+            logger.info("[discovery] flush de la cola no se pudo: %s", exc)
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with AUTOQUEUE_PATH.open("a", encoding="utf-8") as f:
+        for r in results:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return [{k: v for k, v in r.items() if k != "text"} for r in results]
+
+
 # --------------------------------------------------------------------------- red de seguridad con LLM
 
 TRIAGE_PATH = CACHE / "discovery_triage.jsonl"
@@ -642,7 +706,8 @@ def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
 
 def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
          get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4,
-         trigger: Optional[str] = None, triage: Optional[TriageFn] = None) -> dict[str, Any]:
+         trigger: Optional[str] = None, triage: Optional[TriageFn] = None,
+         post: Optional[PostFn] = None) -> dict[str, Any]:
     from . import evaluation_store
 
     cfg = load_config()
@@ -676,6 +741,7 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
         summary["preview"] = [f"{j.source} · {j.title} · {j.company} · {j.location}" for j, _ in todo]
         return summary
 
+    evaluate_is_real = evaluate is None
     if evaluate is None:
         from .evaluation_routes import evaluate_and_store_sync as evaluate
 
@@ -692,11 +758,23 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
             mark_seen(job, h, decision)  # los errores se reintentan en la siguiente corrida
         return {"title": job.title, "company": job.company, "location": job.location, "source": job.source,
                 "url": job.url, "published": job.published, "decision": decision, "fit_score": r.get("fit_score"),
-                "evaluation_id": r.get("id"), "rescued": job.rescued}
+                "evaluation_id": r.get("id"), "rescued": job.rescued, "_text": job.text}
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
         items = list(pool.map(one, todo))
+    texts = {it["url"]: it.pop("_text") for it in items}
     summary["items"] = items
+    if cfg.get("auto_queue_admitted"):
+        if post is None and evaluate_is_real:
+            post = _http_post(cfg.get("api_base", "http://127.0.0.1:8000"))
+        if post is not None:
+            admitted = [{**it, "text": texts[it["url"]]} for it in items if it["decision"] == "ADMITTED"]
+            queued = auto_queue(admitted, post)
+            by_url = {q["url"]: q["status"] for q in queued}
+            for it in items:
+                if it["url"] in by_url:
+                    it["queue"] = by_url[it["url"]]
+            summary["queue"] = queued
     decisions = [it["decision"] for it in items]
     for d in decisions:
         summary["decisions"][d] = summary["decisions"].get(d, 0) + 1

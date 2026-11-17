@@ -499,6 +499,7 @@ export type DiscoveryItem = {
   fit_score: number | null;
   evaluation_id?: string | null;
   rescued?: boolean;
+  queue?: "queued" | "pending";
 };
 
 export type DiscoverySummary = {

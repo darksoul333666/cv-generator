@@ -17,6 +17,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "RUNS_PATH", tmp_path / "runs.jsonl")
     monkeypatch.setattr(D, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(D, "TRIAGE_PATH", tmp_path / "triage.jsonl")
+    monkeypatch.setattr(D, "AUTOQUEUE_PATH", tmp_path / "autoqueue.jsonl")
     monkeypatch.setitem(D.DEFAULT_CONFIG, "min_hours", {})  # el límite por fuente se prueba aparte
     monkeypatch.setattr(D, "CONFIG_PATH", tmp_path / "no-existe.json")
 
@@ -263,3 +264,48 @@ def test_triage_verdicts_are_cached():
     assert D.llm_title_triage(jobs, complete) == {0}
     assert D.llm_title_triage(jobs, complete) == {0} and len(calls) == 1  # segunda vez sale del caché
     assert "1. Go + React Engineer" in calls[0]
+
+
+def _remotive(*ids):
+    return {"jobs": [{"id": i, "url": f"https://remotive.com/{i}", "title": "Senior React Developer", "company_name": "Acme",
+                      "candidate_required_location": "LATAM", "publication_date": datetime.now(timezone.utc).isoformat(),
+                      "description": BODY + f"<p>{i}</p>"} for i in ids]}
+
+
+def test_admitted_go_to_cv_queue_and_get_flushed():
+    posts = []
+
+    def post(path, body):
+        posts.append((path, body.get("vacancy_url")))
+        return {"id": "job1"}
+
+    decide = {"https://remotive.com/1": "ADMITTED", "https://remotive.com/2": "REVIEW"}
+    s = D.run(sources=["remotive"], get=_fake_get({"remotive": _remotive(1, 2)}), workers=1, post=post,
+              evaluate=lambda text, *, source, vacancy_url, company_name: {"decision": decide[vacancy_url]})
+    assert posts == [("/v1/queue", "https://remotive.com/1"), ("/v1/queue/flush", None)]
+    item = {i["url"]: i for i in s["items"]}
+    assert item["https://remotive.com/1"]["queue"] == "queued" and "queue" not in item["https://remotive.com/2"]
+    assert "_text" not in item["https://remotive.com/1"]
+
+
+def test_backend_down_leaves_it_pending_and_retries_next_run():
+    def down(path, body):
+        raise ConnectionError("backend apagado")
+
+    s = D.run(sources=["remotive"], get=_fake_get({"remotive": _remotive(3)}), workers=1, post=down,
+              evaluate=lambda *a, **k: {"decision": "ADMITTED"})
+    assert s["queue"][0]["status"] == "pending"
+    posts = []
+
+    def up(path, body):
+        posts.append((path, body.get("vacancy_url"), bool(body.get("vacancy_text"))))
+        return {"id": "job2"}
+
+    D.run(sources=["remotive"], get=_fake_get({"remotive": {"jobs": []}}), workers=1, post=up,
+          evaluate=lambda *a, **k: {"decision": "ADMITTED"})
+    assert posts[0] == ("/v1/queue", "https://remotive.com/3", True)
+    # ya encolada: una tercera corrida no la vuelve a mandar
+    posts.clear()
+    D.run(sources=["remotive"], get=_fake_get({"remotive": {"jobs": []}}), workers=1, post=up,
+          evaluate=lambda *a, **k: {"decision": "ADMITTED"})
+    assert posts == []

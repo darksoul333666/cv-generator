@@ -513,7 +513,7 @@ export function HistoryWorkbench() {
               type="button"
               onClick={() => void onSearch()}
               disabled={searching}
-              title="Busca vacantes nuevas en Get on Board, Remotive, RemoteOK, We Work Remotely y tableros de empresas, y las evalúa. No genera CV ni aplica."
+              title="Busca vacantes nuevas y las evalúa. Las aprobadas pasan solas a la cola de CVs; nunca aplica por ti."
               className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-60"
             >
               {searching ? "Buscando…" : "Buscar vacantes ahora"}
