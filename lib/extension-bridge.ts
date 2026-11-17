@@ -66,3 +66,36 @@ export async function stopSavedSweep(): Promise<boolean> {
   const r = await ask("CVGEN_BG_SWEEP_STOP", 5000);
   return Boolean(r);
 }
+
+/** Lleva a la pestaña de la búsqueda en segundo plano (p. ej. para resolver un captcha). */
+export async function focusSweepTab(): Promise<boolean> {
+  const r = await ask("CVGEN_FOCUS_SWEEP_TAB", 3000);
+  return Boolean(r?.ok);
+}
+
+/** Si la pausa fue una falsa alarma: salta esa vacante y sigue. */
+export async function skipSweepBlock(): Promise<boolean> {
+  const r = await ask("CVGEN_BG_SWEEP_SKIP", 3000);
+  return Boolean(r?.ok);
+}
+
+/** Un «ding» corto con WebAudio (el navegador lo permite porque ya interactuaste con la página). */
+export function playAlertSound(): void {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new Ctx();
+    [0, 0.25, 0.5].forEach((t) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.2);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + t);
+      osc.stop(ctx.currentTime + t + 0.22);
+    });
+  } catch {
+    /* sin audio */
+  }
+}

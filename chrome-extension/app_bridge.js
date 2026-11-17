@@ -4,7 +4,10 @@
 (function () {
   "use strict";
 
-  const ALLOWED = new Set(["CVGEN_PING", "CVGEN_RUN_SAVED", "CVGEN_BG_SWEEP_STATUS", "CVGEN_BG_SWEEP_STOP"]);
+  const ALLOWED = new Set([
+    "CVGEN_PING", "CVGEN_RUN_SAVED", "CVGEN_BG_SWEEP_STATUS", "CVGEN_BG_SWEEP_STOP",
+    "CVGEN_FOCUS_SWEEP_TAB", "CVGEN_BG_SWEEP_SKIP",
+  ]);
 
   const reply = (id, payload) =>
     window.postMessage({ source: "cvgen-ext", id, ...payload }, window.location.origin);

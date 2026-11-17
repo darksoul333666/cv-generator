@@ -44,9 +44,10 @@ function swPageUrl(searchUrl, page) {
   return u.toString();
 }
 
-async function swNotify(id, title, message) {
+async function swNotify(id, title, message, sticky = false) {
   try {
-    await chrome.notifications.create(id, { type: "basic", iconUrl: "icon48.png", title, message, priority: 2 });
+    await chrome.notifications.create(id, { type: "basic", iconUrl: "icon48.png", title, message, priority: 2,
+      requireInteraction: sticky, silent: false });
   } catch {
     /* ignore */
   }
@@ -155,15 +156,25 @@ async function swNeedHuman(state, reason) {
   } catch {
     /* ignore */
   }
-  await swNotify("cvgen-sweep-captcha", "CV Generator te necesita", `${reason}. Al resolverlo, la búsqueda sigue sola.`);
-  // Espera a que lo resuelvas (revisa cada 3 s, hasta 15 min).
+  await swNotify("cvgen-sweep-captcha", "CV Generator te necesita",
+    `${reason}. Clic aquí para ir a la pestaña. Al resolverlo, la búsqueda sigue sola.`, true);
+  // Espera a que lo resuelvas o a que pulses «Saltar y continuar» en la web (revisa cada 3 s, hasta 15 min).
   for (let i = 0; i < 300; i += 1) {
     await swSleep(3000);
     const cur = await swState();
     if (!cur || !cur.active) return false;
     if (!(await swTabAlive(cur))) return false;
+    if (cur.forceResume) {
+      if (cur.forceResume === "skip") swApplySkip(cur);
+      cur.forceResume = "";
+      cur.blocked = "";
+      await swSave(cur);
+      await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
+      return true;
+    }
     const r = await swAsk(cur.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
     if (r && !r.blocked) {
+      await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
       cur.blocked = "";
       await swSave(cur);
       if (cur.returnTabId) {
@@ -178,9 +189,38 @@ async function swNeedHuman(state, reason) {
       return true;
     }
   }
-  await swNotify("cvgen-sweep-captcha", "Búsqueda en pausa", "No se resolvió la verificación; se detuvo la búsqueda.");
+  await bgSweepStop("Búsqueda detenida: nadie resolvió la verificación en 15 min");
   return false;
 }
+
+// «Saltar y continuar»: deja la vacante (o la página de resultados) donde se atoró y sigue.
+function swApplySkip(state) {
+  const c = state.current;
+  if (!c) return;
+  if (!c.jobs) {
+    c.jobs = [];
+    c.pagesLeft = 0;
+  } else {
+    c.idx += 1;
+  }
+}
+
+async function swFocusTab() {
+  const s = await swState();
+  if (!s) return false;
+  try {
+    const tab = await chrome.tabs.get(s.tabId);
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+chrome.notifications.onClicked.addListener((id) => {
+  if (id === "cvgen-sweep-captcha") void swFocusTab();
+});
 
 // ------------------------------------------------------------------ motor
 
@@ -429,6 +469,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     swRunSaved("manual")
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, message: String(e) }));
+    return true;
+  }
+  if (msg.type === "CVGEN_FOCUS_SWEEP_TAB") {
+    swFocusTab().then((ok) => sendResponse({ ok }));
+    return true;
+  }
+  if (msg.type === "CVGEN_BG_SWEEP_SKIP") {
+    swState().then(async (s) => {
+      if (s && s.active) {
+        if (swRunning) {
+          s.forceResume = "skip"; // la espera de swNeedHuman lo toma en ≤3 s
+          await swSave(s);
+        } else {
+          // el service worker se durmió durante la pausa: se aplica aquí y se retoma
+          swApplySkip(s);
+          s.blocked = "";
+          s.forceResume = "";
+          await swSave(s);
+          await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
+          void bgSweepLoop();
+        }
+      }
+      sendResponse({ ok: true });
+    });
     return true;
   }
   if (msg.type === "CVGEN_BG_SWEEP_STOP") {

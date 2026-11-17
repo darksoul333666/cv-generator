@@ -80,8 +80,11 @@
     ) {
       return "Resuelve el captcha";
     }
-    const text = (document.body?.innerText || "").slice(0, 4000);
-    if (/verify you are human|verifica que eres (un )?humano|security check|comprobación de seguridad|unusual activity|actividad inusual/i.test(text)) {
+    // Solo en páginas cortas y sin vacante: una descripción puede decir «must pass a security check».
+    const text = document.body?.innerText || "";
+    const hasJobs = jobUrls().length > 0 || (api() && (api().extractVacancy(document, location) || "").length > 600);
+    if (!hasJobs && text.length < 3000 &&
+        /verify you are human|verifica que eres (un )?humano|are you a robot|eres un robot|unusual activity|actividad inusual|confirm you'?re not a robot/i.test(text)) {
       return "Resuelve la verificación de seguridad";
     }
     return "";

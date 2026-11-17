@@ -17,7 +17,15 @@ import {
   type EmailLead,
   type DiscoverySummary,
 } from "@/lib/api";
-import { extensionVersion, runSavedSearchesNow, savedSweepStatus, stopSavedSweep } from "@/lib/extension-bridge";
+import {
+  extensionVersion,
+  focusSweepTab,
+  playAlertSound,
+  runSavedSearchesNow,
+  savedSweepStatus,
+  skipSweepBlock,
+  stopSavedSweep,
+} from "@/lib/extension-bridge";
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   ADMITTED: { label: "Aprobada", cls: "bg-teal-100 text-teal-900" },
@@ -200,6 +208,7 @@ function SavedSearches() {
   const [ext, setExt] = useState<string | null | undefined>(undefined);
   const [status, setStatus] = useState<string | null>(null);
   const [active, setActive] = useState(false);
+  const [blocked, setBlocked] = useState("");
 
   useEffect(() => {
     void extensionVersion().then(setExt);
@@ -210,6 +219,11 @@ function SavedSearches() {
       void savedSweepStatus().then((s) => {
         if (!s) return;
         setActive(s.active);
+        setBlocked((prev) => {
+          const now = s.active ? s.blocked : "";
+          if (now && !prev) playAlertSound(); // suena una vez al pausarse
+          return now;
+        });
         if (s.active) {
           const where = s.term ? ` Búsqueda ${s.n} de ${s.total}: ${s.term}.` : "";
           setStatus(
@@ -222,6 +236,20 @@ function SavedSearches() {
     }, 4000);
     return () => window.clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!blocked) return;
+    const original = document.title;
+    let on = false;
+    const t = window.setInterval(() => {
+      on = !on;
+      document.title = on ? "⚠ Resuelve el captcha" : original;
+    }, 1000);
+    return () => {
+      window.clearInterval(t);
+      document.title = original;
+    };
+  }, [blocked]);
 
   const runNow = useCallback(async () => {
     setStatus("Iniciando…");
@@ -278,7 +306,33 @@ function SavedSearches() {
           No detecto la extensión (o es anterior a 0.9.0): actualízala en chrome://extensions y recarga esta página.
         </p>
       ) : null}
-      {status ? <p className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">{status}</p> : null}
+      {blocked ? (
+        <div role="alert" className="mt-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4 text-amber-950">
+          <p className="text-base font-semibold">⚠ La búsqueda te necesita: {blocked}</p>
+          <p className="mt-1 text-sm">
+            Abre la pestaña de la búsqueda y resuélvelo; en cuanto lo hagas sigue sola. Si no ves ningún captcha, fue
+            una falsa alarma: dale «Saltar y continuar».
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void focusSweepTab()}
+              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500"
+            >
+              Ir a la pestaña
+            </button>
+            <button
+              type="button"
+              onClick={() => void skipSweepBlock().then(() => setBlocked(""))}
+              className="rounded-lg border border-amber-600 bg-white px-4 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Saltar y continuar
+            </button>
+          </div>
+        </div>
+      ) : status ? (
+        <p className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">{status}</p>
+      ) : null}
       <p className="mt-1 text-xs text-zinc-500">
         La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
         abierto), una vez por cada término de tu lista. Solo te avisa si aparece un captcha. Para agregar una: abre
