@@ -11,6 +11,7 @@ import {
   flushQueueBatch,
   retryFailedQueueBatch,
   runDiscovery,
+  markCvApplied,
   getDiscoveryStatus,
   discoveryPageUrl,
   type DiscoverySummary,
@@ -110,6 +111,8 @@ export function HistoryWorkbench() {
   const [dateTo, setDateTo] = useState(() => (requestedId ? "" : localDayKey()));
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
+  // Postulación: todas, solo pendientes (CV listo sin abrir el enlace) o solo postuladas.
+  const [applyFilter, setApplyFilter] = useState<"all" | "pending" | "applied">("all");
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -289,6 +292,26 @@ export function HistoryWorkbench() {
     }
   }, [detail, refreshList]);
 
+  // Abrir el enlace de la vacante desde aquí cuenta como postulada (se puede desmarcar).
+  const setApplied = useCallback(
+    async (id: string, applied: boolean, via: "link" | "manual") => {
+      const url = items.find((i) => i.id === id)?.vacancy_url || null;
+      const at = applied ? new Date().toISOString() : null;
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === id || (url && i.vacancy_url === url) ? { ...i, applied_at: at, applied_via: applied ? via : null } : i,
+        ),
+      );
+      try {
+        await markCvApplied(id, applied, via);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "No se pudo registrar la postulación");
+        void refreshList(true);
+      }
+    },
+    [items, refreshList],
+  );
+
   const onCopyDescription = useCallback(async () => {
     const text = detail?.vacancy_text;
     if (!text) return;
@@ -422,22 +445,33 @@ export function HistoryWorkbench() {
       ]),
     [items],
   );
-  const hasActiveFilters = Boolean(dateFrom || dateTo || company || role);
+  const hasActiveFilters = Boolean(dateFrom || dateTo || company || role || applyFilter !== "all");
   const today = localDayKey();
-  const showingToday = dateFrom === today && dateTo === today && !company && !role;
+  const showingToday = dateFrom === today && dateTo === today && !company && !role && applyFilter === "all";
+
+  const baseFiltered = useMemo(
+    () => items.filter((item) => matchesFilters(item, { dateFrom, dateTo, company, role })),
+    [items, dateFrom, dateTo, company, role],
+  );
+  const pendingCount = baseFiltered.filter((i) => jobStatus(i) === "ready" && !i.applied_at).length;
+  const appliedCount = baseFiltered.filter((i) => Boolean(i.applied_at)).length;
 
   const filtered = useMemo(
     () =>
-      items
+      baseFiltered
         .filter((item) =>
-          matchesFilters(item, { dateFrom, dateTo, company, role }),
+          applyFilter === "all"
+            ? true
+            : applyFilter === "applied"
+              ? Boolean(item.applied_at)
+              : jobStatus(item) === "ready" && !item.applied_at,
         )
         .sort((a, b) => {
           const ta = Date.parse(a.created_at) || 0;
           const tb = Date.parse(b.created_at) || 0;
           return tb - ta;
         }),
-    [items, dateFrom, dateTo, company, role],
+    [baseFiltered, applyFilter],
   );
 
   const readyVisibleIds = useMemo(
@@ -452,6 +486,7 @@ export function HistoryWorkbench() {
     setDateTo(localDayKey());
     setCompany("");
     setRole("");
+    setApplyFilter("all");
   }, []);
 
   const clearFilters = useCallback(() => {
@@ -459,6 +494,7 @@ export function HistoryWorkbench() {
     setDateTo("");
     setCompany("");
     setRole("");
+    setApplyFilter("all");
     dateFromRef.current?.focus();
   }, []);
 
@@ -687,6 +723,32 @@ export function HistoryWorkbench() {
                     ))}
                   </select>
                 </label>
+              <div className="flex flex-col gap-1" role="group" aria-label="Filtrar por postulación">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Postulación</span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ["all", "Todas"],
+                      ["pending", `Pendientes (${pendingCount})`],
+                      ["applied", `Postuladas (${appliedCount})`],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={applyFilter === value}
+                      onClick={() => setApplyFilter(value)}
+                      className={`rounded-lg px-2 py-1.5 text-xs font-medium ${
+                        applyFilter === value
+                          ? "bg-zinc-900 text-white"
+                          : "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </form>
             <div className="flex flex-wrap gap-3">
               {!showingToday ? (
@@ -737,7 +799,9 @@ export function HistoryWorkbench() {
             ) : null}
             {filtered.length === 0 ? (
               <p className="px-1 py-2 text-sm text-zinc-500">
-                {showingToday
+                {applyFilter === "pending"
+                  ? "No hay CVs pendientes de postular con estos filtros. 🎉"
+                  : showingToday
                   ? "Hoy aún no hay CVs. Pulsa «Ver todos» para ver los anteriores."
                   : hasActiveFilters
                     ? "Nada coincide con esos filtros."
@@ -804,6 +868,15 @@ export function HistoryWorkbench() {
                             }`}
                           >
                             {statusLabel(jobStatus(item), item.queue_position)}
+                          </span>
+                        ) : null}
+                        {item.applied_at ? (
+                          <span
+                            className={`mr-1 mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                              active ? "bg-emerald-400/30 text-emerald-100" : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            ✓ Postulada
                           </span>
                         ) : null}
                         {item.regenerated_from ? (
@@ -892,11 +965,46 @@ export function HistoryWorkbench() {
                         href={detail.vacancy_url}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => {
+                          if (!selected?.applied_at && detail.cv) void setApplied(detail.id, true, "link");
+                        }}
+                        onAuxClick={() => {
+                          if (!selected?.applied_at && detail.cv) void setApplied(detail.id, true, "link");
+                        }}
                         className="underline hover:text-zinc-900"
+                        title="Abrirla la marca como postulada"
                       >
                         {detail.vacancy_url}
                       </a>
                     </p>
+                  ) : null}
+                  {detail.cv ? (
+                    selected?.applied_at ? (
+                      <p className="flex flex-wrap items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-emerald-900">
+                        <span>
+                          ✓ Postulada el {formatWhen(selected.applied_at)}
+                          {selected.applied_via === "link" ? " (abriste el enlace de la vacante)" : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void setApplied(detail.id, false, "manual")}
+                          className="text-xs font-medium underline underline-offset-2 hover:text-emerald-700"
+                        >
+                          No postulé, desmarcar
+                        </button>
+                      </p>
+                    ) : (
+                      <p className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
+                        <span>Pendiente de postular: abre el enlace de la vacante y se marca sola.</span>
+                        <button
+                          type="button"
+                          onClick={() => void setApplied(detail.id, true, "manual")}
+                          className="text-xs font-medium underline underline-offset-2 hover:text-amber-700"
+                        >
+                          Marcar como postulada
+                        </button>
+                      </p>
+                    )
                   ) : null}
                   {jobStatus(detail) !== "ready" ? (
                     <p

@@ -194,6 +194,9 @@ class HistorySummaryOut(BaseModel):
     error: str = ""
     queue_position: Optional[int] = None
     regenerated_from: Optional[str] = None
+    # Cuándo se abrió el enlace de la vacante desde este CV (= postulada). None = pendiente.
+    applied_at: Optional[str] = None
+    applied_via: Optional[str] = None
 
 
 class HistoryDetailOut(BaseModel):

@@ -57,9 +57,11 @@ async def discovery_status() -> dict[str, Any]:
 
 
 @router.get("/runs")
-async def discovery_runs(limit: int = 30) -> dict[str, Any]:
-    """Búsquedas anteriores, la más reciente primero."""
-    return {"running": _state["running"], "runs": discovery.recent_runs(limit)}
+async def discovery_runs(limit: int = 10, offset: int = 0) -> dict[str, Any]:
+    """Búsquedas anteriores, la más reciente primero, paginadas. Cada vacante trae el porqué de su decisión."""
+    total = len(await asyncio.to_thread(discovery.all_runs))
+    runs = await asyncio.to_thread(discovery.recent_runs, limit, offset)
+    return {"running": _state["running"], "runs": runs, "total": total, "limit": limit, "offset": offset}
 
 
 @router.get("/page", response_class=HTMLResponse)

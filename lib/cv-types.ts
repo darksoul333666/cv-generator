@@ -109,6 +109,9 @@ export type HistorySummary = {
   queue_position?: number | null;
   /** Id del CV original cuando esta entrada es una regeneración. */
   regenerated_from?: string | null;
+  /** Cuándo se abrió el enlace de la vacante desde este CV (= postulada). */
+  applied_at?: string | null;
+  applied_via?: string | null;
 };
 
 export type HistoryDetail = {

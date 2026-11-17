@@ -501,6 +501,8 @@ export type DiscoveryItem = {
   evaluation_id?: string | null;
   rescued?: boolean;
   queue?: "queued" | "pending";
+  /** Por qué se aprobó o rechazó, en lenguaje claro. */
+  why?: string;
 };
 
 export type DiscoverySummary = {
@@ -541,8 +543,11 @@ export function discoveryPageUrl(): string {
   return `${apiBase()}/v1/discovery/page`;
 }
 
-export async function listDiscoveryRuns(limit = 30): Promise<{ running: boolean; runs: DiscoverySummary[] }> {
-  const res = await fetch(`${apiBase()}/v1/discovery/runs?limit=${limit}`, { method: "GET" });
+export async function listDiscoveryRuns(
+  limit = 10,
+  offset = 0,
+): Promise<{ running: boolean; runs: DiscoverySummary[]; total: number }> {
+  const res = await fetch(`${apiBase()}/v1/discovery/runs?limit=${limit}&offset=${offset}`, { method: "GET" });
   if (!res.ok) throw new Error("No se pudieron cargar las búsquedas");
   return res.json();
 }
@@ -611,4 +616,17 @@ export async function listSavedSearches(): Promise<SavedSearch[]> {
 export async function deleteSavedSearch(id: string): Promise<void> {
   const res = await fetch(`${apiBase()}/v1/discovery/saved-searches/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!res.ok) throw new Error("No se pudo borrar");
+}
+
+/** Registra (o quita) la postulación de un CV. Abrir el enlace de la vacante desde Historial la marca. */
+export async function markCvApplied(id: string, applied = true, via: "link" | "manual" = "link"): Promise<string | null> {
+  const res = await fetch(`${apiBase()}/v1/history/${encodeURIComponent(id)}/applied`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ applied, via }),
+    keepalive: true, // que llegue aunque se abra otra pestaña
+  });
+  if (!res.ok) throw new Error("No se pudo registrar la postulación");
+  const body = await res.json();
+  return body.applied_at ?? (applied ? new Date().toISOString() : null);
 }

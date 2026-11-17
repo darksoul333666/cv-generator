@@ -135,6 +135,14 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
         {d.label}
         {typeof item.fit_score === "number" ? ` · ${item.fit_score.toFixed(1)}` : ""}
       </span>
+      {item.why ? (
+        <details className="w-full text-xs text-zinc-700">
+          <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-800">
+            ¿Por qué {item.decision === "ADMITTED" ? "se aprobó" : item.decision === "REVIEW" ? "quedó a revisar" : "se rechazó"}?
+          </summary>
+          <p className="mt-1 rounded-md bg-zinc-50 px-2 py-1.5 leading-relaxed">{item.why}</p>
+        </details>
+      ) : null}
     </li>
   );
 }
@@ -507,8 +515,8 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
                   Object.entries(run.fetched || {}).map(([source, result]) => ({
                     source, name: SOURCE_NAMES[source] || source, keys: [] as string[], result, to_evaluate: NaN, site: undefined, kind: undefined,
                   }))
-                ).map((s) => (
-                  <tr key={s.source} className="border-t border-zinc-100 align-top">
+                ).map((s, si) => (
+                  <tr key={`${s.source}-${si}-${s.site ?? ""}`} className="border-t border-zinc-100 align-top">
                     <td className="py-2 pr-3">
                       {s.site ? (
                         <a href={s.site} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 hover:underline">
@@ -589,8 +597,8 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
             <ul>
               {[...run.items]
                 .sort((a, b) => (b.fit_score ?? -1) - (a.fit_score ?? -1))
-                .map((item) => (
-                  <ItemRow key={item.url} item={item} />
+                .map((item, ii) => (
+                  <ItemRow key={`${item.url}-${ii}`} item={item} />
                 ))}
             </ul>
           ) : (
@@ -607,23 +615,28 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
   );
 }
 
+const PAGE_SIZE = 10;
+
 export function DiscoveryRuns() {
   const [runs, setRuns] = useState<DiscoverySummary[]>([]);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(
     () =>
-      listDiscoveryRuns(30)
+      listDiscoveryRuns(PAGE_SIZE, page * PAGE_SIZE)
         .then((res) => {
           setRuns(res.runs);
+          setTotal(res.total);
           setRunning(res.running);
           setError(null);
         })
         .catch((e) => setError(e instanceof Error ? e.message : "No se pudieron cargar las búsquedas"))
         .finally(() => setLoading(false)),
-    [],
+    [page],
   );
 
   useEffect(() => {
@@ -709,8 +722,31 @@ export function DiscoveryRuns() {
       ) : (
         <div className="space-y-3">
           {runs.map((run, i) => (
-            <RunCard key={`${run.started}-${i}`} run={run} open={i === 0} />
+            <RunCard key={`${run.started}-${i}`} run={run} open={page === 0 && i === 0} />
           ))}
+          {total > PAGE_SIZE ? (
+            <nav className="flex items-center justify-between gap-3 pt-2 text-sm" aria-label="Páginas de búsquedas">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={page === 0}
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-zinc-900 hover:bg-zinc-100 disabled:opacity-40"
+              >
+                ← Más recientes
+              </button>
+              <span className="text-zinc-600">
+                Página {page + 1} de {Math.ceil(total / PAGE_SIZE)} · {total} búsquedas
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => p + 1)}
+                disabled={(page + 1) * PAGE_SIZE >= total}
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-zinc-900 hover:bg-zinc-100 disabled:opacity-40"
+              >
+                Anteriores →
+              </button>
+            </nav>
+          ) : null}
         </div>
       )}
     </div>

@@ -46,6 +46,7 @@ from .cv_queue import (
     stop_queue_worker,
     wait_for_job,
 )
+from . import applications
 from .discovery_routes import router as discovery_router
 from .evaluation_routes import _mark_email_lead, router as evaluation_router, schedule_shadow_evaluation
 from .extension_routes import router as extension_router
@@ -505,6 +506,11 @@ async def match_vacancy(body: VacancyRequest) -> MatchResponse:
 @app.get("/v1/history", response_model=HistoryListResponse)
 async def list_cv_history() -> HistoryListResponse:
     generated = [_history_from_generated(i) for i in list_generated_summaries()]
+    marks = applications.state()
+    for item in generated:
+        mark = applications.applied_for(item.id, item.vacancy_url, marks)
+        if mark:
+            item.applied_at, item.applied_via = mark["at"], mark.get("via")
     seen = {item.id for item in generated}
     pending = [_history_from_queue(job) for job in list_pending_jobs() if job.id not in seen]
     items = pending + generated
@@ -579,6 +585,23 @@ async def rename_cv_history_item(item_id: str, body: HistoryRenameIn) -> History
         regenerated_from=record.regenerated_from,
         review=record.review,
     )
+
+
+class AppliedIn(BaseModel):
+    applied: bool = True
+    via: str = "link"  # «link»: abriste el enlace de la vacante; «manual»: lo marcaste tú
+
+
+@app.post("/v1/history/{item_id}/applied")
+async def mark_cv_applied(item_id: str, body: AppliedIn) -> dict:
+    """Registra (o quita) la postulación de ese CV. Abrir el enlace de la vacante desde Historial la marca."""
+    record = get_generated_cv(item_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="No hay un CV guardado con ese id.")
+    if body.applied and applications.applied_for(record.id, record.vacancy_url):
+        return {"ok": True, "already": True}
+    ev = applications.mark(record.id, vacancy_url=record.vacancy_url, via=body.via, applied=body.applied)
+    return {"ok": True, "applied_at": ev["at"] if body.applied else None}
 
 
 @app.post("/v1/history/regenerate", response_model=QueueRegenerateOut)

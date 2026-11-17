@@ -745,7 +745,8 @@ def _email_row(dry_run: bool) -> dict[str, Any]:
     return row
 
 
-def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
+def all_runs() -> list[dict[str, Any]]:
+    """Todas las búsquedas, la más reciente primero (por hora de inicio, no por cuándo se guardaron)."""
     if not RUNS_PATH.exists():
         return []
     out = []
@@ -754,21 +755,38 @@ def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
             out.append(json.loads(ln))
         except ValueError:
             continue
-    runs = list(reversed(out))[: max(1, limit)]
-    old = [r for r in runs if "items" not in r and r.get("evaluated") and r.get("started") and r.get("finished")]
-    if old:  # búsquedas anteriores al detalle: se reconstruyen con las evaluaciones de ese rango de tiempo
-        from . import evaluation_store
+    return sorted(out, key=lambda r: r.get("started") or "", reverse=True)
 
-        evals = [e for e in evaluation_store._events()  # noqa: SLF001
-                 if e.get("type") == "evaluation" and e.get("source") == SOURCE]
-        for r in old:
+
+def _with_details(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Agrega a cada vacante el porqué de su decisión, y reconstruye las vacantes de búsquedas viejas."""
+    from . import evaluation_store
+    from .vacancy_evaluator import explain
+
+    evals = {e["id"]: e for e in evaluation_store._events()  # noqa: SLF001
+             if e.get("type") == "evaluation" and e.get("id")}
+    for r in runs:
+        if "items" not in r and r.get("evaluated") and r.get("started") and r.get("finished"):
             r["items"] = [
                 {"title": e.get("title") or "", "company": e.get("company_name") or e.get("company") or "",
                  "location": "", "source": "", "url": e.get("vacancy_url") or "", "published": "",
                  "decision": e.get("decision"), "fit_score": e.get("fit_score"), "evaluation_id": e.get("id")}
-                for e in evals if r["started"] <= (e.get("created_at") or "") <= r["finished"]
+                for e in evals.values()
+                if e.get("source") == SOURCE and r["started"] <= (e.get("created_at") or "") <= r["finished"]
             ]
+        for it in r.get("items") or []:
+            ev = evals.get(it.get("evaluation_id") or "")
+            if ev and "why" not in it:
+                try:
+                    it["why"] = explain(ev)
+                except Exception:  # noqa: BLE001
+                    it["why"] = ""
     return runs
+
+
+def recent_runs(limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:
+    runs = all_runs()[max(0, offset): max(0, offset) + max(1, limit)]
+    return _with_details(runs)
 
 
 def _run(*, max_new: int = DEFAULT_MAX_NEW, dry_run: bool = False, sources: Optional[list[str]] = None,
