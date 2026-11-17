@@ -31,6 +31,12 @@
         const m = (a.getAttribute("href") || "").match(/\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/);
         if (m) add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
       });
+      // LinkedIn nuevo (/jobs/search-results/): las tarjetas no traen esos atributos; el id viene en
+      // enlaces «currentJobId=…» o en urns «jobPosting:…» dentro del HTML de la lista.
+      const html = document.body ? document.body.innerHTML : "";
+      for (const m of html.matchAll(/(?:jobPosting(?::|%3A)|currentJobId=|\/jobs\/view\/)(\d{9,12})/g)) {
+        add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
+      }
     } else if (s === "indeed") {
       document.querySelectorAll("[data-jk]").forEach((el) => {
         const jk = el.getAttribute("data-jk") || "";
@@ -49,6 +55,31 @@
       });
     }
     return out;
+  }
+
+  // Página de resultados de búsqueda (aunque todavía no carguen las tarjetas).
+  function isSearchPage() {
+    const p = location.pathname;
+    const s = site();
+    if (s === "linkedin") return /^\/jobs\/(search|search-results|collections)/.test(p);
+    if (s === "indeed") return /^\/(jobs|q-|empleos)/.test(p) || new URLSearchParams(location.search).has("q");
+    if (s === "occ") return /^\/empleos\//.test(p);
+    return false;
+  }
+
+  // Las listas cargan tarjetas al hacer scroll: se baja poco a poco por la lista y la página.
+  async function loadWholeList() {
+    const scrollable = (el) =>
+      el && el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
+    // El contenedor con scroll que envuelve la lista: se sube desde el primer enlace de vacante.
+    const first = document.querySelector('a[href*="currentJobId="], a[href*="/jobs/view/"], [data-jk], a[href*="/empleo/oferta/"]');
+    let box = first;
+    while (box && !scrollable(box)) box = box.parentElement;
+    const targets = [box, document.scrollingElement].filter(Boolean);
+    for (let i = 0; i < 8; i += 1) {
+      targets.forEach((el) => el.scrollBy(0, Math.max(400, el.clientHeight * 0.8)));
+      await sleep(500);
+    }
   }
 
   // ------------------------------------------------------------------ captcha / login / verificación
@@ -99,11 +130,11 @@
         for (let i = 0; i < 10; i += 1) {
           const why = blocker();
           if (why) return sendResponse({ blocked: why });
-          const jobs = jobUrls();
-          if (jobs.length) return sendResponse({ jobs });
+          if (jobUrls().length) break;
           await sleep(800);
         }
-        sendResponse({ jobs: [] });
+        await loadWholeList();
+        sendResponse({ jobs: jobUrls() });
       })();
       return true;
     }
@@ -220,7 +251,7 @@
       /* ignore */
     }
     const isSweepTab = Boolean(s && s.isSweepTab);
-    const show = isSweepTab || jobUrls().length > 1;
+    const show = isSweepTab || isSearchPage();
     const exists = document.getElementById(HOST_ID);
     if (show && !exists) mountPanel(isSweepTab);
     else if (!show && exists) {
@@ -230,11 +261,7 @@
     void refresh();
   }
 
-  let t = 0;
-  new MutationObserver(() => {
-    clearTimeout(t);
-    t = setTimeout(sync, 600);
-  }).observe(document.documentElement, { childList: true, subtree: true });
-  setInterval(refresh, 5000);
+  // LinkedIn cambia de URL sin recargar y no para de modificar la página: se revisa cada 2 s.
+  setInterval(sync, 2000);
   void sync();
 })();
