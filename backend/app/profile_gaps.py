@@ -19,14 +19,16 @@ _HINTS: list[tuple[str, str]] = [
      r"xcode|gradle|google play|app store|play console|expo|react native|ionic|capacitor|widget", "mobile"),
     (r"test|prueba|mock|golden|jest|cypress|playwright|vitest|selenium|qa\b|tdd|bdd", "testing"),
     (r"aws|azure|gcp|google cloud|cloud|lambda|s3\b|vercel|netlify|heroku", "cloud"),
-    (r"docker|kubernetes|k8s|ci/cd|jenkins|gitlab|github|bitbucket|terraform|linux|nginx|git\b|sentry|datadog",
-     "devops"),
-    (r"sql|postgres|mysql|mongo|redis|dynamo|database|base de datos|elastic|supabase", "databases"),
+    (r"docker|kubernetes|k8s|ci/cd|jenkins|gitlab|github|bitbucket|terraform|linux|nginx|git\b|sentry|datadog|"
+     r"observabilidad|observability|monitoreo|monitoring|grafana|prometheus|jira|confluence", "devops"),
+    (r"sql|postgres|mysql|mongo|redis|dynamo|database|base de datos|elastic|supabase|stored procedure|"
+     r"procedimientos almacenados|oracle|pinecone|vector", "databases"),
     (r"node|nest|express|django|flask|fastapi|graphql|rest|api|microservic|kafka|rabbit|jwt|oauth", "backend"),
     (r"openai|llm|gpt|ia\b|ai\b|langchain|machine learning|copilot|cursor|claude", "ai"),
     (r"stripe|paypal|pago|payment|conekta|mercado pago", "payments"),
     (r"owasp|seguridad|security|xss|csrf|cifrado", "security"),
-    (r"arquitectura|architecture|micro.?frontend|clean|solid|ddd|design pattern|patrones", "architecture"),
+    (r"arquitectura|architecture|micro.?frontend|clean|solid|ddd|design pattern|patrones|sap\b|erp|salesforce",
+     "architecture"),
     (r"typescript|javascript|python|java\b|php|go\b|golang|rust|c#|ruby", "languages"),
     (r"comunicaci|liderazgo|trabajo en equipo|scrum|agile|mentor", "softSkills"),
 ]
