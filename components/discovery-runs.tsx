@@ -39,6 +39,7 @@ const TRIGGER: Record<string, string> = {
   manual: "Botón",
   programada: "Programada",
   terminal: "Terminal",
+  extension: "Extensión (recorrido)",
 };
 
 const FUNNEL: { key: string; label: (days: number) => string }[] = [
