@@ -17,6 +17,7 @@ import {
   type EmailLead,
   type DiscoverySummary,
 } from "@/lib/api";
+import { extensionVersion, runSavedSearchesNow, savedSweepStatus } from "@/lib/extension-bridge";
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   ADMITTED: { label: "Aprobada", cls: "bg-teal-100 text-teal-900" },
@@ -196,6 +197,39 @@ function SweepKeywords({ onCount }: { onCount: (n: number) => void }) {
 function SavedSearches() {
   const [items, setItems] = useState<SavedSearch[] | null>(null);
   const [terms, setTerms] = useState(0);
+  const [ext, setExt] = useState<string | null | undefined>(undefined);
+  const [status, setStatus] = useState<string | null>(null);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    void extensionVersion().then(setExt);
+  }, []);
+
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      void savedSweepStatus().then((s) => {
+        if (!s) return;
+        setActive(s.active);
+        if (s.active) {
+          setStatus(
+            s.blocked
+              ? `En pausa: ${s.blocked}. Ve a la pestaña de LinkedIn/Indeed/OCC que se abrió.`
+              : `Revisando en una pestaña de fondo… ${s.seen} vacantes abiertas · ${s.sent} nuevas a evaluar.`,
+          );
+        }
+      });
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const runNow = useCallback(async () => {
+    setStatus("Iniciando…");
+    const r = await runSavedSearchesNow();
+    if (!r) setStatus("No encontré la extensión. Actualízala (0.9.0 o más) y recarga esta página.");
+    else setStatus(r.ok ? `Corriendo ${r.searches ?? ""} búsquedas en una pestaña de fondo. Te avisa si hay captcha.` : r.message);
+    if (r?.ok) setActive(true);
+  }, []);
+
   const load = useCallback(
     () =>
       listSavedSearches()
@@ -209,10 +243,27 @@ function SavedSearches() {
   if (items === null) return null;
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-4 text-zinc-900">
-      <h2 className="font-semibold">
-        Búsquedas guardadas en LinkedIn, Indeed y OCC{" "}
-        <span className="text-sm font-normal text-zinc-500">· {items.length}</span>
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">
+          Búsquedas guardadas en LinkedIn, Indeed y OCC{" "}
+          <span className="text-sm font-normal text-zinc-500">· {items.length}</span>
+        </h2>
+        <button
+          type="button"
+          onClick={() => void runNow()}
+          disabled={!items.length || active || !ext}
+          title={ext ? "Las corre ya en una pestaña de fondo" : "Necesitas la extensión 0.9.0 o más"}
+          className="rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+        >
+          {active ? "Corriendo…" : "Correr ahora"}
+        </button>
+      </div>
+      {ext === null ? (
+        <p className="mt-1 text-xs text-amber-800">
+          No detecto la extensión (o es anterior a 0.9.0): actualízala en chrome://extensions y recarga esta página.
+        </p>
+      ) : null}
+      {status ? <p className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">{status}</p> : null}
       <p className="mt-1 text-xs text-zinc-500">
         La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
         abierto), una vez por cada término de tu lista. Solo te avisa si aparece un captcha. Para agregar una: abre
@@ -527,6 +578,7 @@ export function DiscoveryRuns() {
 
   const onSearch = useCallback(async () => {
     setError(null);
+    void runSavedSearchesNow(); // también tus búsquedas guardadas (la sección de abajo muestra el avance)
     try {
       const res = await runDiscovery();
       if (res.running) setRunning(true);

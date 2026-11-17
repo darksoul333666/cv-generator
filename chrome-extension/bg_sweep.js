@@ -324,17 +324,19 @@ async function swScheduleSaved() {
   }
 }
 
-async function swRunSaved() {
+async function swRunSaved(trigger = "programada") {
   let saved = [];
   try {
     // Cada búsqueda guardada × cada término de búsqueda (lo arma el backend).
     const res = await fetch(`${API_BASE}/v1/discovery/saved-searches/runnable`, { credentials: "omit" });
     saved = (await res.json()).items || [];
   } catch {
-    return;
+    return { ok: false, message: "No hay conexión con el backend (:8000)." };
   }
   const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1 }));
-  if (searches.length) await bgSweepStart(searches, { trigger: "programada" });
+  if (!searches.length) return { ok: false, message: "No hay búsquedas guardadas." };
+  const r = await bgSweepStart(searches, { trigger });
+  return { ...r, searches: searches.length };
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -377,6 +379,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       return bgSweepStart(searches, { trigger: "manual" });
     })()
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, message: String(e) }));
+    return true;
+  }
+  if (msg.type === "CVGEN_RUN_SAVED") {
+    swRunSaved("manual")
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, message: String(e) }));
     return true;

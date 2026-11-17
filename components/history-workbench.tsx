@@ -23,6 +23,7 @@ import {
   type HistorySummary,
 } from "@/lib/cv-types";
 import { localDayKey } from "@/lib/daily-goal";
+import { runSavedSearchesNow } from "@/lib/extension-bridge";
 import { downloadCvDocx } from "@/lib/docx-client";
 import { downloadCvPdfWithPuppeteer } from "@/lib/pdf-client";
 import { CVTemplate } from "./cv-template";
@@ -318,6 +319,10 @@ export function HistoryWorkbench() {
   const onSearch = useCallback(async () => {
     setSearching(true);
     setSearchNotice("Buscando vacantes… tarda 1–3 minutos.");
+    // Tus búsquedas guardadas de LinkedIn/Indeed/OCC corren en la extensión (pestaña de fondo).
+    void runSavedSearchesNow().then((r) => {
+      if (r?.ok) setNotice(`También se están revisando tus ${r.searches ?? ""} búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo.`);
+    });
     try {
       const started = await runDiscovery();
       if (!started.started && !started.running) {
