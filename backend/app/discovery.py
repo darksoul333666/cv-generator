@@ -761,10 +761,12 @@ def all_runs() -> list[dict[str, Any]]:
 def _with_details(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Agrega a cada vacante el porqué de su decisión, y reconstruye las vacantes de búsquedas viejas."""
     from . import evaluation_store
+    from .profile_gaps import gaps
     from .vacancy_evaluator import explain
 
     evals = {e["id"]: e for e in evaluation_store._events()  # noqa: SLF001
              if e.get("type") == "evaluation" and e.get("id")}
+    newer = {e["rescored_from"]: e["id"] for e in evals.values() if e.get("rescored_from")}
     for r in runs:
         if "items" not in r and r.get("evaluated") and r.get("started") and r.get("finished"):
             r["items"] = [
@@ -775,12 +777,23 @@ def _with_details(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if e.get("source") == SOURCE and r["started"] <= (e.get("created_at") or "") <= r["finished"]
             ]
         for it in r.get("items") or []:
-            ev = evals.get(it.get("evaluation_id") or "")
-            if ev and "why" not in it:
-                try:
-                    it["why"] = explain(ev)
-                except Exception:  # noqa: BLE001
-                    it["why"] = ""
+            eid = it.get("evaluation_id") or ""
+            hops = 0
+            while eid in newer and hops < 20:  # re-puntuada después (p. ej. agregaste tecnologías al perfil)
+                eid, hops = newer[eid], hops + 1
+            ev = evals.get(eid)
+            if not ev:
+                continue
+            if eid != it.get("evaluation_id"):
+                it.update(original_decision=it.get("decision"), original_fit_score=it.get("fit_score"),
+                          decision=ev.get("decision"), fit_score=ev.get("fit_score"), evaluation_id=eid,
+                          rescored=True)
+                it.pop("why", None)
+            try:
+                it.setdefault("why", explain(ev))
+                it["gaps"] = gaps(ev)
+            except Exception:  # noqa: BLE001
+                it.setdefault("why", "")
     return runs
 
 

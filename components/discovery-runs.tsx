@@ -13,6 +13,8 @@ import {
   putSweepKeywords,
   type SavedSearch,
   setEmailLeadStatus,
+  addKnownSkills,
+  type SkillGap,
   type DiscoveryItem,
   type EmailLead,
   type DiscoverySummary,
@@ -102,7 +104,147 @@ function SourceResult({ value }: { value: number | string }) {
   return <span className={omitted ? "text-zinc-500" : "text-red-700"}>{value}</span>;
 }
 
-function ItemRow({ item }: { item: DiscoveryItem }) {
+const CATEGORY_LABEL: Record<string, string> = {
+  languages: "Lenguajes", frontend: "Frontend", backend: "Backend", mobile: "Móvil", databases: "Bases de datos",
+  cloud: "Nube", devops: "DevOps", testing: "Pruebas", architecture: "Arquitectura", payments: "Pagos",
+  security: "Seguridad", ai: "IA", softSkills: "Habilidades blandas",
+};
+
+const GAP_KIND: Record<SkillGap["kind"], { label: string; cls: string }> = {
+  required: { label: "Te falta", cls: "border-red-200 bg-red-50 text-red-900" },
+  partial: { label: "Parcial", cls: "border-amber-200 bg-amber-50 text-amber-900" },
+  nice: { label: "Deseable", cls: "border-zinc-200 bg-white text-zinc-800" },
+};
+
+/** «Sí lo sé»: marca las tecnologías que sí dominas aunque tu CV no las diga; se agregan a tu perfil
+ *  maestro y la vacante se vuelve a puntuar al momento (sin volver a llamar al LLM). */
+function KnownSkills({ item, onUpdate }: { item: DiscoveryItem; onUpdate: (patch: Partial<DiscoveryItem>) => void }) {
+  const gaps = item.gaps || [];
+  const [picked, setPicked] = useState<Record<string, string>>({}); // nombre → categoría
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!gaps.length && !msg) return null;
+
+  const toggle = (g: SkillGap) =>
+    setPicked((p) => {
+      const next = { ...p };
+      if (next[g.name]) delete next[g.name];
+      else next[g.name] = g.category;
+      return next;
+    });
+  const names = Object.keys(picked);
+
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await addKnownSkills(item.evaluation_id, names.map((name) => ({ name, category: picked[name] })));
+      const parts: string[] = [];
+      if (r.added.length)
+        parts.push(`Agregué a tu perfil: ${r.added.map((a) => `${a.name} (${CATEGORY_LABEL[a.category] || a.category})`).join(", ")}.`);
+      if (r.already.length) parts.push(`Ya estaban: ${r.already.join(", ")}.`);
+      if (r.evaluation) {
+        const b = r.before?.fit_score;
+        const a = r.evaluation.fit_score;
+        if (typeof b === "number" && typeof a === "number")
+          parts.push(`Esta vacante pasó de ${b.toFixed(1)} a ${a.toFixed(1)}${r.evaluation.decision !== r.before?.decision ? ` y ahora es «${(DECISION[r.evaluation.decision] || { label: r.evaluation.decision }).label}»` : ""}.`);
+        const q = r.queued?.find((x) => x.status === "queued");
+        onUpdate({
+          decision: r.evaluation.decision,
+          fit_score: r.evaluation.fit_score,
+          why: r.evaluation.why,
+          gaps: r.evaluation.gaps,
+          evaluation_id: r.evaluation.evaluation_id,
+          rescored: true,
+          original_fit_score: item.original_fit_score ?? r.before?.fit_score ?? null,
+          original_decision: item.original_decision ?? r.before?.decision,
+          ...(q ? { queue: "queued" as const } : {}),
+        });
+        if (q) parts.push("Ya la mandé a la cola de CVs.");
+      }
+      setPicked({});
+      setMsg({ ok: true, text: parts.join(" ") });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 rounded-md border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-2">
+      {gaps.length ? (
+        <>
+          <p className="font-semibold text-teal-900">¿Sí las sabes? Agrégalas a tu perfil</p>
+          <p className="mt-0.5 text-[11px] text-zinc-600">
+            Marca solo lo que de verdad dominas: se guarda en tu perfil maestro, sirve para todas las vacantes y
+            vuelvo a puntuar esta al momento.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {gaps.map((g) => {
+              const on = !!picked[g.name];
+              const k = GAP_KIND[g.kind];
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(g)}
+                  title={g.via && g.kind === "partial" ? `Hoy cuenta a medias por: ${g.via}` : undefined}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                    on ? "border-teal-700 bg-teal-700 text-white" : k.cls + " hover:border-teal-500"
+                  }`}
+                >
+                  {on ? "✓ " : "+ "}
+                  {g.name}
+                  <span className={`ml-1 ${on ? "text-teal-100" : "text-zinc-500"}`}>· {k.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {names.length ? (
+            <div className="mt-2 space-y-1.5">
+              {names.map((n) => (
+                <label key={n} className="flex items-center gap-2 text-[11px] text-zinc-700">
+                  <span className="min-w-0 flex-1 truncate font-medium">{n}</span>
+                  <span className="text-zinc-500">en</span>
+                  <select
+                    value={picked[n]}
+                    onChange={(e) => setPicked((p) => ({ ...p, [n]: e.target.value }))}
+                    className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 text-[11px]"
+                  >
+                    {Object.entries(CATEGORY_LABEL).map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void save()}
+                className="rounded-md bg-teal-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {busy ? "Guardando…" : `Agregar ${names.length} a mi perfil y re-evaluar`}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {msg ? (
+        <p className={`mt-2 text-[11px] ${msg.ok ? "text-teal-900" : "text-red-700"}`} role="status">
+          {msg.text}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ItemRow({ item: initial }: { item: DiscoveryItem }) {
+  const [item, setItem] = useState(initial);
+  useEffect(() => setItem(initial), [initial]);
   const d = DECISION[item.decision] || { label: item.decision, cls: "bg-zinc-200 text-zinc-700" };
   return (
     <li className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-100 py-2 last:border-0">
@@ -139,8 +281,19 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
         <details className="w-full text-xs text-zinc-700">
           <summary className="cursor-pointer select-none text-zinc-500 hover:text-zinc-800">
             ¿Por qué {item.decision === "ADMITTED" ? "se aprobó" : item.decision === "REVIEW" ? "quedó a revisar" : "se rechazó"}?
+            {item.gaps?.length ? (
+              <span className="ml-1.5 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
+                {item.gaps.length} que podrías agregar a tu perfil
+              </span>
+            ) : null}
           </summary>
+          {item.rescored && typeof item.original_fit_score === "number" ? (
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Re-evaluada con tu perfil actualizado (antes: {item.original_fit_score.toFixed(1)}).
+            </p>
+          ) : null}
           <p className="mt-1 rounded-md bg-zinc-50 px-2 py-1.5 leading-relaxed">{item.why}</p>
+          <KnownSkills item={item} onUpdate={(patch) => setItem((it) => ({ ...it, ...patch }))} />
         </details>
       ) : null}
     </li>

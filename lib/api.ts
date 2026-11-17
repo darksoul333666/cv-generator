@@ -503,7 +503,45 @@ export type DiscoveryItem = {
   queue?: "queued" | "pending";
   /** Por qué se aprobó o rechazó, en lenguaje claro. */
   why?: string;
+  /** Tecnologías que pide y tu perfil no acredita (para «Sí lo sé»). */
+  gaps?: SkillGap[];
+  /** Se volvió a puntuar después (p. ej. agregaste tecnologías a tu perfil). */
+  rescored?: boolean;
+  original_decision?: string;
+  original_fit_score?: number | null;
 };
+
+export type SkillGap = {
+  name: string;
+  options: string[];
+  /** required: la pide y no la tienes · partial: tienes algo parecido · nice: deseable */
+  kind: "required" | "partial" | "nice";
+  via?: string;
+  category: string;
+};
+
+export type KnownSkillsResult = {
+  added: { name: string; category: string }[];
+  already: string[];
+  before?: { decision: string; fit_score: number | null };
+  evaluation?: { evaluation_id: string; decision: string; fit_score: number | null; why: string; gaps: SkillGap[] };
+  queued?: { url: string; status: "queued" | "pending" }[];
+};
+
+/** «Sí lo sé»: agrega al perfil maestro tecnologías que sí dominas y vuelve a puntuar la vacante. */
+export async function addKnownSkills(
+  evaluationId: string | null | undefined,
+  items: { name: string; category?: string }[],
+): Promise<KnownSkillsResult> {
+  const res = await fetch(`${apiBase()}/v1/master-profile/known-skills`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ evaluation_id: evaluationId || null, items }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "No se pudo actualizar tu perfil");
+  return body as KnownSkillsResult;
+}
 
 export type DiscoverySummary = {
   started?: string;

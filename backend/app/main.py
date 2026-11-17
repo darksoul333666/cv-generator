@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -326,6 +326,58 @@ def put_master_profile_patch(body: MasterProfilePatchIn) -> dict:
             _apply_skills(raw, body.skills)
         _save_master_profile(raw)
         return raw
+
+
+class KnownSkillIn(BaseModel):
+    name: str
+    category: Optional[str] = None
+
+
+class AddKnownSkillsIn(BaseModel):
+    items: List[KnownSkillIn]
+    evaluation_id: Optional[str] = None
+    queue_if_admitted: bool = True
+
+
+@app.post("/v1/master-profile/known-skills")
+def add_known_skills(body: AddKnownSkillsIn) -> dict:
+    """«Sí lo sé»: agrega al perfil maestro tecnologías que la vacante pedía y que sí dominas, y vuelve
+    a puntuar esa vacante (sin LLM). Si ahora se aprueba, pasa a la cola de CVs."""
+    from . import discovery, evaluation_store, profile_gaps
+
+    items = [i.model_dump() for i in body.items if i.name.strip()]
+    if not items:
+        raise HTTPException(status_code=400, detail="No hay tecnologías que agregar")
+    ev = None
+    if body.evaluation_id:
+        ev = evaluation_store.get_evaluation(body.evaluation_id)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Evaluación no encontrada")
+    with _locked_master():
+        raw = _load_master_profile()
+        added, already = profile_gaps.add_skills(raw, items)
+        if added:
+            _apply_skills(raw, MasterSkills.model_validate(raw.get("skills") or {}))
+            _save_master_profile(raw)
+    out: dict[str, Any] = {"added": added, "already": already}
+    if ev is not None:
+        new = profile_gaps.rescore(ev, raw) or ev
+        out["before"] = {"decision": ev.get("decision"), "fit_score": ev.get("fit_score")}
+        out["evaluation"] = profile_gaps.summary(new)
+        if (body.queue_if_admitted and new.get("decision") == "ADMITTED" and ev.get("decision") != "ADMITTED"
+                and new.get("vacancy_url")):
+            def post(path: str, payload: dict) -> dict:
+                if path == "/v1/queue":
+                    res = enqueue_optimize(payload["vacancy_text"], vacancy_url=payload.get("vacancy_url"),
+                                           company_name=payload.get("company_name"))
+                    return res.model_dump() if hasattr(res, "model_dump") else dict(res)
+                res = flush_batch()
+                return res.model_dump() if hasattr(res, "model_dump") else {}
+
+            out["queued"] = discovery.auto_queue(
+                [{"url": new["vacancy_url"], "title": new.get("title") or "", "company": new.get("company_name") or "",
+                  "text": new.get("vacancy_text") or ""}], post)
+    return out
 
 
 def _with_profile_location(cv: Optional[CvDocument]) -> Optional[CvDocument]:

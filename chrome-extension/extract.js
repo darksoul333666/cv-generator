@@ -278,11 +278,19 @@
     });
   }
 
-  function indeedLocation(pane) {
+  // El encabezado de Indeed trae: empresa, calificación, ciudad y modalidad («Home Office (Desde casa)»).
+  // Antes se tomaba solo la última línea y se perdía la ciudad; ahora se conservan ciudad y modalidad.
+  function indeedLocation(pane, company) {
     const meta = pane.querySelector('[data-testid="company-info-metadata"]');
     if (meta) {
-      const lines = indeedMeaningfulLines(meta.innerText || meta.textContent || "");
-      if (lines.length) return lines[lines.length - 1];
+      const comp = String(company || "").trim().toLowerCase();
+      const lines = indeedMeaningfulLines(meta.innerText || meta.textContent || "").filter((line) => {
+        const low = line.toLowerCase();
+        if (comp && (low === comp || comp.startsWith(low) || low.startsWith(comp))) return false;
+        if (/estrellas|stars|rese[nñ]as|reviews|calificaci/i.test(line)) return false;
+        return true;
+      });
+      if (lines.length) return lines.slice(-3).join("\n");
     }
     return firstText(pane, [
       '[data-testid="inlineHeader-companyLocation"]',
@@ -364,10 +372,9 @@
     ];
     if (scoped) companySelectors.push('[data-testid="company-name"]');
     const company = firstText(pane, companySelectors);
-    const location = indeedLocation(pane);
-    const extra = indeedFacts(pane).filter(
-      (line) => line.toLowerCase() !== location.toLowerCase(),
-    );
+    const location = indeedLocation(pane, company);
+    const locLines = new Set(location.toLowerCase().split("\n"));
+    const extra = indeedFacts(pane).filter((line) => !locLines.has(line.toLowerCase()));
     const description = stripIndeedSerp(indeedDescription(pane, doc));
     return { title, company, location, extra, description };
   }
