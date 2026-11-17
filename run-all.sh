@@ -8,7 +8,7 @@ UVICORN="$ROOT/backend/.venv/bin/uvicorn"
 if [[ ! -x "$UVICORN" ]]; then
   echo "No está el venv del backend en backend/.venv." >&2
   echo "Crea el entorno e instala dependencias:" >&2
-  echo "  python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt" >&2
+  echo "  ./backend/scripts/setup-venv.sh" >&2
   exit 1
 fi
 
