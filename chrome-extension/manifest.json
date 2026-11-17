@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CV Generator — copiar vacante",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Copia o envía la vacante al generador de CV y sigue el objetivo diario.",
   "permissions": ["activeTab", "scripting", "storage", "alarms", "notifications"],
   "host_permissions": [
@@ -37,7 +37,7 @@
         "https://*.getonboard.com/*",
         "https://getonboard.com/*"
       ],
-      "js": ["extract.js", "content.js"],
+      "js": ["extract.js", "content.js", "sweep.js"],
       "run_at": "document_idle"
     }
   ]

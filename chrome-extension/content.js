@@ -106,6 +106,9 @@
     return { ok: true, message: "Vacante lista", text };
   }
 
+  // sweep.js (recorrer resultados) reutiliza el mismo extractor.
+  window.__cvGenUiApi = { readVacancy };
+
   async function copyVacancy() {
     const extracted = await readVacancy();
     if (!extracted.ok) return extracted;

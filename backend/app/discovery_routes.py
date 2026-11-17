@@ -92,3 +92,114 @@ async def set_lead_status(body: LeadStatusIn) -> dict[str, Any]:
     if not email_alerts.set_status(body.url, body.status):
         raise HTTPException(404, "No está en las alertas")
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------- recorrido desde la extensión
+
+from . import sweep as sweep_mod  # noqa: E402
+
+_sweeps: dict[str, sweep_mod.Sweep] = {}
+
+
+class SweepItemIn(BaseModel):
+    sweep_id: str
+    site: str
+    search_url: str = ""
+    vacancy_text: str
+    vacancy_url: Optional[str] = None
+    company_name: Optional[str] = None
+
+
+class SweepIdIn(BaseModel):
+    sweep_id: str
+    seen_on_page: Optional[int] = None
+
+
+def _sweep(body_id: str, site: str = "", search_url: str = "") -> sweep_mod.Sweep:
+    sw = _sweeps.get(body_id)
+    if sw is None:
+        sw = _sweeps[body_id] = sweep_mod.Sweep(body_id, site, search_url)
+    return sw
+
+
+async def _process(sw: sweep_mod.Sweep, text: str, url: str, company: Optional[str]) -> None:
+    from .evaluation_routes import evaluate_and_store_sync
+
+    item: dict[str, Any] = {"title": "", "company": company or "", "location": "", "source": sw.site, "url": url,
+                            "published": "", "decision": "ERROR", "fit_score": None}
+    try:
+        r = await asyncio.to_thread(evaluate_and_store_sync, text, source=sweep_mod.SOURCE, vacancy_url=url,
+                                    company_name=company)
+        item.update(title=r.get("title") or "", decision=r.get("decision", "ERROR"), fit_score=r.get("fit_score"),
+                    evaluation_id=r.get("id"))
+        if item["decision"] == "ADMITTED" and discovery.load_config().get("auto_queue_admitted"):
+            from .cv_queue import enqueue_optimize
+
+            try:
+                enqueue_optimize(text, vacancy_url=url, company_name=company)  # en el loop: el worker se entera
+                item["queue"] = "queued"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[sweep] no se pudo encolar %s: %s", url, exc)
+                item["queue"] = "pending"
+    except Exception:  # noqa: BLE001
+        logger.exception("[sweep] falló la evaluación de %s", url)
+    finally:
+        sw.items.append(item)
+        sw.pending -= 1
+        if sw.finished_requested and sw.pending == 0:
+            _close(sw)
+
+
+def _close(sw: sweep_mod.Sweep) -> None:
+    sweep_mod.save_record(sw)
+    if any(it.get("queue") == "queued" for it in sw.items):
+        from .cv_queue import flush_batch
+
+        try:
+            flush_batch()  # que no esperen a juntar 5
+        except Exception:  # noqa: BLE001
+            pass
+    _sweeps.pop(sw.id, None)
+
+
+@router.post("/sweep/item")
+async def sweep_item(body: SweepItemIn) -> dict[str, Any]:
+    """Una vacante del recorrido. Responde al instante; la evaluación sigue en segundo plano."""
+    text = body.vacancy_text.strip()
+    if len(text) < 200:
+        raise HTTPException(400, "La descripción no cargó completa")
+    sw = _sweep(body.sweep_id, body.site, body.search_url)
+    sw.seen_on_page += 1
+    url = sweep_mod.canonical_url(body.vacancy_url)
+    prev = await asyncio.to_thread(sweep_mod.already_seen, text, url)
+    if prev:
+        sw.already += 1
+        return {"status": "seen", "decision": prev, **sw.progress()}
+    sw.pending += 1
+    task = asyncio.create_task(_process(sw, text, url, body.company_name))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return {"status": "accepted", **sw.progress()}
+
+
+@router.post("/sweep/finish")
+async def sweep_finish(body: SweepIdIn) -> dict[str, Any]:
+    sw = _sweeps.get(body.sweep_id)
+    if sw is None:
+        return {"ok": True, "message": "Nada que guardar"}
+    if body.seen_on_page is not None:
+        sw.seen_on_page = body.seen_on_page
+    sw.finished_requested = True
+    progress = sw.progress()
+    if sw.pending == 0:
+        _close(sw)
+    return {"ok": True, **progress}
+
+
+@router.get("/sweep/{sweep_id}")
+async def sweep_progress(sweep_id: str) -> dict[str, Any]:
+    sw = _sweeps.get(sweep_id)
+    return sw.progress() if sw else {"sweep_id": sweep_id, "done": True}
+
+
+_background_tasks: set[asyncio.Task] = set()

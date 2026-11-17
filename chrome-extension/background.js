@@ -102,6 +102,38 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       );
     return true;
   }
+  if (msg.type === "CVGEN_SWEEP_ITEM") {
+    sweepItem(msg)
+      .then(sendResponse)
+      .catch(() => sendResponse({ status: "error", offline: true }));
+    return true;
+  }
+  if (msg.type === "CVGEN_SWEEP_FINISH") {
+    postJson("/v1/discovery/sweep/finish", { sweep_id: msg.sweepId, seen_on_page: msg.seenOnPage ?? null })
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "CVGEN_NOTIFY") {
+    chrome.notifications
+      .create(`cvgen-sweep-${Date.now()}`, {
+        type: "basic",
+        iconUrl: "icon48.png",
+        title: msg.title || "CV Generator",
+        message: msg.message || "",
+        priority: 2,
+      })
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type === "CVGEN_OPEN_BUSQUEDAS") {
+    chrome.tabs
+      .create({ url: `${APP_BASE}/busquedas` })
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.type === "CVGEN_DISCARD") {
     discardVacancy(msg.vacancyText || "", msg.vacancyUrl || "")
       .then(sendResponse)
@@ -456,4 +488,30 @@ async function openHistorial(savedId) {
     /* crear pestaña nueva */
   }
   await chrome.tabs.create({ url });
+}
+
+// Recorrido semiasistido (sweep.js): cada vacante leída de la lista se manda a evaluar.
+async function postJson(path, body) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    body: JSON.stringify(body),
+  });
+  const payload = await res.json().catch(() => ({}));
+  return { ok: res.ok, status_code: res.status, ...payload };
+}
+
+async function sweepItem(msg) {
+  try {
+    return await postJson("/v1/discovery/sweep/item", {
+      sweep_id: msg.sweepId,
+      site: msg.site,
+      search_url: msg.searchUrl || "",
+      vacancy_text: msg.vacancyText || "",
+      vacancy_url: msg.vacancyUrl || null,
+    });
+  } catch {
+    return { status: "error", offline: true };
+  }
 }
