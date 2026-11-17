@@ -7,6 +7,9 @@ import {
   listDiscoveryRuns,
   runDiscovery,
   listEmailLeads,
+  listSavedSearches,
+  deleteSavedSearch,
+  type SavedSearch,
   setEmailLeadStatus,
   type DiscoveryItem,
   type EmailLead,
@@ -39,7 +42,7 @@ const TRIGGER: Record<string, string> = {
   manual: "Botón",
   programada: "Programada",
   terminal: "Terminal",
-  extension: "Extensión (recorrido)",
+  extension: "Extensión (segundo plano)",
 };
 
 const FUNNEL: { key: string; label: (days: number) => string }[] = [
@@ -126,6 +129,61 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
 }
 
 const LEAD_SOURCE: Record<string, string> = { linkedin: "LinkedIn", indeed: "Indeed", occ: "OCC" };
+
+function SavedSearches() {
+  const [items, setItems] = useState<SavedSearch[] | null>(null);
+  const load = useCallback(
+    () =>
+      listSavedSearches()
+        .then(setItems)
+        .catch(() => setItems([])),
+    [],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (items === null) return null;
+  return (
+    <section className="rounded-xl border border-zinc-200 bg-white p-4 text-zinc-900">
+      <h2 className="font-semibold">
+        Búsquedas guardadas en LinkedIn, Indeed y OCC{" "}
+        <span className="text-sm font-normal text-zinc-500">· {items.length}</span>
+      </h2>
+      <p className="mt-1 text-xs text-zinc-500">
+        La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
+        abierto). Solo te avisa si aparece un captcha. Para agregar una: abre la búsqueda en el sitio y pulsa
+        «Guardar búsqueda» en el panel de la extensión.
+      </p>
+      {items.length === 0 ? (
+        <p className="mt-3 text-sm text-zinc-500">Aún no hay búsquedas guardadas.</p>
+      ) : (
+        <ul className="mt-2">
+          {items.map((it) => (
+            <li key={it.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 py-2 last:border-0">
+              <a href={it.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">
+                {it.label}
+              </a>
+              <span className="text-xs text-zinc-500">
+                {it.pages} página{it.pages === 1 ? "" : "s"}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  void deleteSavedSearch(it.id)
+                    .then(load)
+                    .catch(() => undefined)
+                }
+                className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-800 hover:bg-zinc-100"
+              >
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function EmailLeads() {
   const [items, setItems] = useState<EmailLead[]>([]);
@@ -453,6 +511,7 @@ export function DiscoveryRuns() {
         </p>
       ) : null}
 
+      <SavedSearches />
       <EmailLeads />
 
       {loading ? (

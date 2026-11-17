@@ -573,3 +573,25 @@ export async function setEmailLeadStatus(url: string, status: EmailLead["status"
   });
   if (!res.ok) throw new Error("No se pudo actualizar la vacante");
 }
+
+export type SavedSearch = {
+  id: string;
+  site: "linkedin" | "indeed" | "occ";
+  url: string;
+  keys: string[];
+  label: string;
+  pages: number;
+  enabled: boolean;
+  created: string;
+};
+
+export async function listSavedSearches(): Promise<SavedSearch[]> {
+  const res = await fetch(`${apiBase()}/v1/discovery/saved-searches`, { method: "GET" });
+  if (!res.ok) throw new Error("No se pudieron cargar las búsquedas guardadas");
+  return (await res.json()).items;
+}
+
+export async function deleteSavedSearch(id: string): Promise<void> {
+  const res = await fetch(`${apiBase()}/v1/discovery/saved-searches/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("No se pudo borrar");
+}

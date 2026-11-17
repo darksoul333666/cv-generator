@@ -203,3 +203,30 @@ async def sweep_progress(sweep_id: str) -> dict[str, Any]:
 
 
 _background_tasks: set[asyncio.Task] = set()
+
+
+class SavedSearchIn(BaseModel):
+    url: str
+    label: str = ""
+    pages: int = 2
+
+
+@router.get("/saved-searches")
+async def list_saved_searches() -> dict[str, Any]:
+    """Búsquedas de LinkedIn/Indeed/OCC que la extensión corre sola en segundo plano."""
+    return {"items": sweep_mod.saved_searches()}
+
+
+@router.post("/saved-searches")
+async def add_saved_search(body: SavedSearchIn) -> dict[str, Any]:
+    try:
+        return {"ok": True, "item": sweep_mod.save_search(body.url, body.label, body.pages)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/saved-searches/{search_id}")
+async def remove_saved_search(search_id: str) -> dict[str, Any]:
+    if not sweep_mod.delete_search(search_id):
+        raise HTTPException(404, "No existe")
+    return {"ok": True}

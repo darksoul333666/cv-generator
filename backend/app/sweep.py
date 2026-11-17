@@ -97,3 +97,70 @@ def save_record(sweep: Sweep) -> dict[str, Any]:
     with discovery.RUNS_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     return rec
+
+
+# --------------------------------------------------------------------------- búsquedas guardadas
+
+SAVED_NAME = "saved_searches.json"
+_DROP_PARAMS = {"currentJobId", "vjk", "jk", "start", "page", "refresh", "origin", "trk", "trackingId", "geoId_ref"}
+
+
+def _saved_path():
+    return discovery.CACHE / SAVED_NAME
+
+
+def normalize_search_url(url: str) -> str:
+    from urllib.parse import urlencode, urlunparse
+
+    u = urlparse(url)
+    q = [(k, v) for k, vs in parse_qs(u.query).items() if k not in _DROP_PARAMS for v in vs]
+    return urlunparse((u.scheme, u.netloc, u.path, "", urlencode(sorted(q)), ""))
+
+
+def site_of(url: str) -> str:
+    host = urlparse(url).netloc.lower()
+    for key in SITE_NAMES:
+        if key in host or (key == "occ" and "occ.com.mx" in host):
+            return key
+    return ""
+
+
+def saved_searches() -> list[dict[str, Any]]:
+    try:
+        return json.loads(_saved_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _write_saved(items: list[dict[str, Any]]) -> None:
+    discovery.CACHE.mkdir(parents=True, exist_ok=True)
+    _saved_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def save_search(url: str, label: str = "", pages: int = 2) -> dict[str, Any]:
+    site = site_of(url)
+    if site not in SITE_NAMES:
+        raise ValueError("Solo búsquedas de LinkedIn, Indeed u OCC")
+    norm = normalize_search_url(url)
+    items = saved_searches()
+    keys = search_keys(site, norm)
+    for it in items:
+        if it["url"] == norm:
+            it.update(pages=max(1, min(int(pages), 3)), enabled=True)
+            _write_saved(items)
+            return it
+    import uuid
+
+    item = {"id": uuid.uuid4().hex[:10], "site": site, "url": norm, "keys": keys,
+            "label": f"{SITE_NAMES[site]} · {' '.join(keys)}" if keys else (label or SITE_NAMES[site]),
+            "pages": max(1, min(int(pages), 3)), "enabled": True, "created": datetime.now(timezone.utc).isoformat()}
+    items.append(item)
+    _write_saved(items)
+    return item
+
+
+def delete_search(search_id: str) -> bool:
+    items = saved_searches()
+    keep = [it for it in items if it["id"] != search_id]
+    _write_saved(keep)
+    return len(keep) != len(items)

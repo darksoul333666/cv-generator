@@ -68,3 +68,21 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
     assert run["trigger"] == "extension" and run["fetched"] == {"linkedin": 25}
     assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"ya_vista": 1, "nuevas": 1}
     assert run["items"][0]["queue"] == "queued" and run["decisions"] == {"ADMITTED": 1}
+
+
+def test_saved_searches_crud():
+    from app.main import app
+
+    with TestClient(app) as client:
+        url = "https://www.linkedin.com/jobs/search/?keywords=react&location=M%C3%A9xico&f_WT=2&currentJobId=4012345678&start=25"
+        r = client.post("/v1/discovery/saved-searches", json={"url": url, "pages": 2}).json()
+        item = r["item"]
+        assert item["site"] == "linkedin" and "currentJobId" not in item["url"] and "start" not in item["url"]
+        assert item["label"] == "LinkedIn · «react» en México remoto"
+        # la misma búsqueda (otra página de resultados) no se duplica
+        client.post("/v1/discovery/saved-searches", json={"url": url.replace("start=25", "start=50"), "pages": 3})
+        items = client.get("/v1/discovery/saved-searches").json()["items"]
+        assert len(items) == 1 and items[0]["pages"] == 3
+        assert client.post("/v1/discovery/saved-searches", json={"url": "https://www.google.com/search?q=x"}).status_code == 400
+        assert client.delete(f"/v1/discovery/saved-searches/{item['id']}").json()["ok"]
+        assert client.get("/v1/discovery/saved-searches").json()["items"] == []

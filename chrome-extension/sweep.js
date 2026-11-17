@@ -1,10 +1,7 @@
 /* global chrome */
-// Recorrido semiasistido de una página de resultados (LinkedIn, Indeed, OCC).
-//
-// Corre en TU navegador con TU sesión: abre cada vacante de la lista, lee la descripción y la manda
-// al backend para evaluarla (las aprobadas pasan solas a la cola de CVs). Si aparece un captcha, un
-// muro de login o una verificación, se PAUSA y te avisa: tú lo resuelves y le das «Continuar».
-// No intenta esconderse ni evadir nada; va a un ritmo tranquilo y fijo.
+// Panel «Buscar en segundo plano» en páginas de resultados de LinkedIn, Indeed y OCC, y las piezas
+// que usa el motor de fondo (bg_sweep.js) dentro de su pestaña: juntar enlaces, leer la vacante y
+// detectar captchas/logins. El recorrido NO usa tu pestaña: corre en una pestaña de fondo.
 (function () {
   "use strict";
 
@@ -12,71 +9,58 @@
   window.__cvGenSweep = true;
 
   const HOST_ID = "cvgen-sweep-host";
-  const STATE_KEY = "cvgenSweep";
-  const PAUSE_BETWEEN_MS = 2500; // ritmo fijo entre vacantes
-  const LOAD_TIMEOUT_MS = 15000;
-  const DEFAULT_PAGES = 3;
+  const READ_TIMEOUT_MS = 12000;
 
   const api = () => window.__cvGen;
   const site = () => (api() ? api().siteFromHost(location.hostname) : "generic");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const SUPPORTED = ["linkedin", "indeed", "occ"];
 
-  // ------------------------------------------------------------------ tarjetas de la lista
+  // ------------------------------------------------------------------ enlaces de la lista de resultados
 
-  function cards() {
+  function jobUrls() {
     const s = site();
+    const out = [];
+    const add = (u) => u && !out.includes(u) && out.push(u);
     if (s === "linkedin") {
-      const seen = new Set();
-      return [...document.querySelectorAll("li[data-occludable-job-id], div.job-card-container[data-job-id], [data-job-id]")]
-        .map((el) => {
-          const id = el.getAttribute("data-occludable-job-id") || el.getAttribute("data-job-id") || "";
-          const link = el.querySelector('a[href*="/jobs/view/"]') || el.querySelector("a");
-          return { id, el, click: link || el };
-        })
-        .filter((c) => /^\d{6,}$/.test(c.id) && !seen.has(c.id) && seen.add(c.id));
+      document.querySelectorAll("[data-occludable-job-id], [data-job-id]").forEach((el) => {
+        const id = el.getAttribute("data-occludable-job-id") || el.getAttribute("data-job-id") || "";
+        if (/^\d{6,}$/.test(id)) add(`https://www.linkedin.com/jobs/view/${id}/`);
+      });
+      document.querySelectorAll('a[href*="/jobs/view/"]').forEach((a) => {
+        const m = (a.getAttribute("href") || "").match(/\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/);
+        if (m) add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
+      });
+    } else if (s === "indeed") {
+      document.querySelectorAll("[data-jk]").forEach((el) => {
+        const jk = el.getAttribute("data-jk") || "";
+        if (/^[0-9a-f]{12,20}$/.test(jk)) add(`${location.origin}/viewjob?jk=${jk}`);
+      });
+    } else if (s === "occ") {
+      document.querySelectorAll('a[href*="/empleo/oferta/"]').forEach((a) => {
+        try {
+          const u = new URL(a.getAttribute("href"), location.origin);
+          u.search = "";
+          u.hash = "";
+          add(u.toString());
+        } catch {
+          /* ignore */
+        }
+      });
     }
-    if (s === "indeed") {
-      const seen = new Set();
-      return [...document.querySelectorAll("a[data-jk]")]
-        .map((a) => ({ id: a.getAttribute("data-jk") || "", el: a.closest("li, .job_seen_beacon") || a, click: a }))
-        .filter((c) => c.id && !seen.has(c.id) && seen.add(c.id));
-    }
-    if (s === "occ") {
-      return [...document.querySelectorAll("[data-offers-grid-offer-item-container]")].map((el, i) => ({
-        id: el.getAttribute("data-id") || el.id || (el.querySelector("a[href*='/oferta/']")?.getAttribute("href") ?? `occ-${i}`),
-        el,
-        click: el.querySelector("a[href*='/oferta/']") || el,
-      }));
-    }
-    return [];
-  }
-
-  function nextPageButton() {
-    const s = site();
-    const q = (sel) => document.querySelector(sel);
-    if (s === "linkedin") {
-      return (
-        q('button[aria-label="View next page"]') ||
-        q('button[aria-label*="siguiente" i]') ||
-        q(".jobs-search-pagination__button--next") ||
-        q("li.artdeco-pagination__indicator--number.active + li button")
-      );
-    }
-    if (s === "indeed") return q('a[data-testid="pagination-page-next"]') || q('a[aria-label="Next Page"]');
-    if (s === "occ") return q('a[aria-label*="Siguiente" i]') || q('[data-testid*="next" i]') || q('a[rel="next"]');
-    return null;
+    return out;
   }
 
   // ------------------------------------------------------------------ captcha / login / verificación
 
   function blocker() {
     const url = location.href.toLowerCase();
-    if (/\/checkpoint\/|\/authwall|\/uas\/login|\/login|captcha|challenge|\/account\/login/.test(url)) {
+    if (/\/checkpoint\/|\/authwall|\/uas\/login|\/login|\/signin|captcha|\/challenge|\/account\/login/.test(url)) {
       return "Inicia sesión o resuelve la verificación";
     }
     if (
       document.querySelector(
-        'iframe[src*="captcha"], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], #challenge-stage, #captcha-internal, [id*="captcha" i], .h-captcha, .g-recaptcha',
+        'iframe[src*="captcha"], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], #challenge-stage, #captcha-internal, .h-captcha, .g-recaptcha',
       )
     ) {
       return "Resuelve el captcha";
@@ -88,29 +72,52 @@
     return "";
   }
 
-  // ------------------------------------------------------------------ estado (sobrevive recargas de página)
-
-  async function loadState() {
-    try {
-      return (await chrome.storage.local.get(STATE_KEY))[STATE_KEY] || null;
-    } catch {
-      return null;
+  async function readWhenReady() {
+    const t0 = Date.now();
+    while (Date.now() - t0 < READ_TIMEOUT_MS) {
+      const why = blocker();
+      if (why) return { blocked: why };
+      const ui = window.__cvGenUiApi;
+      if (ui) {
+        const r = await ui.readVacancy();
+        if (r.ok) return { ok: true, text: r.text };
+      }
+      await sleep(800);
     }
+    return { ok: false };
   }
 
-  async function saveState(state) {
-    try {
-      await chrome.storage.local.set({ [STATE_KEY]: state });
-    } catch {
-      /* ignore */
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg) return;
+    if (msg.type === "CVGEN_SW_BLOCKED") {
+      sendResponse({ blocked: blocker() });
+      return;
     }
-  }
+    if (msg.type === "CVGEN_SW_SCAN") {
+      (async () => {
+        // La lista de LinkedIn tarda en pintar las tarjetas: se espera un poco.
+        for (let i = 0; i < 10; i += 1) {
+          const why = blocker();
+          if (why) return sendResponse({ blocked: why });
+          const jobs = jobUrls();
+          if (jobs.length) return sendResponse({ jobs });
+          await sleep(800);
+        }
+        sendResponse({ jobs: [] });
+      })();
+      return true;
+    }
+    if (msg.type === "CVGEN_SW_READ") {
+      readWhenReady().then(sendResponse);
+      return true;
+    }
+  });
 
-  // ------------------------------------------------------------------ panel
+  // ------------------------------------------------------------------ panel en tu pestaña
 
   let ui = null;
 
-  function mountPanel() {
+  function mountPanel(isSweepTab) {
     if (document.getElementById(HOST_ID) || !document.body) return;
     const host = document.createElement("div");
     host.id = HOST_ID;
@@ -120,243 +127,106 @@
       <style>
         :host { all: initial; }
         #box { font-family: ui-sans-serif, system-ui, sans-serif; display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
-        #msg { max-width: 280px; font-size: 12px; font-weight: 600; color:#fafafa; background:#18181b; padding:8px 10px; border-radius:8px; text-align:right; }
+        #msg { max-width: 300px; font-size: 12px; font-weight: 600; color:#fafafa; background:#18181b; padding:8px 10px; border-radius:8px; text-align:right; }
         #msg[data-tone="warn"] { background:#92400e; }
-        #msg[data-tone="ok"] { background:#14532d; cursor:pointer; text-decoration:underline; }
+        #msg[data-tone="ok"] { background:#14532d; }
         #msg[hidden] { display:none; }
-        .row { display:flex; gap:6px; }
+        .row { display:flex; gap:6px; align-items:center; }
         button { appearance:none; border:0; cursor:pointer; color:#fafafa; font-size:12px; font-weight:600; padding:8px 12px; border-radius:999px; box-shadow:0 8px 24px rgba(0,0,0,.28); }
         #start { background:#1d4ed8; } #start:hover { background:#2563eb; }
-        #pause { background:#52525b; } #resume { background:#b45309; } #stop { background:#7f1d1d; }
-        button[hidden] { display:none; }
+        #save { background:#3f3f46; } #save:hover { background:#52525b; }
+        #stop { background:#7f1d1d; }
+        button[hidden], select[hidden] { display:none; }
         select { font-size:12px; border-radius:999px; padding:6px 8px; border:1px solid #d4d4d8; background:#fff; color:#18181b; }
       </style>
-      <div id="box" role="region" aria-label="Recorrer resultados">
+      <div id="box" role="region" aria-label="Buscar en segundo plano">
         <div id="msg" hidden></div>
         <div class="row">
-          <select id="pages" aria-label="Páginas a recorrer" title="Páginas de resultados a recorrer">
-            <option value="1">1 página</option><option value="3" selected>3 páginas</option><option value="5">5 páginas</option>
+          <select id="pages" aria-label="Páginas a recorrer">
+            <option value="1">1 página</option><option value="2" selected>2 páginas</option><option value="3">3 páginas</option>
           </select>
-          <button type="button" id="start" title="Abre cada vacante de esta lista, la evalúa y manda las aprobadas a la cola de CVs. Si sale un captcha, se pausa para que lo resuelvas.">Recorrer resultados</button>
-          <button type="button" id="pause" hidden>Pausar</button>
-          <button type="button" id="resume" hidden>Continuar</button>
-          <button type="button" id="stop" hidden>Detener</button>
+          <button type="button" id="save" title="Guarda esta búsqueda: la extensión la corre sola en segundo plano a las 8, 10, 12, 15 y 17 h mientras Chrome esté abierto.">Guardar búsqueda</button>
+          <button type="button" id="start" title="Revisa esta búsqueda en una pestaña de fondo, sin usar la tuya. Solo te avisa si aparece un captcha.">Buscar en segundo plano</button>
+          <button type="button" id="stop" hidden>Detener búsqueda</button>
         </div>
       </div>`;
     const $ = (id) => shadow.getElementById(id);
-    ui = { host, $, msg: (text, tone) => { const m = $("msg"); m.textContent = text; m.dataset.tone = tone || ""; m.hidden = !text; m.onclick = tone === "ok" ? () => chrome.runtime.sendMessage({ type: "CVGEN_OPEN_BUSQUEDAS" }) : null; } };
-    $("start").addEventListener("click", () => void start());
-    $("pause").addEventListener("click", () => void pause("Pausado. Dale «Continuar» cuando quieras."));
-    $("resume").addEventListener("click", () => void resume());
-    $("stop").addEventListener("click", () => void stop("Detenido."));
+    const msg = (text, tone) => {
+      const m = $("msg");
+      m.textContent = text;
+      m.dataset.tone = tone || "";
+      m.hidden = !text;
+    };
+    ui = { host, $, msg };
+    const label = () => (document.title || "").replace(/\s*\|.*$/, "").slice(0, 80);
+    $("start").addEventListener("click", async () => {
+      const r = await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_START", url: location.href, label: label(), pages: Number($("pages").value) });
+      msg(r?.message || "No se pudo iniciar", r?.ok ? "ok" : "warn");
+      void refresh();
+    });
+    $("save").addEventListener("click", async () => {
+      const r = await chrome.runtime.sendMessage({ type: "CVGEN_SAVE_SEARCH", url: location.href, label: label(), pages: Number($("pages").value) });
+      msg(r?.ok ? "Guardada: se buscará sola a las 8, 10, 12, 15 y 17 h (con Chrome abierto)." : r?.message || r?.detail || "No se pudo guardar", r?.ok ? "ok" : "warn");
+    });
+    $("stop").addEventListener("click", async () => {
+      await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_STOP" });
+      msg("Búsqueda detenida.");
+      void refresh();
+    });
+    if (isSweepTab) {
+      $("start").hidden = true;
+      $("save").hidden = true;
+      $("pages").hidden = true;
+    }
     (document.documentElement || document.body).appendChild(host);
   }
 
-  function setButtons(mode) {
+  async function refresh() {
     if (!ui) return;
-    const { $ } = ui;
-    $("start").hidden = mode !== "idle";
-    $("pages").hidden = mode !== "idle";
-    $("pause").hidden = mode !== "running";
-    $("resume").hidden = mode !== "paused";
-    $("stop").hidden = mode === "idle";
-  }
-
-  // ------------------------------------------------------------------ recorrido
-
-  let running = false;
-
-  async function start() {
-    const state = {
-      active: true,
-      paused: false,
-      sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      site: site(),
-      searchUrl: location.href,
-      pagesLeft: Number(ui?.$("pages").value || DEFAULT_PAGES),
-      done: [],
-      seen: 0,
-      sent: 0,
-      already: 0,
-      failed: 0,
-    };
-    await saveState(state);
-    void loop();
-  }
-
-  async function pause(reason, notify) {
-    const state = await loadState();
-    if (!state) return;
-    state.paused = true;
-    await saveState(state);
-    setButtons("paused");
-    ui?.msg(reason, "warn");
-    if (notify) chrome.runtime.sendMessage({ type: "CVGEN_NOTIFY", title: "CV Generator: recorrido en pausa", message: reason });
-  }
-
-  async function resume() {
-    const state = await loadState();
-    if (!state) return;
-    state.paused = false;
-    await saveState(state);
-    void loop();
-  }
-
-  async function stop(reason) {
-    const state = await loadState();
-    await saveState(null);
-    running = false;
-    setButtons("idle");
-    if (!state) return;
+    let s = null;
     try {
-      await chrome.runtime.sendMessage({ type: "CVGEN_SWEEP_FINISH", sweepId: state.sweepId, seenOnPage: state.seen });
+      s = await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_STATUS" });
+    } catch {
+      return;
+    }
+    if (!s || !ui) return;
+    ui.$("stop").hidden = !s.active;
+    if (s.isSweepTab) {
+      ui.msg(
+        s.blocked
+          ? `${s.blocked}. Al resolverlo, la búsqueda sigue sola y te regresa a tu pestaña.`
+          : "Pestaña de búsqueda de CV Generator: trabaja sola, no hace falta que la mires.",
+        s.blocked ? "warn" : "",
+      );
+    } else if (s.active && s.stats) {
+      ui.msg(`Buscando en segundo plano… ${s.stats.seen} revisadas · ${s.stats.sent} nuevas a evaluar`);
+    }
+  }
+
+  async function sync() {
+    if (!SUPPORTED.includes(site())) return;
+    let s = null;
+    try {
+      s = await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_STATUS" });
     } catch {
       /* ignore */
     }
-    ui?.msg(
-      `${reason} Revisadas ${state.seen} · ${state.sent} nuevas a evaluar · ${state.already} ya vistas. Ver en Búsquedas →`,
-      "ok",
-    );
-  }
-
-  async function waitForVacancy(card, previousText) {
-    const t0 = Date.now();
-    while (Date.now() - t0 < LOAD_TIMEOUT_MS) {
-      if (blocker()) return { blocked: true };
-      await sleep(600);
-      const s = site();
-      // LinkedIn (currentJobId) e Indeed (vjk) ponen el id en la URL al abrir la vacante.
-      if ((s === "linkedin" || s === "indeed") && !location.href.includes(card.id)) continue;
-      const res = await window.__cvGenUiApi.readVacancy();
-      if (res.ok && res.text !== previousText) return { ok: true, text: res.text };
-    }
-    return { ok: false };
-  }
-
-  async function loop() {
-    if (running) return;
-    running = true;
-    setButtons("running");
-    let lastText = "";
-    try {
-      for (;;) {
-        let state = await loadState();
-        if (!state || !state.active) break;
-        if (state.paused) {
-          setButtons("paused");
-          break;
-        }
-        const why = blocker();
-        if (why) {
-          await pause(`${why} y dale «Continuar».`, true);
-          break;
-        }
-        const pending = cards().filter((c) => !state.done.includes(c.id));
-        if (!pending.length) {
-          const next = state.pagesLeft > 1 ? nextPageButton() : null;
-          if (!next) {
-            await stop("Listo.");
-            break;
-          }
-          state.pagesLeft -= 1;
-          await saveState(state);
-          ui?.msg("Siguiente página…");
-          next.click(); // en Indeed/OCC recarga la página: el recorrido sigue solo al cargar
-          await sleep(4000);
-          continue;
-        }
-        const card = pending[0];
-        card.el.scrollIntoView({ block: "center" });
-        await sleep(400);
-        card.click.click();
-        const got = await waitForVacancy(card, lastText);
-        state = (await loadState()) || state;
-        state.done.push(card.id);
-        state.seen += 1;
-        if (got.blocked) {
-          state.done.pop(); // se reintenta después de resolver
-          state.seen -= 1;
-          await saveState(state);
-          await pause(`${blocker() || "Verificación"} y dale «Continuar».`, true);
-          break;
-        }
-        if (got.ok) {
-          lastText = got.text;
-          let r = null;
-          try {
-            r = await chrome.runtime.sendMessage({
-              type: "CVGEN_SWEEP_ITEM",
-              sweepId: state.sweepId,
-              site: state.site,
-              searchUrl: state.searchUrl,
-              vacancyText: got.text,
-              vacancyUrl: location.href,
-            });
-          } catch {
-            r = null;
-          }
-          if (r && r.status === "accepted") state.sent += 1;
-          else if (r && r.status === "seen") state.already += 1;
-          else state.failed += 1;
-          if (r && r.offline) {
-            await saveState(state);
-            await pause("No hay conexión con el backend (:8000). Prende run-all.sh y dale «Continuar».", true);
-            break;
-          }
-        } else {
-          state.failed += 1;
-        }
-        await saveState(state);
-        ui?.msg(`Recorriendo… ${state.seen} revisadas · ${state.sent} nuevas a evaluar · ${state.already} ya vistas`);
-        await sleep(PAUSE_BETWEEN_MS);
-      }
-    } finally {
-      running = false;
-    }
-  }
-
-  // ------------------------------------------------------------------ cuándo mostrar el panel
-
-  function sync() {
-    const s = site();
+    const isSweepTab = Boolean(s && s.isSweepTab);
+    const show = isSweepTab || jobUrls().length > 1;
     const exists = document.getElementById(HOST_ID);
-    const supported = ["linkedin", "indeed", "occ"].includes(s);
-    if (supported && !exists && cards().length <= 1 && blocker()) {
-      // Pantalla de captcha/login: solo se muestra si hay un recorrido activo que reanudar.
-      loadState().then((state) => {
-        if (state && state.active && !document.getElementById(HOST_ID)) {
-          mountPanel();
-          setButtons("paused");
-          ui?.msg("Resuelve la verificación; luego dale «Continuar».", "warn");
-        }
-      });
-      return;
-    }
-    const show = supported && cards().length > 1;
-    if (show && !exists) {
-      mountPanel();
-      loadState().then((state) => {
-        if (state && state.active && state.site === s) {
-          if (state.paused) {
-            setButtons("paused");
-            ui?.msg("Recorrido en pausa. Dale «Continuar».", "warn");
-          } else {
-            void loop(); // p. ej. después de cambiar de página en Indeed/OCC o de resolver un captcha
-          }
-        } else {
-          setButtons("idle");
-        }
-      });
-    } else if (!show && exists && !running) {
+    if (show && !exists) mountPanel(isSweepTab);
+    else if (!show && exists) {
       exists.remove();
       ui = null;
     }
+    void refresh();
   }
 
   let t = 0;
   new MutationObserver(() => {
     clearTimeout(t);
-    t = setTimeout(sync, 400);
+    t = setTimeout(sync, 600);
   }).observe(document.documentElement, { childList: true, subtree: true });
-  sync();
+  setInterval(refresh, 5000);
+  void sync();
 })();

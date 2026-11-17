@@ -1,0 +1,379 @@
+/* global chrome, API_BASE */
+// Recorrido silencioso: corre en una pestaña de FONDO (no la tuya). Abre la búsqueda, junta los
+// enlaces de las vacantes, abre cada una en esa misma pestaña, la lee y la manda al backend.
+// Solo te necesita si sale un captcha/login: entonces trae esa pestaña al frente y te avisa; en
+// cuanto lo resuelves sigue sola y te regresa a la pestaña donde estabas.
+// Ritmo fijo y tranquilo; no intenta esconderse ni evadir nada.
+
+const SW_KEY = "cvgenBgSweep";
+const SW_PAUSE_MS = 2500;
+const SW_LOAD_TIMEOUT_MS = 30000;
+const SW_WATCHDOG = "cvgen-sweep-watchdog";
+const SW_SCHEDULE_HOURS = [8, 10, 12, 15, 17];
+const SW_SCHEDULE_PREFIX = "cvgen-saved-search-";
+const PAGE_SIZE = { linkedin: 25, indeed: 10, occ: 1 };
+
+let swRunning = false;
+
+const swSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function swState() {
+  return (await chrome.storage.local.get(SW_KEY))[SW_KEY] || null;
+}
+
+async function swSave(state) {
+  await chrome.storage.local.set({ [SW_KEY]: state });
+}
+
+function swSite(url) {
+  const h = new URL(url).hostname.replace(/^www\./, "");
+  if (h.endsWith("linkedin.com")) return "linkedin";
+  if (h.endsWith("indeed.com")) return "indeed";
+  if (h.endsWith("occ.com.mx")) return "occ";
+  return "";
+}
+
+// URL de la página N (0 = la primera) de una búsqueda.
+function swPageUrl(searchUrl, page) {
+  const u = new URL(searchUrl);
+  const site = swSite(searchUrl);
+  ["currentJobId", "vjk", "jk"].forEach((k) => u.searchParams.delete(k));
+  if (site === "linkedin") u.searchParams.set("start", String(page * PAGE_SIZE.linkedin));
+  else if (site === "indeed") u.searchParams.set("start", String(page * PAGE_SIZE.indeed));
+  else if (site === "occ") u.searchParams.set("page", String(page + 1));
+  return u.toString();
+}
+
+async function swNotify(id, title, message) {
+  try {
+    await chrome.notifications.create(id, { type: "basic", iconUrl: "icon48.png", title, message, priority: 2 });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function swPost(path, body) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    body: JSON.stringify(body),
+  });
+  const payload = await res.json().catch(() => ({}));
+  return { ok: res.ok, ...payload };
+}
+
+// Espera a que la pestaña termine de cargar.
+function swWaitLoad(tabId) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const onUpd = (id, info) => {
+      if (id === tabId && info.status === "complete") finish(true);
+    };
+    const timer = setTimeout(() => finish(false), SW_LOAD_TIMEOUT_MS);
+    chrome.tabs.onUpdated.addListener(onUpd);
+    chrome.tabs.get(tabId).then((t) => t.status === "complete" && finish(true)).catch(() => finish(false));
+  });
+}
+
+async function swGo(state, url) {
+  await chrome.tabs.update(state.tabId, { url });
+  await swSleep(800);
+  await swWaitLoad(state.tabId);
+}
+
+// Pregunta al content script de la pestaña de fondo (reintenta mientras carga).
+async function swAsk(tabId, msg, tries = 12) {
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      const r = await chrome.tabs.sendMessage(tabId, msg);
+      if (r) return r;
+    } catch {
+      /* el content script aún no está */
+    }
+    await swSleep(1000);
+  }
+  return null;
+}
+
+async function swTabAlive(state) {
+  try {
+    await chrome.tabs.get(state.tabId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ------------------------------------------------------------------ captcha: te llama y sigue sola
+
+async function swNeedHuman(state, reason) {
+  state.blocked = reason;
+  await swSave(state);
+  try {
+    const [prev] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (prev && prev.id !== state.tabId) {
+      state.returnTabId = prev.id;
+      await swSave(state);
+    }
+    const tab = await chrome.tabs.get(state.tabId);
+    await chrome.tabs.update(state.tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  } catch {
+    /* ignore */
+  }
+  await swNotify("cvgen-sweep-captcha", "CV Generator te necesita", `${reason}. Al resolverlo, la búsqueda sigue sola.`);
+  // Espera a que lo resuelvas (revisa cada 3 s, hasta 15 min).
+  for (let i = 0; i < 300; i += 1) {
+    await swSleep(3000);
+    const cur = await swState();
+    if (!cur || !cur.active) return false;
+    if (!(await swTabAlive(cur))) return false;
+    const r = await swAsk(cur.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
+    if (r && !r.blocked) {
+      cur.blocked = "";
+      await swSave(cur);
+      if (cur.returnTabId) {
+        try {
+          const back = await chrome.tabs.get(cur.returnTabId);
+          await chrome.tabs.update(back.id, { active: true });
+          await chrome.windows.update(back.windowId, { focused: true });
+        } catch {
+          /* la pestaña ya no existe */
+        }
+      }
+      return true;
+    }
+  }
+  await swNotify("cvgen-sweep-captcha", "Búsqueda en pausa", "No se resolvió la verificación; se detuvo la búsqueda.");
+  return false;
+}
+
+// ------------------------------------------------------------------ motor
+
+async function bgSweepStart(searches, opts = {}) {
+  const cur = await swState();
+  if (cur && cur.active) {
+    cur.queue.push(...searches);
+    await swSave(cur);
+    return { ok: true, message: "Se agregó a la búsqueda que ya está corriendo." };
+  }
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const state = {
+    active: true,
+    tabId: tab.id,
+    trigger: opts.trigger || "manual",
+    queue: searches.map((s) => ({ ...s })),
+    current: null,
+    blocked: "",
+    stats: { seen: 0, sent: 0, already: 0, failed: 0 },
+    started: Date.now(),
+  };
+  await swSave(state);
+  await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
+  void bgSweepLoop();
+  return { ok: true, message: "Buscando en segundo plano. Te aviso solo si hay un captcha." };
+}
+
+async function bgSweepStop(reason) {
+  const state = await swState();
+  await chrome.storage.local.remove(SW_KEY);
+  await chrome.alarms.clear(SW_WATCHDOG);
+  if (!state) return;
+  if (state.current) {
+    await swPost("/v1/discovery/sweep/finish", {
+      sweep_id: state.current.sweepId,
+      seen_on_page: state.current.seen,
+    }).catch(() => null);
+  }
+  try {
+    await chrome.tabs.remove(state.tabId);
+  } catch {
+    /* ya estaba cerrada */
+  }
+  const s = state.stats;
+  await swNotify(
+    "cvgen-sweep-done",
+    reason || "Búsqueda terminada",
+    `${s.seen} vacantes revisadas · ${s.sent} nuevas a evaluar · ${s.already} ya vistas. Las aprobadas van a la cola de CVs.`,
+  );
+}
+
+async function bgSweepLoop() {
+  if (swRunning) return;
+  swRunning = true;
+  try {
+    for (;;) {
+      let state = await swState();
+      if (!state || !state.active) break;
+      if (!(await swTabAlive(state))) {
+        await bgSweepStop("Búsqueda detenida (cerraste su pestaña)");
+        break;
+      }
+      // Siguiente búsqueda de la cola.
+      if (!state.current) {
+        const next = state.queue.shift();
+        if (!next) {
+          await bgSweepStop("Búsqueda terminada");
+          break;
+        }
+        state.current = {
+          site: swSite(next.url),
+          searchUrl: next.url,
+          label: next.label || "",
+          pagesLeft: Number(next.pages || 2),
+          page: 0,
+          jobs: null,
+          idx: 0,
+          seen: 0,
+          sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        };
+        await swSave(state);
+      }
+      const c = state.current;
+      // Juntar los enlaces de la página de resultados.
+      if (!c.jobs) {
+        await swGo(state, swPageUrl(c.searchUrl, c.page));
+        const scan = await swAsk(state.tabId, { type: "CVGEN_SW_SCAN" });
+        if (scan && scan.blocked) {
+          if (!(await swNeedHuman(state, scan.blocked))) break;
+          continue; // vuelve a escanear ya resuelto
+        }
+        c.jobs = (scan && scan.jobs) || [];
+        c.idx = 0;
+        await swSave(state);
+        if (!c.jobs.length) c.pagesLeft = 0; // no hay más resultados
+      }
+      // Leer la siguiente vacante.
+      if (c.idx < c.jobs.length) {
+        const jobUrl = c.jobs[c.idx];
+        await swGo(state, jobUrl);
+        const read = await swAsk(state.tabId, { type: "CVGEN_SW_READ" });
+        state = (await swState()) || state;
+        if (!state.active) break;
+        if (read && read.blocked) {
+          if (!(await swNeedHuman(state, read.blocked))) break;
+          continue; // reintenta la misma vacante
+        }
+        const cc = state.current;
+        cc.idx += 1;
+        cc.seen += 1;
+        state.stats.seen += 1;
+        if (read && read.ok) {
+          const r = await swPost("/v1/discovery/sweep/item", {
+            sweep_id: cc.sweepId,
+            site: cc.site,
+            search_url: cc.searchUrl,
+            vacancy_text: read.text,
+            vacancy_url: jobUrl,
+          }).catch(() => ({ offline: true }));
+          if (r.offline) {
+            await swSave(state);
+            await swNotify("cvgen-sweep-offline", "Búsqueda en pausa", "El backend (:8000) no responde. Prende run-all.sh; reintento en 1 min.");
+            break; // el watchdog la retoma
+          }
+          if (r.status === "accepted") state.stats.sent += 1;
+          else if (r.status === "seen") state.stats.already += 1;
+          else state.stats.failed += 1;
+        } else {
+          state.stats.failed += 1;
+        }
+        await swSave(state);
+        await swSleep(SW_PAUSE_MS);
+        continue;
+      }
+      // Página terminada: la siguiente o cerrar esta búsqueda.
+      c.pagesLeft -= 1;
+      if (c.pagesLeft > 0) {
+        c.page += 1;
+        c.jobs = null;
+      } else {
+        await swPost("/v1/discovery/sweep/finish", { sweep_id: c.sweepId, seen_on_page: c.seen }).catch(() => null);
+        state.current = null;
+      }
+      await swSave(state);
+    }
+  } finally {
+    swRunning = false;
+  }
+}
+
+// ------------------------------------------------------------------ búsquedas guardadas (automáticas)
+
+async function swScheduleSaved() {
+  for (const h of SW_SCHEDULE_HOURS) {
+    const when = new Date();
+    when.setHours(h, 5, 0, 0); // 5 min después de la búsqueda del backend
+    if (when.getTime() <= Date.now()) when.setDate(when.getDate() + 1);
+    await chrome.alarms.create(`${SW_SCHEDULE_PREFIX}${h}`, { when: when.getTime() });
+  }
+}
+
+async function swRunSaved() {
+  let saved = [];
+  try {
+    const res = await fetch(`${API_BASE}/v1/discovery/saved-searches`, { credentials: "omit" });
+    saved = (await res.json()).items || [];
+  } catch {
+    return;
+  }
+  const searches = saved.filter((s) => s.enabled !== false).map((s) => ({ url: s.url, label: s.label, pages: s.pages || 2 }));
+  if (searches.length) await bgSweepStart(searches, { trigger: "programada" });
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm?.name) return;
+  if (alarm.name === SW_WATCHDOG) {
+    // Retoma si el service worker se durmió (también si se durmió esperando un captcha ya resuelto).
+    const state = await swState();
+    if (!state || !state.active || swRunning) return;
+    if (state.blocked) {
+      const r = await swAsk(state.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
+      if (!r || r.blocked) return;
+      state.blocked = "";
+      await swSave(state);
+    }
+    void bgSweepLoop();
+    return;
+  }
+  if (alarm.name.startsWith(SW_SCHEDULE_PREFIX)) {
+    await swRunSaved();
+    await swScheduleSaved();
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => void swScheduleSaved());
+chrome.runtime.onStartup.addListener(() => void swScheduleSaved());
+void swScheduleSaved();
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg) return;
+  if (msg.type === "CVGEN_BG_SWEEP_START") {
+    bgSweepStart([{ url: msg.url, label: msg.label || "", pages: msg.pages || 2 }], { trigger: "manual" })
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, message: String(e) }));
+    return true;
+  }
+  if (msg.type === "CVGEN_BG_SWEEP_STOP") {
+    bgSweepStop("Búsqueda detenida").then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === "CVGEN_BG_SWEEP_STATUS") {
+    swState().then((s) => sendResponse({ active: Boolean(s && s.active), stats: s && s.stats, blocked: s && s.blocked,
+      isSweepTab: Boolean(s && sender.tab && sender.tab.id === s.tabId) }));
+    return true;
+  }
+  if (msg.type === "CVGEN_SAVE_SEARCH") {
+    swPost("/v1/discovery/saved-searches", { url: msg.url, label: msg.label || "", pages: msg.pages || 2 })
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: false, message: "No hay conexión con el backend (:8000)" }));
+    return true;
+  }
+});
