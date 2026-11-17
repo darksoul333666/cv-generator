@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Programa la búsqueda de vacantes (modo sombra) una vez al día con launchd.
-#   ./scripts/discovery-launchd.sh install [HORA]   # por defecto 9 (9:00 am)
+#   ./scripts/discovery-launchd.sh install [HORAS]  # p. ej. 8,10,12,15,17 (por defecto 9)
 #   ./scripts/discovery-launchd.sh uninstall
 #   ./scripts/discovery-launchd.sh status
 set -euo pipefail
@@ -12,7 +12,11 @@ LOG="$BACKEND/.cache/discovery.log"
 
 case "${1:-}" in
   install)
-    HOUR="${2:-9}"
+    HOURS="${2:-9}"
+    INTERVALS=""
+    for H in ${(s:,:)HOURS}; do
+      INTERVALS+="<dict><key>Hour</key><integer>$H</integer><key>Minute</key><integer>0</integer></dict>"
+    done
     mkdir -p "$HOME/Library/LaunchAgents" "$BACKEND/.cache"
     cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,7 +27,7 @@ case "${1:-}" in
   <key>ProgramArguments</key>
   <array><string>$PY</string><string>-m</string><string>app.discovery</string></array>
   <key>WorkingDirectory</key><string>$BACKEND</string>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>$HOUR</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StartCalendarInterval</key><array>$INTERVALS</array>
   <key>StandardOutPath</key><string>$LOG</string>
   <key>StandardErrorPath</key><string>$LOG</string>
 </dict>
@@ -31,7 +35,7 @@ case "${1:-}" in
 PLIST
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$PLIST"
-    echo "Instalado: corre diario a las $HOUR:00. Log: $LOG"
+    echo "Instalado: corre diario a las horas $HOURS (en punto). Log: $LOG"
     ;;
   uninstall)
     launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true

@@ -15,6 +15,8 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "CACHE", tmp_path)
     monkeypatch.setattr(D, "SEEN_PATH", tmp_path / "seen.jsonl")
     monkeypatch.setattr(D, "RUNS_PATH", tmp_path / "runs.jsonl")
+    monkeypatch.setattr(D, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setitem(D.DEFAULT_CONFIG, "min_hours", {})  # el límite por fuente se prueba aparte
     monkeypatch.setattr(D, "CONFIG_PATH", tmp_path / "no-existe.json")
 
 
@@ -146,3 +148,16 @@ def test_getonbrd_local_remote_does_not_invent_a_country(countries, expected):
                                                 "countries": countries, "location_cities": {"data": []},
                                                 "published_at": NOW.timestamp(), "company": {}}}]}
     assert expected in D.fetch_getonbrd(lambda url: data, {"getonbrd_queries": ["react"]})[0].text
+
+
+def test_source_rate_limit_is_respected():
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return {"jobs": []}
+
+    cfg = {**D.DEFAULT_CONFIG, "min_hours": {"remotive": 6}}
+    D.collect(get, cfg, ["remotive"])
+    _, stats = D.collect(get, cfg, ["remotive"])
+    assert len(calls) == 1 and stats["remotive"].startswith("omitida")

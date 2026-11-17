@@ -40,6 +40,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 CACHE = BACKEND / ".cache"
 SEEN_PATH = CACHE / "discovery_seen.jsonl"
 RUNS_PATH = CACHE / "discovery_runs.jsonl"
+STATE_PATH = CACHE / "discovery_source_state.json"
 CONFIG_PATH = BACKEND / "discovery_sources.json"
 
 USER_AGENT = "cv-generator-personal-job-search/0.1 (personal use, one run per day)"
@@ -47,7 +48,10 @@ SOURCE = "discovery"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "max_age_days": 14,
-    "getonbrd_queries": ["react", "angular", "frontend", "fullstack", "node", "typescript", "react native"],
+    "getonbrd_queries": ["react", "angular", "frontend", "fullstack", "node", "typescript", "react native",
+                         "javascript", "next.js", "vue", "nestjs"],
+    # Horas mínimas entre consultas a una fuente. Remotive pide no consultar su API más de ~4 veces al día.
+    "min_hours": {"remotive": 6},
     "wwr_feeds": ["remote-front-end-programming-jobs", "remote-full-stack-programming-jobs"],
     "remotive_categories": ["software-dev"],
     "remoteok": True,
@@ -330,17 +334,38 @@ def collect(get: Getter, cfg: dict, sources: Optional[Iterable[str]] = None) -> 
     """Trae de todas las fuentes. Una fuente que falla no tumba las demás."""
     jobs: list[Job] = []
     stats: dict[str, Any] = {}
+    state = _load_state()
+    now = datetime.now(timezone.utc)
     for name, fn in FETCHERS.items():
         if sources and name not in sources:
+            continue
+        wait = float((cfg.get("min_hours") or {}).get(name, 0))
+        last = state.get(name)
+        if wait and last and (now - datetime.fromisoformat(last)).total_seconds() < wait * 3600:
+            stats[name] = f"omitida (consultada hace menos de {wait:g} h)"
             continue
         try:
             got = fn(get, cfg)
             jobs.extend(got)
             stats[name] = len(got)
+            state[name] = now.isoformat()
         except Exception as exc:  # noqa: BLE001
             logger.warning("[discovery] %s falló: %s", name, exc)
             stats[name] = f"error: {exc}"[:200]
+    _save_state(state)
     return jobs, stats
+
+
+def _load_state() -> dict[str, str]:
+    try:
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(state: dict[str, str]) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    STATE_PATH.write_text(json.dumps(state, indent=1), encoding="utf-8")
 
 
 def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
