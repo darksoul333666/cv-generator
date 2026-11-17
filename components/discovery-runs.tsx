@@ -9,6 +9,8 @@ import {
   listEmailLeads,
   listSavedSearches,
   deleteSavedSearch,
+  getSweepKeywords,
+  putSweepKeywords,
   type SavedSearch,
   setEmailLeadStatus,
   type DiscoveryItem,
@@ -130,8 +132,70 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
 
 const LEAD_SOURCE: Record<string, string> = { linkedin: "LinkedIn", indeed: "Indeed", occ: "OCC" };
 
+function SweepKeywords({ onCount }: { onCount: (n: number) => void }) {
+  const [text, setText] = useState("");
+  const [defaults, setDefaults] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getSweepKeywords()
+      .then((r) => {
+        setText(r.keywords.join("\n"));
+        setDefaults(r.default);
+        onCount(r.keywords.length);
+      })
+      .catch(() => undefined);
+  }, [onCount]);
+
+  const save = useCallback(async (lines: string[]) => {
+    try {
+      const out = await putSweepKeywords(lines);
+      setText(out.join("\n"));
+      onCount(out.length);
+      setSaved(`Guardados ${out.length} términos.`);
+    } catch (e) {
+      setSaved(e instanceof Error ? e.message : "No se pudo guardar");
+    }
+  }, [onCount]);
+
+  return (
+    <details className="mt-3 rounded-lg border border-zinc-200 p-3">
+      <summary className="cursor-pointer text-sm font-medium">Términos de búsqueda (uno por línea)</summary>
+      <p className="mt-1 text-xs text-zinc-500">
+        Cada búsqueda guardada se corre una vez por término, conservando tus filtros (lugar, remoto, fecha).
+        Las vacantes repetidas entre términos no se vuelven a abrir.
+      </p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={10}
+        className="mt-2 w-full rounded-md border border-zinc-300 p-2 font-mono text-xs text-zinc-900"
+        aria-label="Términos de búsqueda, uno por línea"
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void save(text.split("\n"))}
+          className="rounded-md bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-800"
+        >
+          Guardar términos
+        </button>
+        <button
+          type="button"
+          onClick={() => void save(defaults)}
+          className="rounded-md border border-zinc-300 px-3 py-1 text-xs text-zinc-800 hover:bg-zinc-100"
+        >
+          Restaurar los de fábrica
+        </button>
+        {saved ? <span className="text-xs text-zinc-600">{saved}</span> : null}
+      </div>
+    </details>
+  );
+}
+
 function SavedSearches() {
   const [items, setItems] = useState<SavedSearch[] | null>(null);
+  const [terms, setTerms] = useState(0);
   const load = useCallback(
     () =>
       listSavedSearches()
@@ -151,9 +215,11 @@ function SavedSearches() {
       </h2>
       <p className="mt-1 text-xs text-zinc-500">
         La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
-        abierto). Solo te avisa si aparece un captcha. Para agregar una: abre la búsqueda en el sitio y pulsa
-        «Guardar búsqueda» en el panel de la extensión.
+        abierto), una vez por cada término de tu lista. Solo te avisa si aparece un captcha. Para agregar una: abre
+        la búsqueda en el sitio con tus filtros (México, remoto, últimas 24 h…) y pulsa «Guardar búsqueda» en el
+        panel de la extensión.
       </p>
+      <SweepKeywords onCount={setTerms} />
       {items.length === 0 ? (
         <p className="mt-3 text-sm text-zinc-500">Aún no hay búsquedas guardadas.</p>
       ) : (
@@ -164,6 +230,7 @@ function SavedSearches() {
                 {it.label}
               </a>
               <span className="text-xs text-zinc-500">
+                {it.expand !== false ? `× ${terms} términos · ` : "solo esta · "}
                 {it.pages} página{it.pages === 1 ? "" : "s"}
               </span>
               <button

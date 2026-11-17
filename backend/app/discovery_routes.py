@@ -110,6 +110,22 @@ class SweepItemIn(BaseModel):
     company_name: Optional[str] = None
 
 
+class SweepKnownIn(BaseModel):
+    sweep_id: str
+    site: str
+    search_url: str = ""
+    urls: list[str]
+
+
+class KeywordsIn(BaseModel):
+    keywords: list[str]
+
+
+class ExpandIn(BaseModel):
+    url: str
+    pages: int = 1
+
+
 class SweepIdIn(BaseModel):
     sweep_id: str
     seen_on_page: Optional[int] = None
@@ -118,14 +134,14 @@ class SweepIdIn(BaseModel):
 def _sweep(body_id: str, site: str = "", search_url: str = "") -> sweep_mod.Sweep:
     sw = _sweeps.get(body_id)
     if sw is None:
-        sw = _sweeps[body_id] = sweep_mod.Sweep(body_id, site, search_url)
+        sw = _sweeps[body_id] = sweep_mod.Sweep(body_id, site)
     return sw
 
 
-async def _process(sw: sweep_mod.Sweep, text: str, url: str, company: Optional[str]) -> None:
+async def _process(sw: sweep_mod.Sweep, text: str, url: str, company: Optional[str], site: str = "") -> None:
     from .evaluation_routes import evaluate_and_store_sync
 
-    item: dict[str, Any] = {"title": "", "company": company or "", "location": "", "source": sw.site, "url": url,
+    item: dict[str, Any] = {"title": "", "company": company or "", "location": "", "source": site or sw.site, "url": url,
                             "published": "", "decision": "ERROR", "fit_score": None}
     try:
         r = await asyncio.to_thread(evaluate_and_store_sync, text, source=sweep_mod.SOURCE, vacancy_url=url,
@@ -168,15 +184,17 @@ async def sweep_item(body: SweepItemIn) -> dict[str, Any]:
     text = body.vacancy_text.strip()
     if len(text) < 200:
         raise HTTPException(400, "La descripción no cargó completa")
-    sw = _sweep(body.sweep_id, body.site, body.search_url)
-    sw.seen_on_page += 1
+    sw = _sweep(body.sweep_id, body.site)
+    row = sw.row(body.site, body.search_url)
+    row["read"] += 1
     url = sweep_mod.canonical_url(body.vacancy_url)
     prev = await asyncio.to_thread(sweep_mod.already_seen, text, url)
     if prev:
         sw.already += 1
         return {"status": "seen", "decision": prev, **sw.progress()}
     sw.pending += 1
-    task = asyncio.create_task(_process(sw, text, url, body.company_name))
+    row["sent"] += 1
+    task = asyncio.create_task(_process(sw, text, url, body.company_name, row["site"]))
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return {"status": "accepted", **sw.progress()}
@@ -187,8 +205,6 @@ async def sweep_finish(body: SweepIdIn) -> dict[str, Any]:
     sw = _sweeps.get(body.sweep_id)
     if sw is None:
         return {"ok": True, "message": "Nada que guardar"}
-    if body.seen_on_page is not None:
-        sw.seen_on_page = body.seen_on_page
     sw.finished_requested = True
     progress = sw.progress()
     if sw.pending == 0:
@@ -208,7 +224,8 @@ _background_tasks: set[asyncio.Task] = set()
 class SavedSearchIn(BaseModel):
     url: str
     label: str = ""
-    pages: int = 2
+    pages: int = 1
+    expand: bool = True  # correrla con todos los términos de búsqueda
 
 
 @router.get("/saved-searches")
@@ -220,7 +237,7 @@ async def list_saved_searches() -> dict[str, Any]:
 @router.post("/saved-searches")
 async def add_saved_search(body: SavedSearchIn) -> dict[str, Any]:
     try:
-        return {"ok": True, "item": sweep_mod.save_search(body.url, body.label, body.pages)}
+        return {"ok": True, "item": sweep_mod.save_search(body.url, body.label, body.pages, body.expand)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -230,3 +247,44 @@ async def remove_saved_search(search_id: str) -> dict[str, Any]:
     if not sweep_mod.delete_search(search_id):
         raise HTTPException(404, "No existe")
     return {"ok": True}
+
+
+
+@router.post("/sweep/known")
+async def sweep_known(body: SweepKnownIn) -> dict[str, Any]:
+    """La extensión manda los enlaces de una página de resultados; responde solo los que no se han visto."""
+    sw = _sweep(body.sweep_id, body.site)
+    row = sw.row(body.site, body.search_url)
+    known = await asyncio.to_thread(sweep_mod.known_urls, body.urls)
+    new = [u for u in body.urls if u not in known]
+    row["listed"] += len(body.urls)
+    row["known"] += len(known)
+    sw.skipped_known += len(known)
+    return {"new": new, "known": len(known)}
+
+
+@router.get("/sweep-keywords")
+async def get_sweep_keywords() -> dict[str, Any]:
+    return {"keywords": sweep_mod.keywords(), "default": sweep_mod.DEFAULT_KEYWORDS}
+
+
+@router.put("/sweep-keywords")
+async def put_sweep_keywords(body: KeywordsIn) -> dict[str, Any]:
+    items = sweep_mod.set_keywords(body.keywords)
+    if not items:
+        raise HTTPException(400, "Pon al menos un término")
+    return {"keywords": items}
+
+
+@router.get("/saved-searches/runnable")
+async def runnable_searches() -> dict[str, Any]:
+    """Búsquedas guardadas × términos: lo que la extensión recorre en cada horario."""
+    return {"items": sweep_mod.runnable()}
+
+
+@router.post("/expand")
+async def expand_search(body: ExpandIn) -> dict[str, Any]:
+    """Esta búsqueda con todos los términos (para «Buscar en segundo plano» con todas las variantes)."""
+    if sweep_mod.site_of(body.url) not in sweep_mod.SITE_NAMES:
+        raise HTTPException(400, "Solo búsquedas de LinkedIn, Indeed u OCC")
+    return {"items": sweep_mod.expand(body.url, body.pages)}

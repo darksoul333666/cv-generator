@@ -142,8 +142,11 @@
       <div id="box" role="region" aria-label="Buscar en segundo plano">
         <div id="msg" hidden></div>
         <div class="row">
-          <select id="pages" aria-label="Páginas a recorrer">
-            <option value="1">1 página</option><option value="2" selected>2 páginas</option><option value="3">3 páginas</option>
+          <select id="terms" aria-label="Qué términos buscar" title="Con todos los términos: la misma búsqueda (lugar, remoto, fecha) con cada término de tu lista (Frontend, Front-end, Angular developer, React.js developer…). Se editan en la página Búsquedas.">
+            <option value="all" selected>Todos los términos</option><option value="one">Solo esta búsqueda</option>
+          </select>
+          <select id="pages" aria-label="Páginas por término">
+            <option value="1" selected>1 página</option><option value="2">2 páginas</option><option value="3">3 páginas</option>
           </select>
           <button type="button" id="save" title="Guarda esta búsqueda: la extensión la corre sola en segundo plano a las 8, 10, 12, 15 y 17 h mientras Chrome esté abierto.">Guardar búsqueda</button>
           <button type="button" id="start" title="Revisa esta búsqueda en una pestaña de fondo, sin usar la tuya. Solo te avisa si aparece un captcha.">Buscar en segundo plano</button>
@@ -160,13 +163,16 @@
     ui = { host, $, msg };
     const label = () => (document.title || "").replace(/\s*\|.*$/, "").slice(0, 80);
     $("start").addEventListener("click", async () => {
-      const r = await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_START", url: location.href, label: label(), pages: Number($("pages").value) });
+      const r = await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_START", url: location.href, label: label(),
+        pages: Number($("pages").value), allTerms: $("terms").value === "all" });
       msg(r?.message || "No se pudo iniciar", r?.ok ? "ok" : "warn");
       void refresh();
     });
     $("save").addEventListener("click", async () => {
-      const r = await chrome.runtime.sendMessage({ type: "CVGEN_SAVE_SEARCH", url: location.href, label: label(), pages: Number($("pages").value) });
-      msg(r?.ok ? "Guardada: se buscará sola a las 8, 10, 12, 15 y 17 h (con Chrome abierto)." : r?.message || r?.detail || "No se pudo guardar", r?.ok ? "ok" : "warn");
+      const all = $("terms").value === "all";
+      const r = await chrome.runtime.sendMessage({ type: "CVGEN_SAVE_SEARCH", url: location.href, label: label(),
+        pages: Number($("pages").value), allTerms: all });
+      msg(r?.ok ? `Guardada${all ? " con todos tus términos" : ""}: se buscará sola a las 8, 10, 12, 15 y 17 h (con Chrome abierto).` : r?.message || r?.detail || "No se pudo guardar", r?.ok ? "ok" : "warn");
     });
     $("stop").addEventListener("click", async () => {
       await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_STOP" });
@@ -177,6 +183,7 @@
       $("start").hidden = true;
       $("save").hidden = true;
       $("pages").hidden = true;
+      $("terms").hidden = true;
     }
     (document.documentElement || document.body).appendChild(host);
   }
@@ -199,7 +206,8 @@
         s.blocked ? "warn" : "",
       );
     } else if (s.active && s.stats) {
-      ui.msg(`Buscando en segundo plano… ${s.stats.seen} revisadas · ${s.stats.sent} nuevas a evaluar`);
+      const where = s.current ? ` · ${s.current.label.replace(/^[^·]*·\s*/, "")} (${s.current.n}/${s.current.total})` : "";
+      ui.msg(`Buscando en segundo plano${where} · ${s.stats.seen} abiertas · ${s.stats.sent} nuevas a evaluar`);
     }
   }
 

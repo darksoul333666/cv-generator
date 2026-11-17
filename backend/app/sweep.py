@@ -57,38 +57,68 @@ def already_seen(text: str, url: str) -> Optional[str]:
 
 
 class Sweep:
-    def __init__(self, sweep_id: str, site: str, search_url: str):
+    """Un recorrido de la extensión. Puede abarcar varias búsquedas (una por término): una fila por búsqueda."""
+
+    def __init__(self, sweep_id: str, site: str = "", search_url: str = ""):
         self.id = sweep_id
         self.site = site
-        self.search_url = search_url
         self.started = datetime.now(timezone.utc).isoformat()
-        self.seen_on_page = 0
+        self.rows: dict[str, dict[str, Any]] = {}
         self.already = 0
+        self.skipped_known = 0
         self.items: list[dict[str, Any]] = []
         self.pending = 0
         self.finished_requested = False
+        if search_url:
+            self.row(site, search_url)
+
+    def row(self, site: str, search_url: str) -> dict[str, Any]:
+        r = self.rows.get(search_url)
+        if r is None:
+            r = self.rows[search_url] = {"site": site or site_of(search_url), "listed": 0, "known": 0, "read": 0,
+                                         "sent": 0}
+        return r
+
+    @property
+    def seen_on_page(self) -> int:
+        return sum(r["listed"] or r["read"] for r in self.rows.values())
 
     def progress(self) -> dict[str, Any]:
         decisions: dict[str, int] = {}
         for it in self.items:
             decisions[it["decision"]] = decisions.get(it["decision"], 0) + 1
-        return {"sweep_id": self.id, "seen_on_page": self.seen_on_page, "already_seen": self.already,
+        return {"sweep_id": self.id, "seen_on_page": self.seen_on_page, "already_seen": self.already + self.skipped_known,
                 "evaluating": self.pending, "evaluated": len(self.items), "decisions": decisions,
                 "queued": sum(1 for it in self.items if it.get("queue") == "queued")}
 
     def record(self) -> dict[str, Any]:
         """Se guarda igual que una búsqueda automática para verlo en la página Búsquedas."""
         p = self.progress()
+        fetched: dict[str, int] = {}
+        searched = []
+        for url, r in self.rows.items():
+            fetched[r["site"]] = fetched.get(r["site"], 0) + (r["listed"] or r["read"])
+            searched.append({"source": r["site"], "name": SITE_NAMES.get(r["site"], r["site"]), "site": url or None,
+                             "kind": "En segundo plano en tu navegador", "keys": search_keys(r["site"], url),
+                             "result": r["listed"] or r["read"], "to_evaluate": r["sent"]})
         return {
             "started": self.started, "finished": datetime.now(timezone.utc).isoformat(), "trigger": "extension",
-            "fetched": {self.site: self.seen_on_page},
-            "searched": [{"source": self.site, "name": SITE_NAMES.get(self.site, self.site),
-                          "site": self.search_url or None, "kind": "Recorrido en tu navegador (tú resuelves captchas)",
-                          "keys": search_keys(self.site, self.search_url), "result": self.seen_on_page,
-                          "to_evaluate": len(self.items)}],
-            "filter": {"ya_vista": self.already, "nuevas": len(self.items)},
+            "fetched": fetched, "searched": searched,
+            "filter": {"ya_vista": self.already + self.skipped_known, "nuevas": len(self.items)},
             "evaluated": len(self.items), "decisions": p["decisions"], "items": self.items, "dry_run": False,
         }
+
+
+def known_urls(urls: list[str]) -> set[str]:
+    """De estos enlaces, cuáles ya se evaluaron (para no abrirlos otra vez)."""
+    wanted = {canonical_url(u): u for u in urls}
+    seen = set()
+    for e in evaluation_store._events():  # noqa: SLF001
+        if e.get("type") == "evaluation":
+            c = canonical_url(e.get("vacancy_url"))
+            if c in wanted:
+                seen.add(wanted[c])
+    return seen
 
 
 def save_record(sweep: Sweep) -> dict[str, Any]:
@@ -137,7 +167,7 @@ def _write_saved(items: list[dict[str, Any]]) -> None:
     _saved_path().write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def save_search(url: str, label: str = "", pages: int = 2) -> dict[str, Any]:
+def save_search(url: str, label: str = "", pages: int = 1, expand: bool = True) -> dict[str, Any]:
     site = site_of(url)
     if site not in SITE_NAMES:
         raise ValueError("Solo búsquedas de LinkedIn, Indeed u OCC")
@@ -146,14 +176,15 @@ def save_search(url: str, label: str = "", pages: int = 2) -> dict[str, Any]:
     keys = search_keys(site, norm)
     for it in items:
         if it["url"] == norm:
-            it.update(pages=max(1, min(int(pages), 3)), enabled=True)
+            it.update(pages=max(1, min(int(pages), 3)), enabled=True, expand=expand)
             _write_saved(items)
             return it
     import uuid
 
     item = {"id": uuid.uuid4().hex[:10], "site": site, "url": norm, "keys": keys,
             "label": f"{SITE_NAMES[site]} · {' '.join(keys)}" if keys else (label or SITE_NAMES[site]),
-            "pages": max(1, min(int(pages), 3)), "enabled": True, "created": datetime.now(timezone.utc).isoformat()}
+            "pages": max(1, min(int(pages), 3)), "enabled": True, "expand": expand,
+            "created": datetime.now(timezone.utc).isoformat()}
     items.append(item)
     _write_saved(items)
     return item
@@ -164,3 +195,85 @@ def delete_search(search_id: str) -> bool:
     keep = [it for it in items if it["id"] != search_id]
     _write_saved(keep)
     return len(keep) != len(items)
+
+
+# --------------------------------------------------------------------------- términos de búsqueda
+
+KEYWORDS_NAME = "sweep_keywords.json"
+DEFAULT_KEYWORDS = [
+    "Frontend Developer", "Front-end Developer", "Frontend Engineer", "Front End Engineer",
+    "Angular Developer", "Desarrollador Angular", "React Developer", "React JS Developer", "React.js Developer",
+    "Desarrollador React", "TypeScript Developer", "JavaScript Developer", "Next.js Developer",
+    "React Native Developer", "Full Stack JavaScript", "Fullstack Developer", "Node.js Developer",
+    "Desarrollador Frontend", "Desarrollador Full Stack", "Ingeniero de Software Frontend",
+]
+
+
+def keywords() -> list[str]:
+    try:
+        data = json.loads((discovery.CACHE / KEYWORDS_NAME).read_text(encoding="utf-8"))
+        if isinstance(data, list) and data:
+            return [str(k) for k in data]
+    except (OSError, ValueError):
+        pass
+    return list(DEFAULT_KEYWORDS)
+
+
+def set_keywords(items: list[str]) -> list[str]:
+    clean: list[str] = []
+    for k in items:
+        k = " ".join(str(k).split())[:60]
+        if k and k.lower() not in {c.lower() for c in clean}:
+            clean.append(k)
+    if not clean:
+        return []  # nunca se guarda una lista vacía
+    discovery.CACHE.mkdir(parents=True, exist_ok=True)
+    (discovery.CACHE / KEYWORDS_NAME).write_text(json.dumps(clean[:40], ensure_ascii=False, indent=1), encoding="utf-8")
+    return clean[:40]
+
+
+def _slug(text: str) -> str:
+    import re
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+
+
+def with_keyword(url: str, keyword: str) -> str:
+    """La misma búsqueda (lugar, remoto, fecha…) con otras palabras."""
+    from urllib.parse import urlencode, urlunparse
+
+    site = site_of(url)
+    u = urlparse(url)
+    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+    path = u.path
+    if site == "linkedin":
+        q["keywords"] = keyword
+    elif site == "indeed":
+        q["q"] = keyword
+    elif site == "occ":
+        path = f"/empleos/de-{_slug(keyword)}/"
+    return urlunparse((u.scheme, u.netloc, path, "", urlencode(sorted(q.items())), ""))
+
+
+def expand(url: str, pages: int = 1, terms: Optional[list[str]] = None) -> list[dict[str, Any]]:
+    site = site_of(url)
+    return [{"url": with_keyword(url, kw), "label": f"{SITE_NAMES.get(site, site)} · {kw}", "keyword": kw,
+             "pages": pages} for kw in (terms or keywords())]
+
+
+def runnable() -> list[dict[str, Any]]:
+    """Lo que la extensión debe recorrer ahora: cada búsqueda guardada × cada término (sin repetir)."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for it in saved_searches():
+        if it.get("enabled") is False:
+            continue
+        parts = expand(it["url"], it.get("pages", 1)) if it.get("expand", True) else \
+            [{"url": it["url"], "label": it["label"], "pages": it.get("pages", 1)}]
+        for p in parts:
+            if p["url"] not in seen:
+                seen.add(p["url"])
+                out.append(p)
+    return out

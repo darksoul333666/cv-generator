@@ -43,6 +43,9 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
     with TestClient(app) as client:
         base = {"sweep_id": "s1", "site": "linkedin",
                 "search_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}
+        urls = [f"https://www.linkedin.com/jobs/view/40123456{i:02d}/" for i in range(25)]
+        k = client.post("/v1/discovery/sweep/known", json={**base, "urls": urls}).json()
+        assert k == {"new": urls, "known": 0}
         r = client.post("/v1/discovery/sweep/item", json={**base, "vacancy_text": TEXT,
                         "vacancy_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}).json()
         assert r["status"] == "accepted"
@@ -60,13 +63,14 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
             if client.get("/v1/discovery/sweep/s1").json().get("evaluated") == 1:
                 break
             time.sleep(0.02)
-        fin = client.post("/v1/discovery/sweep/finish", json={"sweep_id": "s1", "seen_on_page": 25}).json()
+        fin = client.post("/v1/discovery/sweep/finish", json={"sweep_id": "s1"}).json()
         assert fin["ok"]
     assert calls == [("sweep", "https://www.linkedin.com/jobs/view/4012345678/")]
     assert queued == ["https://www.linkedin.com/jobs/view/4012345678/"] and flushed == [1]
     run = D.recent_runs()[0]
     assert run["trigger"] == "extension" and run["fetched"] == {"linkedin": 25}
     assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"ya_vista": 1, "nuevas": 1}
+    assert run["searched"][0]["to_evaluate"] == 1
     assert run["items"][0]["queue"] == "queued" and run["decisions"] == {"ADMITTED": 1}
 
 
@@ -78,7 +82,7 @@ def test_saved_searches_crud():
         r = client.post("/v1/discovery/saved-searches", json={"url": url, "pages": 2}).json()
         item = r["item"]
         assert item["site"] == "linkedin" and "currentJobId" not in item["url"] and "start" not in item["url"]
-        assert item["label"] == "LinkedIn · «react» en México remoto"
+        assert item["label"] == "LinkedIn · «react» en México remoto" and item["expand"] is True
         # la misma búsqueda (otra página de resultados) no se duplica
         client.post("/v1/discovery/saved-searches", json={"url": url.replace("start=25", "start=50"), "pages": 3})
         items = client.get("/v1/discovery/saved-searches").json()["items"]
@@ -86,3 +90,42 @@ def test_saved_searches_crud():
         assert client.post("/v1/discovery/saved-searches", json={"url": "https://www.google.com/search?q=x"}).status_code == 400
         assert client.delete(f"/v1/discovery/saved-searches/{item['id']}").json()["ok"]
         assert client.get("/v1/discovery/saved-searches").json()["items"] == []
+
+
+
+def test_keyword_expansion_keeps_filters():
+    li = "https://www.linkedin.com/jobs/search/?keywords=react&location=M%C3%A9xico&f_WT=2&f_TPR=r86400"
+    out = S.expand(li, pages=1, terms=["Angular Developer", "React.js Developer"])
+    from urllib.parse import parse_qs, urlparse
+
+    q = parse_qs(urlparse(out[0]["url"]).query)
+    assert q["keywords"] == ["Angular Developer"] and q["location"] == ["México"] and q["f_WT"] == ["2"]
+    assert q["f_TPR"] == ["r86400"] and out[1]["label"] == "LinkedIn · React.js Developer"
+    assert "q=Front-end" in S.with_keyword("https://mx.indeed.com/jobs?q=react&l=Remoto", "Front-end").replace("+", " ") or \
+        parse_qs(urlparse(S.with_keyword("https://mx.indeed.com/jobs?q=react&l=Remoto", "Front-end")).query)["q"] == ["Front-end"]
+    assert urlparse(S.with_keyword("https://www.occ.com.mx/empleos/de-react/?tm=14", "Desarrollador Angular")).path == \
+        "/empleos/de-desarrollador-angular/"
+
+
+def test_keywords_editable_and_runnable(monkeypatch):
+    from app.main import app
+
+    with TestClient(app) as client:
+        assert "React.js Developer" in client.get("/v1/discovery/sweep-keywords").json()["keywords"]
+        r = client.put("/v1/discovery/sweep-keywords", json={"keywords": ["Frontend", " frontend ", "Angular Developer", ""]})
+        assert r.json()["keywords"] == ["Frontend", "Angular Developer"]
+        assert client.put("/v1/discovery/sweep-keywords", json={"keywords": []}).status_code == 400
+        client.post("/v1/discovery/saved-searches", json={"url": "https://www.linkedin.com/jobs/search/?keywords=react&f_WT=2"})
+        client.post("/v1/discovery/saved-searches", json={"url": "https://mx.indeed.com/jobs?q=react&l=Remoto"})
+        run = client.get("/v1/discovery/saved-searches/runnable").json()["items"]
+        assert [x["label"] for x in run] == ["LinkedIn · Frontend", "LinkedIn · Angular Developer",
+                                             "Indeed · Frontend", "Indeed · Angular Developer"]
+
+
+def test_known_skips_already_evaluated():
+    from app import evaluation_store
+
+    evaluation_store._append({"type": "evaluation", "id": "x", "content_hash": "h", "decision": "REVIEW",
+                              "vacancy_url": "https://www.linkedin.com/jobs/view/4011111111/"})
+    urls = ["https://www.linkedin.com/jobs/view/4011111111/", "https://www.linkedin.com/jobs/view/4022222222/"]
+    assert S.known_urls(urls) == {"https://www.linkedin.com/jobs/view/4011111111/"}

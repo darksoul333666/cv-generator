@@ -582,8 +582,25 @@ export type SavedSearch = {
   label: string;
   pages: number;
   enabled: boolean;
+  expand?: boolean;
   created: string;
 };
+
+export async function getSweepKeywords(): Promise<{ keywords: string[]; default: string[] }> {
+  const res = await fetch(`${apiBase()}/v1/discovery/sweep-keywords`, { method: "GET" });
+  if (!res.ok) throw new Error("No se pudieron cargar los términos");
+  return res.json();
+}
+
+export async function putSweepKeywords(keywords: string[]): Promise<string[]> {
+  const res = await fetch(`${apiBase()}/v1/discovery/sweep-keywords`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ keywords }),
+  });
+  if (!res.ok) throw new Error("Pon al menos un término");
+  return (await res.json()).keywords;
+}
 
 export async function listSavedSearches(): Promise<SavedSearch[]> {
   const res = await fetch(`${apiBase()}/v1/discovery/saved-searches`, { method: "GET" });

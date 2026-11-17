@@ -162,6 +162,7 @@ async function bgSweepStart(searches, opts = {}) {
   const cur = await swState();
   if (cur && cur.active) {
     cur.queue.push(...searches);
+    cur.total += searches.length;
     await swSave(cur);
     return { ok: true, message: "Se agregó a la búsqueda que ya está corriendo." };
   }
@@ -171,7 +172,10 @@ async function bgSweepStart(searches, opts = {}) {
     tabId: tab.id,
     trigger: opts.trigger || "manual",
     queue: searches.map((s) => ({ ...s })),
+    total: searches.length,
     current: null,
+    sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    visited: [],
     blocked: "",
     stats: { seen: 0, sent: 0, already: 0, failed: 0 },
     started: Date.now(),
@@ -187,12 +191,7 @@ async function bgSweepStop(reason) {
   await chrome.storage.local.remove(SW_KEY);
   await chrome.alarms.clear(SW_WATCHDOG);
   if (!state) return;
-  if (state.current) {
-    await swPost("/v1/discovery/sweep/finish", {
-      sweep_id: state.current.sweepId,
-      seen_on_page: state.current.seen,
-    }).catch(() => null);
-  }
+  await swPost("/v1/discovery/sweep/finish", { sweep_id: state.sweepId }).catch(() => null);
   try {
     await chrome.tabs.remove(state.tabId);
   } catch {
@@ -233,7 +232,7 @@ async function bgSweepLoop() {
           jobs: null,
           idx: 0,
           seen: 0,
-          sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          n: state.total - state.queue.length,
         };
         await swSave(state);
       }
@@ -246,10 +245,19 @@ async function bgSweepLoop() {
           if (!(await swNeedHuman(state, scan.blocked))) break;
           continue; // vuelve a escanear ya resuelto
         }
-        c.jobs = (scan && scan.jobs) || [];
+        const listed = ((scan && scan.jobs) || []).filter((u) => !state.visited.includes(u));
+        if (!(scan && scan.jobs && scan.jobs.length)) c.pagesLeft = 0; // no hay más resultados
+        // Solo se abren las que no se han visto (en recorridos anteriores ni en este).
+        const known = listed.length
+          ? await swPost("/v1/discovery/sweep/known", { sweep_id: state.sweepId, site: c.site, search_url: c.searchUrl, urls: listed }).catch(() => null)
+          : { new: [] };
+        if (known === null) {
+          await swNotify("cvgen-sweep-offline", "Búsqueda en pausa", "El backend (:8000) no responde. Prende run-all.sh; reintento en 1 min.");
+          break;
+        }
+        c.jobs = known.new || listed;
         c.idx = 0;
         await swSave(state);
-        if (!c.jobs.length) c.pagesLeft = 0; // no hay más resultados
       }
       // Leer la siguiente vacante.
       if (c.idx < c.jobs.length) {
@@ -267,8 +275,9 @@ async function bgSweepLoop() {
         cc.seen += 1;
         state.stats.seen += 1;
         if (read && read.ok) {
+          state.visited.push(jobUrl);
           const r = await swPost("/v1/discovery/sweep/item", {
-            sweep_id: cc.sweepId,
+            sweep_id: state.sweepId,
             site: cc.site,
             search_url: cc.searchUrl,
             vacancy_text: read.text,
@@ -295,8 +304,7 @@ async function bgSweepLoop() {
         c.page += 1;
         c.jobs = null;
       } else {
-        await swPost("/v1/discovery/sweep/finish", { sweep_id: c.sweepId, seen_on_page: c.seen }).catch(() => null);
-        state.current = null;
+        state.current = null; // siguiente término; el recorrido se cierra al final con un solo registro
       }
       await swSave(state);
     }
@@ -319,12 +327,13 @@ async function swScheduleSaved() {
 async function swRunSaved() {
   let saved = [];
   try {
-    const res = await fetch(`${API_BASE}/v1/discovery/saved-searches`, { credentials: "omit" });
+    // Cada búsqueda guardada × cada término de búsqueda (lo arma el backend).
+    const res = await fetch(`${API_BASE}/v1/discovery/saved-searches/runnable`, { credentials: "omit" });
     saved = (await res.json()).items || [];
   } catch {
     return;
   }
-  const searches = saved.filter((s) => s.enabled !== false).map((s) => ({ url: s.url, label: s.label, pages: s.pages || 2 }));
+  const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1 }));
   if (searches.length) await bgSweepStart(searches, { trigger: "programada" });
 }
 
@@ -356,7 +365,18 @@ void swScheduleSaved();
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "CVGEN_BG_SWEEP_START") {
-    bgSweepStart([{ url: msg.url, label: msg.label || "", pages: msg.pages || 2 }], { trigger: "manual" })
+    (async () => {
+      let searches = [{ url: msg.url, label: msg.label || "", pages: msg.pages || 1 }];
+      if (msg.allTerms) {
+        try {
+          const r = await swPost("/v1/discovery/expand", { url: msg.url, pages: msg.pages || 1 });
+          if (r.items && r.items.length) searches = r.items;
+        } catch {
+          return { ok: false, message: "No hay conexión con el backend (:8000)" };
+        }
+      }
+      return bgSweepStart(searches, { trigger: "manual" });
+    })()
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, message: String(e) }));
     return true;
@@ -367,11 +387,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "CVGEN_BG_SWEEP_STATUS") {
     swState().then((s) => sendResponse({ active: Boolean(s && s.active), stats: s && s.stats, blocked: s && s.blocked,
+      current: s && s.current ? { label: s.current.label, n: s.current.n, total: s.total } : null,
       isSweepTab: Boolean(s && sender.tab && sender.tab.id === s.tabId) }));
     return true;
   }
   if (msg.type === "CVGEN_SAVE_SEARCH") {
-    swPost("/v1/discovery/saved-searches", { url: msg.url, label: msg.label || "", pages: msg.pages || 2 })
+    swPost("/v1/discovery/saved-searches", { url: msg.url, label: msg.label || "", pages: msg.pages || 1, expand: msg.allTerms !== false })
       .then(sendResponse)
       .catch(() => sendResponse({ ok: false, message: "No hay conexión con el backend (:8000)" }));
     return true;
