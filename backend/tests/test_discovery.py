@@ -135,3 +135,14 @@ def test_label_page_includes_discovery(monkeypatch):
     evaluation_store._append({"type": "evaluation", "id": "e1", "content_hash": "h1", "source": "discovery",
                               "decision": "REVIEW", "scoring_version": "x", "created_at": NOW.isoformat()})
     assert [e["id"] for e in label_page.select_evaluations()] == ["e1"]
+
+
+@pytest.mark.parametrize("countries,expected", [
+    (["Remote"], "Modalidad: Remoto (no especifica desde qué país)"),
+    (["Chile"], "Modalidad: Remoto solo desde: Chile"),
+])
+def test_getonbrd_local_remote_does_not_invent_a_country(countries, expected):
+    data = {"data": [{"id": "x", "attributes": {"title": "Frontend", "description": BODY, "remote_modality": "remote_local",
+                                                "countries": countries, "location_cities": {"data": []},
+                                                "published_at": NOW.timestamp(), "company": {}}}]}
+    assert expected in D.fetch_getonbrd(lambda url: data, {"getonbrd_queries": ["react"]})[0].text

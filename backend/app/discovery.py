@@ -167,7 +167,7 @@ def title_matches(title: str) -> bool:
 
 Getter = Callable[[str], Any]
 
-_GOB_MODALITY = {"fully_remote": "100% remoto", "remote_local": "Remoto (solo en el país indicado)",
+_GOB_MODALITY = {"fully_remote": "100% remoto",
                  "temporarily_remote": "Remoto temporal", "hybrid": "Híbrido", "no_remote": "Presencial"}
 
 
@@ -182,7 +182,14 @@ def fetch_getonbrd(get: Getter, cfg: dict) -> list[Job]:
                                if isinstance(c, dict))
             countries = ", ".join(a.get("countries") or [])
             location = ", ".join(x for x in (cities, countries) if x)
-            extra = [f"Modalidad: {_GOB_MODALITY.get(a.get('remote_modality') or '', a.get('remote_modality') or '')}"]
+            modality = a.get("remote_modality") or ""
+            if modality == "remote_local":
+                # Get on Board no siempre dice cuál país; inventar la restricción hacía rechazar sin evidencia.
+                real = [c for c in (a.get("countries") or []) if c and c.lower() != "remote"]
+                line = f"Remoto solo desde: {', '.join(real)}" if real else "Remoto (no especifica desde qué país)"
+            else:
+                line = _GOB_MODALITY.get(modality, modality)
+            extra = [f"Modalidad: {line}"]
             if a.get("remote_zone"):
                 extra.append(f"Zona remota: {a['remote_zone']}")
             body = "\n\n".join(html_to_text(a.get(k) or "") for k in ("description", "projects", "functions", "desirable", "benefits"))

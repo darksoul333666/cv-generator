@@ -45,7 +45,8 @@ from pydantic import BaseModel, Field
 # Angular/React (decorators, DI, routing, services, components, lifecycle, props, state).
 # fit-v9: los puntajes cerca del umbral (80 a 86.9) van a REVIEW: el LLM los mueve 3-8 puntos
 # entre lecturas y no son una decisión estable (decisión del usuario, 2026-11-13).
-SCORING_VERSION = "fit-v9"
+# fit-v10: en «X (Y)» cuenta X o cualquiera de Y («Sass (SCSS)», «Frameworks (React, Vue)»).
+SCORING_VERSION = "fit-v10"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
@@ -775,6 +776,11 @@ def _credit(alt: str, view: ProfileView) -> tuple[float, str]:
     # «React Navigation v6+», «Angular 16 o superior», «Drupal 10 or higher»: la versión no cuenta.
     alt = re.sub(r"\s+v?\d+(?:\.\d+)*\s*(?:\+|o superior|y superior|or (?:higher|above|later|newer))?\s*$", "",
                  alt, flags=re.IGNORECASE) or alt
+    # «Sass (SCSS)», «Frameworks modernos (React, Vue)»: lo de dentro es sinónimo o ejemplo; cuenta cualquiera.
+    paren = re.match(r"^\s*([^()]+?)\s*\(([^()]+)\)\s*$", alt)
+    if paren:
+        inner = [x for x in re.split(r"\s*(?:,|;|/|\bo\b|\bor\b)\s*", paren.group(2)) if x.strip()]
+        return max((_credit(x, view) for x in [paren.group(1), *inner]), key=lambda c: c[0])
     parts = [p for p in _ALL_OF.split(alt) if p.strip()]
     if len(parts) > 1:
         scored = [_credit(p, view) for p in parts]

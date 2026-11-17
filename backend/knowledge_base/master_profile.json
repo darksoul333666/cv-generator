@@ -149,7 +149,8 @@
       "Canvas",
       "Figma",
       "React Query",
-      "Storybook"
+      "Storybook",
+      "Sass"
     ],
     "backend": [
       "Node.js",

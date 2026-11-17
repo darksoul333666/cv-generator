@@ -870,3 +870,13 @@ def test_more_angular_react_fundamentals(master, name):
     from app.vacancy_evaluator import _credit
 
     assert _credit(name, build_profile_view(master))[0] == 1.0
+
+
+@pytest.mark.parametrize("name,credit", [
+    ("Styling (SCSS)", 1.0), ("Frameworks modernos (React, Vue)", 1.0), ("Express (Node.js)", 1.0),
+    ("Drupal (PHP CMS)", 0.0),
+])
+def test_parenthesis_counts_any_side(master, name, credit):
+    from app.vacancy_evaluator import _credit
+
+    assert _credit(name, build_profile_view(master))[0] == credit
