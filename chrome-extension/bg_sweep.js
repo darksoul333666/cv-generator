@@ -229,6 +229,7 @@ async function bgSweepStart(searches, opts = {}) {
   if (cur && cur.active) {
     cur.queue.push(...searches);
     cur.total += searches.length;
+    swCountGroups(cur, searches);
     await swSave(cur);
     return { ok: true, message: "Se agregó a la búsqueda que ya está corriendo." };
   }
@@ -245,11 +246,58 @@ async function bgSweepStart(searches, opts = {}) {
     blocked: "",
     stats: { seen: 0, sent: 0, already: 0, failed: 0 },
     started: Date.now(),
+    groups: [],
   };
+  swCountGroups(state, searches);
   await swSave(state);
   await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
   void bgSweepLoop();
   return { ok: true, message: "Buscando en segundo plano. Te aviso solo si hay un captcha." };
+}
+
+// ------------------------------------------------------------------ progreso
+
+// Una entrada por búsqueda guardada: cuántos términos tiene y cuántos ya terminó.
+function swCountGroups(state, searches) {
+  state.groups = state.groups || [];
+  for (const s of searches) {
+    const id = s.group || s.url;
+    let g = state.groups.find((x) => x.id === id);
+    if (!g) {
+      g = { id, label: s.groupLabel || s.label || "", site: swSite(s.url), total: 0, done: 0 };
+      state.groups.push(g);
+    }
+    g.total += 1;
+    s.group = id;
+  }
+}
+
+// Qué tanto lleva el término actual (0 a 1): páginas completas + vacantes leídas de la página en curso.
+function swCurrentFraction(c) {
+  if (!c) return 0;
+  const pages = Math.max(1, c.pagesTotal || c.pagesLeft || 1);
+  const inPage = c.jobs && c.jobs.length ? Math.min(1, c.idx / c.jobs.length) : 0;
+  return Math.min(0.99, (c.page + inPage) / pages);
+}
+
+function swProgress(s) {
+  if (!s) return null;
+  const c = s.current;
+  const frac = swCurrentFraction(c);
+  const doneTerms = s.total - s.queue.length - (c ? 1 : 0);
+  const groups = (s.groups || []).map((g) => {
+    const running = Boolean(c && c.group === g.id);
+    const units = g.done + (running ? frac : 0);
+    return { id: g.id, label: g.label, site: g.site, total: g.total, done: g.done, running,
+      pct: g.total ? Math.round((units / g.total) * 100) : 0 };
+  });
+  return {
+    pct: s.total ? Math.round(((doneTerms + frac) / s.total) * 100) : 0,
+    doneTerms, totalTerms: s.total, groups,
+    current: c ? { label: c.label, group: c.group || "", page: c.page + 1, pages: c.pagesTotal || 1,
+      job: c.jobs ? Math.min(c.idx + 1, c.jobs.length) : 0, jobs: c.jobs ? c.jobs.length : null } : null,
+    elapsedMs: Date.now() - (s.started || Date.now()),
+  };
 }
 
 async function bgSweepStop(reason) {
@@ -294,6 +342,8 @@ async function bgSweepLoop() {
           searchUrl: next.url,
           label: next.label || "",
           pagesLeft: Number(next.pages || 2),
+          pagesTotal: Number(next.pages || 2),
+          group: next.group || next.url,
           page: 0,
           jobs: null,
           idx: 0,
@@ -370,6 +420,8 @@ async function bgSweepLoop() {
         c.page += 1;
         c.jobs = null;
       } else {
+        const g = (state.groups || []).find((x) => x.id === c.group);
+        if (g) g.done += 1;
         state.current = null; // siguiente término; el recorrido se cierra al final con un solo registro
       }
       await swSave(state);
@@ -399,7 +451,8 @@ async function swRunSaved(trigger = "programada") {
   } catch {
     return { ok: false, message: "No hay conexión con el backend (:8000)." };
   }
-  const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1 }));
+  const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1, group: s.group || s.url,
+    groupLabel: s.group_label || s.label }));
   if (!searches.length) return { ok: false, message: "No hay búsquedas guardadas." };
   const r = await bgSweepStart(searches, { trigger });
   return { ...r, searches: searches.length };
@@ -450,11 +503,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === "CVGEN_BG_SWEEP_START") {
     (async () => {
-      let searches = [{ url: msg.url, label: msg.label || "", pages: msg.pages || 1 }];
+      const group = { group: msg.url, groupLabel: msg.label || "Búsqueda de esta página" };
+      let searches = [{ url: msg.url, label: msg.label || "", pages: msg.pages || 1, ...group }];
       if (msg.allTerms) {
         try {
           const r = await swPost("/v1/discovery/expand", { url: msg.url, pages: msg.pages || 1 });
-          if (r.items && r.items.length) searches = r.items;
+          if (r.items && r.items.length) searches = r.items.map((it) => ({ ...it, ...group }));
         } catch {
           return { ok: false, message: "No hay conexión con el backend (:8000)" };
         }
@@ -502,6 +556,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "CVGEN_BG_SWEEP_STATUS") {
     swState().then((s) => sendResponse({ active: Boolean(s && s.active), stats: s && s.stats, blocked: s && s.blocked,
       current: s && s.current ? { label: s.current.label, n: s.current.n, total: s.total } : null,
+      progress: s && s.active ? swProgress(s) : null,
       isSweepTab: Boolean(s && sender.tab && sender.tab.id === s.tabId) }));
     return true;
   }

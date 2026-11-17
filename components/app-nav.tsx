@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SweepNavBadge } from "@/components/sweep-progress";
 
 const LINKS = [
   { href: "/", label: "Generar" },
@@ -38,6 +39,9 @@ export function AppNav() {
             </li>
           );
         })}
+        <li className="ml-auto">
+          <SweepNavBadge />
+        </li>
       </ul>
     </nav>
   );

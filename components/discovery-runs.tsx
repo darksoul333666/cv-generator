@@ -27,7 +27,9 @@ import {
   savedSweepStatus,
   skipSweepBlock,
   stopSavedSweep,
+  type SweepStatus,
 } from "@/lib/extension-bridge";
+import { ProgressBar, SweepProgressPanel } from "@/components/sweep-progress";
 
 const DECISION: Record<string, { label: string; cls: string }> = {
   ADMITTED: { label: "Aprobada", cls: "bg-teal-100 text-teal-900" },
@@ -370,6 +372,7 @@ function SavedSearches() {
   const [status, setStatus] = useState<string | null>(null);
   const [active, setActive] = useState(false);
   const [blocked, setBlocked] = useState("");
+  const [sweep, setSweep] = useState<SweepStatus | null>(null);
 
   useEffect(() => {
     void extensionVersion().then(setExt);
@@ -379,6 +382,7 @@ function SavedSearches() {
     const t = window.setInterval(() => {
       void savedSweepStatus().then((s) => {
         if (!s) return;
+        setSweep(s);
         setActive(s.active);
         setBlocked((prev) => {
           const now = s.active ? s.blocked : "";
@@ -394,7 +398,7 @@ function SavedSearches() {
           );
         }
       });
-    }, 4000);
+    }, 3000);
     return () => window.clearInterval(t);
   }, []);
 
@@ -491,9 +495,10 @@ function SavedSearches() {
             </button>
           </div>
         </div>
-      ) : status ? (
+      ) : status && !(active && sweep?.active) ? (
         <p className="mt-2 rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-900">{status}</p>
       ) : null}
+      {active && sweep?.active ? <SweepProgressPanel status={sweep} /> : null}
       <p className="mt-1 text-xs text-zinc-500">
         La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
         abierto), una vez por cada término de tu lista. Solo te avisa si aparece un captcha. Para agregar una: abre
@@ -514,6 +519,16 @@ function SavedSearches() {
                 {it.expand !== false ? `× ${terms} términos · ` : "solo esta · "}
                 {it.pages} página{it.pages === 1 ? "" : "s"}
               </span>
+              {(() => {
+                const g = active ? sweep?.progress?.groups.find((x) => x.id === it.id) : undefined;
+                if (!g) return null;
+                return (
+                  <span className="flex w-full items-center gap-2 text-[11px] text-zinc-600 sm:w-48">
+                    <ProgressBar pct={g.pct} tone={g.done >= g.total ? "teal" : g.running ? "blue" : "zinc"} label={`Avance de ${it.label}`} />
+                    <span className="shrink-0 tabular-nums">{g.done >= g.total ? "✓" : `${g.pct}%`}</span>
+                  </span>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() =>

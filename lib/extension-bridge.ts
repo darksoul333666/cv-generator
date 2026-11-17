@@ -43,6 +43,27 @@ export type SweepStatus = {
   term: string;
   n: number;
   total: number;
+  /** Avance detallado (extensión 0.9.4+). */
+  progress: SweepProgress | null;
+};
+
+export type SweepGroupProgress = {
+  id: string;
+  label: string;
+  site: string;
+  total: number;
+  done: number;
+  running: boolean;
+  pct: number;
+};
+
+export type SweepProgress = {
+  pct: number;
+  doneTerms: number;
+  totalTerms: number;
+  groups: SweepGroupProgress[];
+  current: { label: string; group: string; page: number; pages: number; job: number; jobs: number | null } | null;
+  elapsedMs: number;
 };
 
 export async function savedSweepStatus(): Promise<SweepStatus | null> {
@@ -58,6 +79,7 @@ export async function savedSweepStatus(): Promise<SweepStatus | null> {
     term: cur?.label ?? "",
     n: cur?.n ?? 0,
     total: cur?.total ?? 0,
+    progress: (r.progress ?? null) as SweepProgress | null,
   };
 }
 

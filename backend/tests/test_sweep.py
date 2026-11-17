@@ -120,6 +120,10 @@ def test_keywords_editable_and_runnable(monkeypatch):
         run = client.get("/v1/discovery/saved-searches/runnable").json()["items"]
         assert [x["label"] for x in run] == ["LinkedIn · Frontend", "LinkedIn · Angular Developer",
                                              "Indeed · Frontend", "Indeed · Angular Developer"]
+        # cada término sabe de qué búsqueda guardada viene (para el avance por búsqueda)
+        saved = {x["id"]: x["label"] for x in client.get("/v1/discovery/saved-searches").json()["items"]}
+        assert len({x["group"] for x in run}) == 2
+        assert all(saved[x["group"]] == x["group_label"] for x in run)
 
 
 def test_known_skips_already_evaluated():

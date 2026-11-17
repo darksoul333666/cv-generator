@@ -275,5 +275,6 @@ def runnable() -> list[dict[str, Any]]:
         for p in parts:
             if p["url"] not in seen:
                 seen.add(p["url"])
-                out.append(p)
+                # A qué búsqueda guardada pertenece: la extensión muestra el avance de cada una.
+                out.append({**p, "group": it["id"], "group_label": it.get("label") or ""})
     return out
