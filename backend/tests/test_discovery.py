@@ -16,6 +16,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "SEEN_PATH", tmp_path / "seen.jsonl")
     monkeypatch.setattr(D, "RUNS_PATH", tmp_path / "runs.jsonl")
     monkeypatch.setattr(D, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(D, "TRIAGE_PATH", tmp_path / "triage.jsonl")
     monkeypatch.setitem(D.DEFAULT_CONFIG, "min_hours", {})  # el límite por fuente se prueba aparte
     monkeypatch.setattr(D, "CONFIG_PATH", tmp_path / "no-existe.json")
 
@@ -62,7 +63,7 @@ def test_select_new_filters_old_seen_and_duplicates():
                                {"max_age_days": 14}, now=NOW, seen_urls={"https://x/seen"})
     assert [j.url for j, _ in out] == ["https://x/a"]
     assert counts == {"titulo_fuera_de_perfil": 1, "ubicacion_sin_mexico": 0, "vieja": 1, "ya_vista": 2,
-                      "texto_corto": 1, "nuevas": 1}
+                      "texto_corto": 1, "rescatadas_por_llm": 0, "nuevas": 1}
 
 
 def _fake_get(payloads):
@@ -206,5 +207,59 @@ def test_run_records_what_was_searched_and_found():
     assert rem["name"] == "Remotive" and rem["keys"] == ["software-dev"] and rem["result"] == 1 and rem["to_evaluate"] == 1
     assert s["items"] == [{"title": "Senior React Developer", "company": "Acme", "location": "LATAM", "source": "remotive",
                            "url": "https://remotive.com/9", "published": s["items"][0]["published"],
-                           "decision": "ADMITTED", "fit_score": 91.0, "evaluation_id": "ev1"}]
+                           "decision": "ADMITTED", "fit_score": 91.0, "evaluation_id": "ev1", "rescued": False}]
     assert D.recent_runs()[0]["items"][0]["title"] == "Senior React Developer"
+
+
+def test_jobicy_and_himalayas_parsing():
+    jobicy = {"jobs": [{"id": 5, "url": "https://jobicy.com/jobs/5", "jobTitle": "Frontend Engineer", "companyName": "Acme",
+                        "jobGeo": "LATAM", "pubDate": NOW.isoformat(), "jobDescription": BODY}]}
+    jobs = D.fetch_jobicy(lambda url: jobicy, {"jobicy_geos": ["latam", "mexico"]})
+    assert len(jobs) == 1 and jobs[0].location == "LATAM" and "Modalidad: 100% remoto" in jobs[0].text
+    hima = {"jobs": [
+        {"title": "React Dev", "companyName": "A", "guid": "https://himalayas.app/a", "pubDate": str(int(NOW.timestamp())),
+         "locationRestrictions": ["Mexico", "Brazil"], "description": BODY},
+        {"title": "Node Dev", "companyName": "B", "guid": "https://himalayas.app/b", "pubDate": str(int(NOW.timestamp())),
+         "locationRestrictions": [], "description": BODY},
+    ]}
+    a, b = D.fetch_himalayas(lambda url: hima, {"himalayas_queries": ["react"], "himalayas_country": "Mexico"})
+    assert a.location == "Mexico (y 1 países más)" and "Países permitidos: incluye Mexico" in a.text
+    assert b.location == "Worldwide" and not D.location_excluded(a) and not D.location_excluded(b)
+
+
+def test_llm_rescues_mixed_stack_titles_only():
+    good = job(title="Senior Full-Stack Engineer (Go + Next.JS + React Native)", url="https://x/go")
+    java = job(title="Java Backend Developer", url="https://x/java", body=BODY + "<p>Java</p>")
+    usa = job(title="Golang Engineer", url="https://x/usa", location="USA Only", body=BODY + "<p>x</p>")
+    seen_titles = []
+
+    def triage(cands):
+        seen_titles.extend(j.title for j in cands)
+        return {i for i, j in enumerate(cands) if "Next" in j.title}
+
+    out, counts = D.select_new([good, java, usa], {"max_age_days": 14}, now=NOW, triage=triage)
+    assert [j.url for j, _ in out] == ["https://x/go"] and out[0][0].rescued
+    assert counts["rescatadas_por_llm"] == 1 and counts["titulo_fuera_de_perfil"] == 3
+    assert "Golang Engineer" not in seen_titles  # lo que otra regla ya descarta ni se le pregunta al LLM
+
+
+def test_triage_failure_never_breaks_the_search():
+    def boom(cands):
+        raise RuntimeError("sin cuota")
+
+    out, counts = D.select_new([job(title="Go + React Engineer", url="https://x/g")], {"max_age_days": 14},
+                               now=NOW, triage=boom)
+    assert out == [] and counts["rescatadas_por_llm"] == 0
+
+
+def test_triage_verdicts_are_cached():
+    calls = []
+
+    def complete(prompt):
+        calls.append(prompt)
+        return '{"keep": [1]}'
+
+    jobs = [job(title="Go + React Engineer", url="https://x/1"), job(title="Ruby Dev", url="https://x/2")]
+    assert D.llm_title_triage(jobs, complete) == {0}
+    assert D.llm_title_triage(jobs, complete) == {0} and len(calls) == 1  # segunda vez sale del caché
+    assert "1. Go + React Engineer" in calls[0]

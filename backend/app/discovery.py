@@ -59,6 +59,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "greenhouse": ["gitlab"],
     "lever": [],
     "ashby": ["ramp", "belvo"],
+    # Jobicy y Himalayas filtran por país/región en su API: traen remotos que aceptan México/LATAM.
+    "jobicy_geos": ["mexico", "latam"],
+    "himalayas_queries": ["react", "angular", "frontend", "full stack", "node", "typescript", "react native", "next.js"],
+    "himalayas_country": "Mexico",
+    # Red de seguridad: un LLM revisa los TÍTULOS que las reglas descartan (1 llamada por búsqueda).
+    "llm_title_triage": True,
     "label_since": "2026-11-14",
 }
 
@@ -115,6 +121,7 @@ class Job:
     location: str
     published: str  # ISO
     text: str
+    rescued: bool = False  # descartada por las reglas de título pero rescatada por el LLM
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -288,9 +295,46 @@ def fetch_ashby(get: Getter, cfg: dict) -> list[Job]:
     return out
 
 
+def fetch_jobicy(get: Getter, cfg: dict) -> list[Job]:
+    jobs: dict[str, Job] = {}
+    for geo in cfg.get("jobicy_geos", []):
+        for j in get(f"https://jobicy.com/api/v2/remote-jobs?count=50&geo={geo}&industry=dev").get("jobs", []):
+            loc = j.get("jobGeo") or ""
+            jobs[str(j["id"])] = Job("jobicy", str(j["id"]), j["url"], j.get("jobTitle", ""), j.get("companyName", ""),
+                                     loc, _iso(j.get("pubDate")),
+                                     compose(j.get("jobTitle", ""), j.get("companyName", ""), loc,
+                                             html_to_text(j.get("jobDescription", "")), ["Modalidad: 100% remoto"]))
+        time.sleep(1)
+    return list(jobs.values())
+
+
+def fetch_himalayas(get: Getter, cfg: dict) -> list[Job]:
+    country = cfg.get("himalayas_country", "Mexico")
+    jobs: dict[str, Job] = {}
+    for q in cfg.get("himalayas_queries", []):
+        data = get(f"https://himalayas.app/jobs/api/search?q={q}&country={country}")
+        for j in data.get("jobs", []):
+            allowed = [c for c in (j.get("locationRestrictions") or []) if isinstance(c, str)]
+            if not allowed:
+                loc, extra = "Worldwide", "Países permitidos: cualquiera"
+            elif country in allowed:
+                loc = country if len(allowed) == 1 else f"{country} (y {len(allowed) - 1} países más)"
+                extra = f"Países permitidos: incluye {country}"
+            else:
+                loc, extra = ", ".join(allowed[:6]), "Países permitidos: " + ", ".join(allowed[:12])
+            url = j.get("guid") or j.get("applicationLink") or ""
+            jobs[url] = Job("himalayas", url, url, j.get("title", ""), j.get("companyName", ""), loc,
+                            _iso(int(j["pubDate"]) if str(j.get("pubDate", "")).isdigit() else j.get("pubDate")),
+                            compose(j.get("title", ""), j.get("companyName", ""), loc,
+                                    html_to_text(j.get("description", "")), ["Modalidad: 100% remoto", extra]))
+        time.sleep(1)
+    return list(jobs.values())
+
+
 FETCHERS: dict[str, Callable[[Getter, dict], list[Job]]] = {
     "getonbrd": fetch_getonbrd, "remotive": fetch_remotive, "remoteok": fetch_remoteok, "wwr": fetch_wwr,
     "greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
+    "jobicy": fetch_jobicy, "himalayas": fetch_himalayas,
 }
 
 
@@ -304,6 +348,8 @@ SOURCE_INFO: dict[str, dict[str, str]] = {
     "greenhouse": {"name": "Greenhouse", "site": "https://boards.greenhouse.io", "kind": "Tablero público por empresa"},
     "lever": {"name": "Lever", "site": "https://jobs.lever.co", "kind": "Tablero público por empresa"},
     "ashby": {"name": "Ashby", "site": "https://jobs.ashbyhq.com", "kind": "Tablero público por empresa"},
+    "jobicy": {"name": "Jobicy", "site": "https://jobicy.com", "kind": "API pública (región, desarrollo)"},
+    "himalayas": {"name": "Himalayas", "site": "https://himalayas.app", "kind": "API pública (búsqueda + país)"},
 }
 
 
@@ -317,6 +363,8 @@ def search_keys(cfg: dict) -> dict[str, list[str]]:
         "greenhouse": list(cfg.get("greenhouse", [])),
         "lever": list(cfg.get("lever", [])),
         "ashby": list(cfg.get("ashby", [])),
+        "jobicy": [f"región: {g}" for g in cfg.get("jobicy_geos", [])],
+        "himalayas": [f"{q} · {cfg.get('himalayas_country', 'Mexico')}" for q in cfg.get("himalayas_queries", [])],
     }
 
 
@@ -399,38 +447,136 @@ def _save_state(state: dict[str, str]) -> None:
     STATE_PATH.write_text(json.dumps(state, indent=1), encoding="utf-8")
 
 
+TriageFn = Callable[[list[Job]], set[int]]
+
+
 def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
                seen_urls: Optional[set[str]] = None, seen_hashes: Optional[set[str]] = None,
-               evaluated_hashes: Optional[set[str]] = None) -> tuple[list[tuple[Job, str]], dict[str, int]]:
+               evaluated_hashes: Optional[set[str]] = None,
+               triage: Optional[TriageFn] = None) -> tuple[list[tuple[Job, str]], dict[str, int]]:
+    """Filtra con reglas fijas. Con ``triage``, el LLM revisa los títulos descartados que pasan todo lo demás."""
     now = now or datetime.now(timezone.utc)
     max_age = float(cfg.get("max_age_days", 14)) * 86400
     seen_urls, seen_hashes = seen_urls or set(), seen_hashes or set()
     evaluated_hashes = evaluated_hashes or set()
-    counts = {"titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0, "nuevas": 0}
+    counts = {"titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0,
+              "rescatadas_por_llm": 0, "nuevas": 0}
     picked: dict[str, tuple[Job, str]] = {}
+    title_rejects: list[tuple[Job, str]] = []
     for j in jobs:
-        if not title_matches(j.title):
-            counts["titulo_fuera_de_perfil"] += 1
-            continue
+        title_ok = title_matches(j.title)
         if location_excluded(j):
-            counts["ubicacion_sin_mexico"] += 1
+            reason = "ubicacion_sin_mexico"
+        elif j.published and (now - datetime.fromisoformat(j.published)).total_seconds() > max_age:
+            reason = "vieja"
+        elif len(j.text) < 300:
+            reason = "texto_corto"
+        else:
+            reason = ""
+        if not title_ok:
+            counts["titulo_fuera_de_perfil"] += 1
+            if not reason:
+                h = content_hash(j.text)
+                if not (j.url in seen_urls or h in seen_hashes or h in evaluated_hashes):
+                    title_rejects.append((j, h))
             continue
-        if j.published:
-            age = (now - datetime.fromisoformat(j.published)).total_seconds()
-            if age > max_age:
-                counts["vieja"] += 1
-                continue
-        if len(j.text) < 300:
-            counts["texto_corto"] += 1
+        if reason:
+            counts[reason] += 1
             continue
         h = content_hash(j.text)
         if j.url in seen_urls or h in seen_hashes or h in evaluated_hashes or h in picked:
             counts["ya_vista"] += 1
             continue
         picked[h] = (j, h)
+    if triage and title_rejects:
+        unique = list({h: (j, h) for j, h in title_rejects if h not in picked}.values())
+        try:
+            keep = triage([j for j, _ in unique])
+        except Exception as exc:  # noqa: BLE001 — la red de seguridad nunca tumba la búsqueda
+            logger.warning("[discovery] la revisión de títulos con LLM falló: %s", exc)
+            keep = set()
+        for i in sorted(keep):
+            if 0 <= i < len(unique):
+                j, h = unique[i]
+                j.rescued = True
+                picked[h] = (j, h)
+                counts["rescatadas_por_llm"] += 1
     out = sorted(picked.values(), key=lambda p: p[0].published, reverse=True)
     counts["nuevas"] = len(out)
     return out, counts
+
+
+# --------------------------------------------------------------------------- red de seguridad con LLM
+
+TRIAGE_PATH = CACHE / "discovery_triage.jsonl"
+
+_TRIAGE_PROMPT = """Eres un filtro de vacantes para un desarrollador Senior Frontend/Fullstack con 7+ años en
+React, Angular, Next.js, TypeScript/JavaScript, Node.js/NestJS, React Native y Python. NO trabaja
+profesionalmente con Java, C#/.NET, Go, Ruby, PHP, Kotlin ni Swift nativo. Vive en México.
+
+Estos títulos fueron DESCARTADOS por reglas de palabras clave. Rescata SOLO los que valga la pena
+leer completos porque el trabajo podría ser frontend, fullstack o mobile con JavaScript/TypeScript
+(aunque el título mencione otra tecnología, p. ej. «Go + Next.js + React Native» o «React / .NET»).
+No rescates: ventas, soporte, QA manual, datos/ML, DevOps/SRE puros, diseño, gerencia, ni puestos
+cuyo stack principal sea solo Java/.NET/Go/Ruby/PHP sin JavaScript. Ante la duda, NO rescates.
+
+Responde solo JSON: {{"keep": [números de los títulos a rescatar]}}
+
+Títulos:
+{items}
+"""
+
+
+def _triage_cache() -> dict[str, bool]:
+    out: dict[str, bool] = {}
+    if TRIAGE_PATH.exists():
+        for ln in TRIAGE_PATH.read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(ln)
+                out[e["url"]] = bool(e["keep"])
+            except (ValueError, KeyError):
+                continue
+    return out
+
+
+def llm_title_triage(jobs: list[Job], complete: Optional[Callable[[str], str]] = None) -> set[int]:
+    """Una sola llamada con todos los títulos nuevos. Cada veredicto se guarda: no se repregunta."""
+    cache = _triage_cache()
+    ask = [(i, j) for i, j in enumerate(jobs) if j.url not in cache]
+    keep = {i for i, j in enumerate(jobs) if cache.get(j.url)}
+    if not ask:
+        return keep
+    if complete is None:
+        from .llm import get_cv_llm_backend
+
+        backend = get_cv_llm_backend()
+        if not backend.is_configured() or not hasattr(backend, "complete_json"):
+            return keep
+        from pydantic import BaseModel
+
+        class _TriageOut(BaseModel):
+            keep: list[int] = []
+
+        def complete(prompt: str) -> str:
+            return backend.complete_json(prompt, _TriageOut, kind="discovery_triage", max_tokens=2048)
+    ask = ask[:150]
+    lines = "\n".join(f"{n}. {j.title} | {j.company} | {j.location}" for n, (_, j) in enumerate(ask, 1))
+    raw = complete(_TRIAGE_PROMPT.format(items=lines))
+    m = re.search(r"\{.*\}", raw or "", re.S)
+    picked_n = set()
+    if m:
+        try:
+            picked_n = {int(x) for x in json.loads(m.group(0)).get("keep", [])}
+        except (ValueError, TypeError):
+            picked_n = set()
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with TRIAGE_PATH.open("a", encoding="utf-8") as f:
+        for n, (i, j) in enumerate(ask, 1):
+            f.write(json.dumps({"url": j.url, "title": j.title, "keep": n in picked_n,
+                                "at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False) + "\n")
+            if n in picked_n:
+                keep.add(i)
+    return keep
 
 
 class DiscoveryBusy(RuntimeError):
@@ -496,7 +642,7 @@ def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
 
 def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
          get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4,
-         trigger: Optional[str] = None) -> dict[str, Any]:
+         trigger: Optional[str] = None, triage: Optional[TriageFn] = None) -> dict[str, Any]:
     from . import evaluation_store
 
     cfg = load_config()
@@ -507,7 +653,10 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
     jobs, fetched = collect(get, cfg, sources)
     s_urls, s_hashes = seen()
     evaluated = {e.get("content_hash") for e in evaluation_store._events() if e.get("type") == "evaluation"}  # noqa: SLF001
-    new, counts = select_new(jobs, cfg, seen_urls=s_urls, seen_hashes=s_hashes, evaluated_hashes=evaluated)
+    if triage is None and cfg.get("llm_title_triage") and not dry_run and evaluate is None:
+        triage = llm_title_triage
+    new, counts = select_new(jobs, cfg, seen_urls=s_urls, seen_hashes=s_hashes, evaluated_hashes=evaluated,
+                             triage=triage)
     todo = new[:max_new]
     keys = search_keys(cfg)
     passed: dict[str, int] = {}
@@ -543,7 +692,7 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
             mark_seen(job, h, decision)  # los errores se reintentan en la siguiente corrida
         return {"title": job.title, "company": job.company, "location": job.location, "source": job.source,
                 "url": job.url, "published": job.published, "decision": decision, "fit_score": r.get("fit_score"),
-                "evaluation_id": r.get("id")}
+                "evaluation_id": r.get("id"), "rescued": job.rescued}
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
         items = list(pool.map(one, todo))

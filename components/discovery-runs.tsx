@@ -28,6 +28,8 @@ const SOURCE_NAMES: Record<string, string> = {
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
+  jobicy: "Jobicy",
+  himalayas: "Himalayas",
 };
 
 const TRIGGER: Record<string, string> = {
@@ -90,6 +92,11 @@ function ItemRow({ item }: { item: DiscoveryItem }) {
         </a>
         <p className="text-xs text-zinc-600">
           {[item.company, item.location, item.source].filter(Boolean).join(" · ")}
+          {item.rescued ? (
+            <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
+              Rescatada por LLM
+            </span>
+          ) : null}
         </p>
       </div>
       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${d.cls}`}>
@@ -182,7 +189,7 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
         {run.filter ? (
           <section>
             <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
-              Filtros antes del evaluador (sin gastar LLM)
+              Filtros antes del evaluador
             </h3>
             <ul className="space-y-1">
               <li className="flex justify-between gap-3">
@@ -195,6 +202,12 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
                   <span className="tabular-nums">{run.filter?.[f.key] ?? 0}</span>
                 </li>
               ))}
+              {run.filter.rescatadas_por_llm !== undefined ? (
+                <li className="flex justify-between gap-3 text-teal-800">
+                  <span>+ Rescatadas por el LLM (títulos descartados que sí podrían ser tu stack)</span>
+                  <span className="tabular-nums">{run.filter.rescatadas_por_llm}</span>
+                </li>
+              ) : null}
               <li className="flex justify-between gap-3 border-t border-zinc-100 pt-1 font-medium">
                 <span>= Nuevas que pasaron al evaluador</span>
                 <span className="tabular-nums">{run.filter.nuevas ?? run.evaluated}</span>

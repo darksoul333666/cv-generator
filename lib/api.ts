@@ -498,6 +498,7 @@ export type DiscoveryItem = {
   decision: string;
   fit_score: number | null;
   evaluation_id?: string | null;
+  rescued?: boolean;
 };
 
 export type DiscoverySummary = {
