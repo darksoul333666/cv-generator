@@ -150,7 +150,8 @@
       "Figma",
       "React Query",
       "Storybook",
-      "Sass"
+      "Sass",
+      "Electron"
     ],
     "backend": [
       "Node.js",
@@ -219,7 +220,8 @@
       "Sentry",
       "AWS CodeCommit",
       "Git",
-      "GitHub"
+      "GitHub",
+      "Linux"
     ],
     "testing": [
       "Jest",
@@ -260,7 +262,8 @@
       "Claude Code",
       "Cursor",
       "GitHub Copilot",
-      "LLM"
+      "LLM",
+      "Codeium"
     ],
     "softSkills": [
       "Liderazgo técnico",

@@ -46,7 +46,8 @@ from pydantic import BaseModel, Field
 # fit-v9: los puntajes cerca del umbral (80 a 86.9) van a REVIEW: el LLM los mueve 3-8 puntos
 # entre lecturas y no son una decisión estable (decisión del usuario, 2026-11-13).
 # fit-v10: en «X (Y)» cuenta X o cualquiera de Y («Sass (SCSS)», «Frameworks (React, Vue)»).
-SCORING_VERSION = "fit-v10"
+# fit-v11: fundamentos de Linux (Ubuntu, bash…), «AI-assisted coding» ≈ Cursor/Claude Code, Electron.
+SCORING_VERSION = "fit-v11"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
@@ -710,6 +711,13 @@ SUBTOPICS: dict[str, tuple[str, ...]] = {
     "githubaction": ("git", "github", "gitlab", "bitbucket", "controldeversion", "versioncontrol"),
     "postgresql": ("basesdedatossql", "basededatossql", "persistenciarelacional", "sqldatabase", "database",
                    "basesdedato", "basededato"),
+    "linux": ("ubuntu", "debian", "centos", "redhat", "unix", "bash", "shell", "shellscripting", "commandline",
+              "terminal"),
+    # fit-v11: «AI-assisted coding» y similares son lo que haces con Cursor/Claude Code/Copilot.
+    "cursor": ("aiassistedcoding", "aiassisteddevelopment", "aiassistedprogramming", "aicodingassistant",
+               "aicodingtool", "aipoweredcodingtool", "aipairprogramming", "aidevelopmenttool", "aicodegeneration",
+               "codingassistant", "codeassistant"),
+    "electron": ("electronjs", "desktopapp", "aplicacionesdeescritorio", "aplicaciondeescritorio"),
     "jest": ("testing", "pruebasunitaria", "pruebasautomatizada", "unittest", "familiaritywithtesting"),
 }
 

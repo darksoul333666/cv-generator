@@ -880,3 +880,14 @@ def test_parenthesis_counts_any_side(master, name, credit):
     from app.vacancy_evaluator import _credit
 
     assert _credit(name, build_profile_view(master))[0] == credit
+
+
+@pytest.mark.parametrize("name,base", [("Ubuntu", "Linux"), ("Bash scripting", "Linux"),
+                                        ("AI-assisted coding", "Cursor"), ("Desktop apps", "Electron")])
+def test_fit_v11_fundamentals(master, name, base):
+    from app.vacancy_evaluator import _credit
+
+    with_base = {**master, "skills": {**master["skills"], "tools": [base]}}
+    without = {**master, "skills": {"frontend": ["React"]}, "experience": [], "projects": []}
+    assert _credit(name, build_profile_view(with_base))[0] == 1.0
+    assert _credit(name, build_profile_view(without))[0] < 1.0
