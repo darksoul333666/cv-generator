@@ -346,3 +346,19 @@ def test_himalayas_keeps_what_it_got_when_rate_limited(monkeypatch):
 
     jobs = D.fetch_himalayas(get, {"himalayas_queries": ["react", "angular"], "himalayas_country": "Mexico"})
     assert len(jobs) == 20
+
+
+def test_disabled_sources_are_not_queried():
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        return {"jobs": []}
+
+    cfg = {**D.DEFAULT_CONFIG, "disabled_sources": ["himalayas"], "jobicy_geos": [], "jobicy_tags": []}
+    for name in ("getonbrd_queries", "wwr_feeds", "remotive_categories", "greenhouse", "lever", "ashby"):
+        cfg[name] = []
+    cfg["remoteok"] = False
+    _, stats = D.collect(get, cfg)
+    assert "himalayas" not in stats and not any("himalayas" in u for u in asked)
+    assert "himalayas" in D.DEFAULT_CONFIG["disabled_sources"]

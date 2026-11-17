@@ -61,6 +61,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ashby": ["ramp", "belvo"],
     # Jobicy y Himalayas filtran por país/región en su API: traen remotos que aceptan México/LATAM.
     "jobicy_geos": ["mexico", "latam"],
+    # Himalayas desactivada: para postular desde su sitio pide suscripción de pago y su API no da el
+    # enlace directo de la empresa (decisión del usuario, 2026-11-16). El código se conserva.
+    "disabled_sources": ["himalayas"],
     "himalayas_queries": ["react", "angular", "frontend", "full stack", "node", "typescript", "react native", "next.js",
                           "javascript", "vue", "nestjs", "software engineer"],
     # Himalayas ordena por fecha (sort=recent): se pagina hasta llegar a vacantes más viejas que max_age_days.
@@ -454,8 +457,11 @@ def collect(get: Getter, cfg: dict, sources: Optional[Iterable[str]] = None) -> 
     stats: dict[str, Any] = {}
     state = _load_state()
     now = datetime.now(timezone.utc)
+    disabled = set(cfg.get("disabled_sources") or [])
     for name, fn in FETCHERS.items():
         if sources and name not in sources:
+            continue
+        if name in disabled and not sources:
             continue
         wait = float((cfg.get("min_hours") or {}).get(name, 0))
         last = state.get(name)
