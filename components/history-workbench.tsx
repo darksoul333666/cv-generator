@@ -536,6 +536,10 @@ export function HistoryWorkbench() {
                 >
                   Etiquetarlas
                 </a>
+                {" · "}
+                <a href="/busquedas" className="font-medium underline underline-offset-2">
+                  Ver detalle
+                </a>
               </>
             ) : null}
           </p>

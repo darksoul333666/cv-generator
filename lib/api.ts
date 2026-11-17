@@ -478,11 +478,40 @@ export async function renameCvHistoryItem(
   return res.json() as Promise<HistoryDetail>;
 }
 
+export type DiscoverySearched = {
+  source: string;
+  name: string;
+  site?: string;
+  kind?: string;
+  keys: string[];
+  result: number | string;
+  to_evaluate: number;
+};
+
+export type DiscoveryItem = {
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  url: string;
+  published: string;
+  decision: string;
+  fit_score: number | null;
+  evaluation_id?: string | null;
+};
+
 export type DiscoverySummary = {
+  started?: string;
+  finished?: string;
+  trigger?: string;
   evaluated: number;
   decisions: Record<string, number>;
+  fetched?: Record<string, number | string>;
+  searched?: DiscoverySearched[];
   filter?: Record<string, number>;
-  finished?: string;
+  max_age_days?: number;
+  items?: DiscoveryItem[];
+  pending_for_next_run?: number;
 };
 
 export type DiscoveryStatus = {
@@ -507,4 +536,10 @@ export async function getDiscoveryStatus(): Promise<DiscoveryStatus> {
 
 export function discoveryPageUrl(): string {
   return `${apiBase()}/v1/discovery/page`;
+}
+
+export async function listDiscoveryRuns(limit = 30): Promise<{ running: boolean; runs: DiscoverySummary[] }> {
+  const res = await fetch(`${apiBase()}/v1/discovery/runs?limit=${limit}`, { method: "GET" });
+  if (!res.ok) throw new Error("No se pudieron cargar las búsquedas");
+  return res.json();
 }

@@ -23,7 +23,7 @@ _task: Optional[asyncio.Task] = None
 
 async def _do_run() -> None:
     try:
-        summary = await asyncio.to_thread(discovery.run)
+        summary = await asyncio.to_thread(discovery.run, trigger="manual")
         await asyncio.to_thread(discovery.refresh_label_page)
         _state.update(summary=summary, error=None)
     except discovery.DiscoveryBusy:
@@ -53,6 +53,12 @@ def _status() -> dict[str, Any]:
 @router.get("/status")
 async def discovery_status() -> dict[str, Any]:
     return _status()
+
+
+@router.get("/runs")
+async def discovery_runs(limit: int = 30) -> dict[str, Any]:
+    """Búsquedas anteriores, la más reciente primero."""
+    return {"running": _state["running"], "runs": discovery.recent_runs(limit)}
 
 
 @router.get("/page", response_class=HTMLResponse)

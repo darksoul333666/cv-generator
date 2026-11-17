@@ -1,0 +1,340 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  discoveryPageUrl,
+  getDiscoveryStatus,
+  listDiscoveryRuns,
+  runDiscovery,
+  type DiscoveryItem,
+  type DiscoverySummary,
+} from "@/lib/api";
+
+const DECISION: Record<string, { label: string; cls: string }> = {
+  ADMITTED: { label: "Aprobada", cls: "bg-teal-100 text-teal-900" },
+  REVIEW: { label: "Revisar", cls: "bg-amber-100 text-amber-900" },
+  REJECTED_GATE: { label: "Rechazada (filtro)", cls: "bg-zinc-200 text-zinc-700" },
+  REJECTED_SCORE: { label: "Rechazada (puntaje)", cls: "bg-zinc-200 text-zinc-700" },
+  INSUFFICIENT: { label: "Texto insuficiente", cls: "bg-zinc-200 text-zinc-700" },
+  ERROR: { label: "Error", cls: "bg-red-100 text-red-800" },
+};
+
+// Para búsquedas viejas que no guardaron el detalle.
+const SOURCE_NAMES: Record<string, string> = {
+  getonbrd: "Get on Board",
+  remotive: "Remotive",
+  remoteok: "RemoteOK",
+  wwr: "We Work Remotely",
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+};
+
+const TRIGGER: Record<string, string> = {
+  manual: "Botón",
+  programada: "Programada",
+  terminal: "Terminal",
+};
+
+const FUNNEL: { key: string; label: (days: number) => string }[] = [
+  { key: "titulo_fuera_de_perfil", label: () => "Puesto fuera de tu perfil (Java, .NET, datos, ventas…)" },
+  { key: "ubicacion_sin_mexico", label: () => "Ubicación que no incluye México (USA Only, Chile…)" },
+  { key: "vieja", label: (d) => `Publicadas hace más de ${d} días` },
+  { key: "ya_vista", label: () => "Ya vistas en búsquedas anteriores" },
+  { key: "texto_corto", label: () => "Descripción demasiado corta" },
+];
+
+function when(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function duration(a?: string, b?: string): string {
+  if (!a || !b) return "";
+  const s = Math.round((Date.parse(b) - Date.parse(a)) / 1000);
+  if (!Number.isFinite(s) || s < 0) return "";
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+function totalFetched(run: DiscoverySummary): number {
+  return Object.values(run.fetched || {}).reduce<number>((n, v) => n + (typeof v === "number" ? v : 0), 0);
+}
+
+function decisionLine(run: DiscoverySummary): string {
+  const d = run.decisions || {};
+  const rejected = (d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0);
+  const parts = [
+    d.ADMITTED ? `${d.ADMITTED} aprobada${d.ADMITTED === 1 ? "" : "s"}` : "",
+    d.REVIEW ? `${d.REVIEW} a revisar` : "",
+    rejected ? `${rejected} rechazada${rejected === 1 ? "" : "s"}` : "",
+    d.ERROR ? `${d.ERROR} con error` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "sin vacantes nuevas";
+}
+
+function SourceResult({ value }: { value: number | string }) {
+  if (typeof value === "number") return <span>{value}</span>;
+  const omitted = value.startsWith("omitida");
+  return <span className={omitted ? "text-zinc-500" : "text-red-700"}>{value}</span>;
+}
+
+function ItemRow({ item }: { item: DiscoveryItem }) {
+  const d = DECISION[item.decision] || { label: item.decision, cls: "bg-zinc-200 text-zinc-700" };
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-100 py-2 last:border-0">
+      <div className="min-w-0 flex-1">
+        <a href={item.url} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline-offset-2 hover:underline">
+          {item.title}
+        </a>
+        <p className="text-xs text-zinc-600">
+          {[item.company, item.location, item.source].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${d.cls}`}>
+        {d.label}
+        {typeof item.fit_score === "number" ? ` · ${item.fit_score.toFixed(1)}` : ""}
+      </span>
+    </li>
+  );
+}
+
+function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
+  const fetched = totalFetched(run);
+  const days = run.max_age_days ?? 14;
+  const detailed = Boolean(run.searched);
+  return (
+    <details open={open} className="group rounded-xl border border-zinc-200 bg-white p-4 text-zinc-900">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold text-zinc-900">{when(run.started)}</span>
+        {run.trigger ? (
+          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700">
+            {TRIGGER[run.trigger] || run.trigger}
+          </span>
+        ) : null}
+        <span className="text-sm text-zinc-600">
+          {fetched} revisadas → {run.evaluated} nueva{run.evaluated === 1 ? "" : "s"} · {decisionLine(run)}
+        </span>
+        <span className="ml-auto text-xs text-zinc-500 group-open:hidden">Ver detalle</span>
+      </summary>
+
+      <div className="mt-4 space-y-5 text-sm">
+        {!detailed ? (
+          <p className="text-xs text-zinc-500">
+            Búsqueda anterior a este cambio: solo se guardaron los totales por sitio.
+          </p>
+        ) : null}
+
+        <section>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Sitios y búsquedas</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-left text-sm">
+              <thead className="text-xs text-zinc-500">
+                <tr>
+                  <th className="py-1 pr-3 font-medium">Sitio</th>
+                  <th className="py-1 pr-3 font-medium">Qué se buscó</th>
+                  <th className="py-1 pr-3 text-right font-medium">Traídas</th>
+                  <th className="py-1 text-right font-medium">A evaluar</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(run.searched ||
+                  Object.entries(run.fetched || {}).map(([source, result]) => ({
+                    source, name: SOURCE_NAMES[source] || source, keys: [] as string[], result, to_evaluate: NaN, site: undefined, kind: undefined,
+                  }))
+                ).map((s) => (
+                  <tr key={s.source} className="border-t border-zinc-100 align-top">
+                    <td className="py-2 pr-3">
+                      {s.site ? (
+                        <a href={s.site} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 hover:underline">
+                          {s.name}
+                        </a>
+                      ) : (
+                        <span className="font-medium text-zinc-900">{s.name}</span>
+                      )}
+                      {s.kind ? <p className="text-[11px] text-zinc-500">{s.kind}</p> : null}
+                    </td>
+                    <td className="py-2 pr-3">
+                      {s.keys.length ? (
+                        <div className="flex flex-wrap gap-1">
+                          {s.keys.map((k) => (
+                            <span key={k} className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-800">
+                              {k}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-zinc-400">{detailed ? "sin configurar" : "—"}</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      <SourceResult value={s.result} />
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{Number.isNaN(s.to_evaluate) ? "—" : s.to_evaluate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {run.filter ? (
+          <section>
+            <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+              Filtros antes del evaluador (sin gastar LLM)
+            </h3>
+            <ul className="space-y-1">
+              <li className="flex justify-between gap-3">
+                <span>Vacantes traídas de todos los sitios</span>
+                <span className="tabular-nums font-medium">{fetched}</span>
+              </li>
+              {FUNNEL.map((f) => (
+                <li key={f.key} className="flex justify-between gap-3 text-zinc-600">
+                  <span>− {f.label(days)}</span>
+                  <span className="tabular-nums">{run.filter?.[f.key] ?? 0}</span>
+                </li>
+              ))}
+              <li className="flex justify-between gap-3 border-t border-zinc-100 pt-1 font-medium">
+                <span>= Nuevas que pasaron al evaluador</span>
+                <span className="tabular-nums">{run.filter.nuevas ?? run.evaluated}</span>
+              </li>
+              {run.pending_for_next_run ? (
+                <li className="text-xs text-zinc-500">
+                  {run.pending_for_next_run} quedaron para la siguiente búsqueda (límite por corrida).
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
+
+        <section>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500">
+            Vacantes evaluadas ({run.evaluated})
+          </h3>
+          {run.items?.length ? (
+            <ul>
+              {[...run.items]
+                .sort((a, b) => (b.fit_score ?? -1) - (a.fit_score ?? -1))
+                .map((item) => (
+                  <ItemRow key={item.url} item={item} />
+                ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-zinc-500">
+              {run.evaluated ? "Esta búsqueda no guardó la lista de vacantes." : "No hubo vacantes nuevas."}
+            </p>
+          )}
+        </section>
+        {run.finished ? (
+          <p className="text-[11px] text-zinc-400">Duró {duration(run.started, run.finished)}</p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+export function DiscoveryRuns() {
+  const [runs, setRuns] = useState<DiscoverySummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(
+    () =>
+      listDiscoveryRuns(30)
+        .then((res) => {
+          setRuns(res.runs);
+          setRunning(res.running);
+          setError(null);
+        })
+        .catch((e) => setError(e instanceof Error ? e.message : "No se pudieron cargar las búsquedas"))
+        .finally(() => setLoading(false)),
+    [],
+  );
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      void getDiscoveryStatus()
+        .then((s) => {
+          if (!s.running) {
+            if (s.error) setError(s.error);
+            void refresh();
+          }
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [running, refresh]);
+
+  const onSearch = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await runDiscovery();
+      if (res.running) setRunning(true);
+      else if (res.error) setError(res.error);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo lanzar la búsqueda");
+    }
+  }, []);
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-10">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
+          <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
+            Cada búsqueda automática (8, 10, 12, 15 y 17 h) o manual: qué sitios consultó, con qué términos,
+            cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. No genera CV ni aplica.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <a
+            href={discoveryPageUrl()}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
+          >
+            Etiquetar encontradas
+          </a>
+          <button
+            type="button"
+            onClick={() => void onSearch()}
+            disabled={running}
+            className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-60"
+          >
+            {running ? "Buscando…" : "Buscar vacantes ahora"}
+          </button>
+        </div>
+      </header>
+
+      {running ? (
+        <p className="rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900" role="status">
+          Buscando vacantes… tarda 1–3 minutos. La lista se actualiza sola al terminar.
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <p className="text-sm text-zinc-500">Cargando búsquedas…</p>
+      ) : runs.length === 0 ? (
+        <p className="text-sm text-zinc-600">Aún no hay búsquedas. Pulsa «Buscar vacantes ahora».</p>
+      ) : (
+        <div className="space-y-3">
+          {runs.map((run, i) => (
+            <RunCard key={`${run.started}-${i}`} run={run} open={i === 0} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

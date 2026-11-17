@@ -192,3 +192,19 @@ def test_manual_run_endpoint(monkeypatch):
 
             time.sleep(0.05)
         assert s["summary"] == {"evaluated": 2, "decisions": {"REVIEW": 2}} and s["error"] is None
+
+
+def test_run_records_what_was_searched_and_found():
+    remotive = {"jobs": [{"id": 9, "url": "https://remotive.com/9", "title": "Senior React Developer",
+                          "company_name": "Acme", "candidate_required_location": "LATAM",
+                          "publication_date": datetime.now(timezone.utc).isoformat(), "description": BODY}]}
+    s = D.run(sources=["remotive", "remoteok"], get=_fake_get({"remotive": remotive, "remoteok": []}),
+              evaluate=lambda *a, **k: {"decision": "ADMITTED", "fit_score": 91.0, "id": "ev1"},
+              workers=1, trigger="manual")
+    assert s["trigger"] == "manual"
+    rem = next(x for x in s["searched"] if x["source"] == "remotive")
+    assert rem["name"] == "Remotive" and rem["keys"] == ["software-dev"] and rem["result"] == 1 and rem["to_evaluate"] == 1
+    assert s["items"] == [{"title": "Senior React Developer", "company": "Acme", "location": "LATAM", "source": "remotive",
+                           "url": "https://remotive.com/9", "published": s["items"][0]["published"],
+                           "decision": "ADMITTED", "fit_score": 91.0, "evaluation_id": "ev1"}]
+    assert D.recent_runs()[0]["items"][0]["title"] == "Senior React Developer"

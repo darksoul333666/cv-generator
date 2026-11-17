@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -293,6 +294,36 @@ FETCHERS: dict[str, Callable[[Getter, dict], list[Job]]] = {
 }
 
 
+# --------------------------------------------------------------------------- qué se buscó
+
+SOURCE_INFO: dict[str, dict[str, str]] = {
+    "getonbrd": {"name": "Get on Board", "site": "https://www.getonbrd.com", "kind": "API pública (búsqueda)"},
+    "remotive": {"name": "Remotive", "site": "https://remotive.com", "kind": "API pública (categoría)"},
+    "remoteok": {"name": "RemoteOK", "site": "https://remoteok.com", "kind": "API pública (todas las recientes)"},
+    "wwr": {"name": "We Work Remotely", "site": "https://weworkremotely.com", "kind": "RSS por categoría"},
+    "greenhouse": {"name": "Greenhouse", "site": "https://boards.greenhouse.io", "kind": "Tablero público por empresa"},
+    "lever": {"name": "Lever", "site": "https://jobs.lever.co", "kind": "Tablero público por empresa"},
+    "ashby": {"name": "Ashby", "site": "https://jobs.ashbyhq.com", "kind": "Tablero público por empresa"},
+}
+
+
+def search_keys(cfg: dict) -> dict[str, list[str]]:
+    """Las «llaves» de cada fuente: términos de búsqueda, categorías, feeds o empresas."""
+    return {
+        "getonbrd": list(cfg.get("getonbrd_queries", [])),
+        "remotive": list(cfg.get("remotive_categories", [])),
+        "remoteok": ["todas las recientes"] if cfg.get("remoteok") else [],
+        "wwr": list(cfg.get("wwr_feeds", [])),
+        "greenhouse": list(cfg.get("greenhouse", [])),
+        "lever": list(cfg.get("lever", [])),
+        "ashby": list(cfg.get("ashby", [])),
+    }
+
+
+def run_trigger() -> str:
+    return "programada" if os.environ.get("XPC_SERVICE_NAME", "").startswith("com.cvgenerator") else "terminal"
+
+
 # --------------------------------------------------------------------------- vistas y corrida
 
 
@@ -437,8 +468,35 @@ def last_run() -> Optional[dict[str, Any]]:
     return json.loads(lines[-1]) if lines else None
 
 
+def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
+    if not RUNS_PATH.exists():
+        return []
+    out = []
+    for ln in RUNS_PATH.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            continue
+    runs = list(reversed(out))[: max(1, limit)]
+    old = [r for r in runs if "items" not in r and r.get("evaluated") and r.get("started") and r.get("finished")]
+    if old:  # búsquedas anteriores al detalle: se reconstruyen con las evaluaciones de ese rango de tiempo
+        from . import evaluation_store
+
+        evals = [e for e in evaluation_store._events()  # noqa: SLF001
+                 if e.get("type") == "evaluation" and e.get("source") == SOURCE]
+        for r in old:
+            r["items"] = [
+                {"title": e.get("title") or "", "company": e.get("company_name") or e.get("company") or "",
+                 "location": "", "source": "", "url": e.get("vacancy_url") or "", "published": "",
+                 "decision": e.get("decision"), "fit_score": e.get("fit_score"), "evaluation_id": e.get("id")}
+                for e in evals if r["started"] <= (e.get("created_at") or "") <= r["finished"]
+            ]
+    return runs
+
+
 def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
-         get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4) -> dict[str, Any]:
+         get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4,
+         trigger: Optional[str] = None) -> dict[str, Any]:
     from . import evaluation_store
 
     cfg = load_config()
@@ -451,8 +509,20 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
     evaluated = {e.get("content_hash") for e in evaluation_store._events() if e.get("type") == "evaluation"}  # noqa: SLF001
     new, counts = select_new(jobs, cfg, seen_urls=s_urls, seen_hashes=s_hashes, evaluated_hashes=evaluated)
     todo = new[:max_new]
-    summary: dict[str, Any] = {"started": started, "fetched": fetched, "filter": counts, "evaluated": 0,
-                               "decisions": {}, "dry_run": dry_run, "pending_for_next_run": len(new) - len(todo)}
+    keys = search_keys(cfg)
+    passed: dict[str, int] = {}
+    for j, _ in todo:
+        base = j.source.split(":")[0]
+        passed[base] = passed.get(base, 0) + 1
+    searched = [
+        {"source": name, **SOURCE_INFO.get(name, {"name": name}), "keys": keys.get(name, []),
+         "result": fetched[name], "to_evaluate": passed.get(name, 0)}
+        for name in FETCHERS if name in fetched
+    ]
+    summary: dict[str, Any] = {"started": started, "trigger": trigger or run_trigger(), "fetched": fetched,
+                               "searched": searched, "filter": counts, "max_age_days": cfg.get("max_age_days", 14),
+                               "evaluated": 0, "decisions": {}, "items": [], "dry_run": dry_run,
+                               "pending_for_next_run": len(new) - len(todo)}
     if dry_run:
         summary["preview"] = [f"{j.source} · {j.title} · {j.company} · {j.location}" for j, _ in todo]
         return summary
@@ -460,20 +530,25 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
     if evaluate is None:
         from .evaluation_routes import evaluate_and_store_sync as evaluate
 
-    def one(item: tuple[Job, str]) -> str:
+    def one(item: tuple[Job, str]) -> dict[str, Any]:
         job, h = item
+        r: dict[str, Any] = {}
         try:
-            r = evaluate(job.text, source=SOURCE, vacancy_url=job.url, company_name=job.company)
+            r = evaluate(job.text, source=SOURCE, vacancy_url=job.url, company_name=job.company) or {}
             decision = r.get("decision", "ERROR")
         except Exception as exc:  # noqa: BLE001
             logger.warning("[discovery] evaluación falló %s: %s", job.url, exc)
             decision = "ERROR"
         if decision != "ERROR":
             mark_seen(job, h, decision)  # los errores se reintentan en la siguiente corrida
-        return decision
+        return {"title": job.title, "company": job.company, "location": job.location, "source": job.source,
+                "url": job.url, "published": job.published, "decision": decision, "fit_score": r.get("fit_score"),
+                "evaluation_id": r.get("id")}
 
     with ThreadPoolExecutor(max(1, workers)) as pool:
-        decisions = list(pool.map(one, todo))
+        items = list(pool.map(one, todo))
+    summary["items"] = items
+    decisions = [it["decision"] for it in items]
     for d in decisions:
         summary["decisions"][d] = summary["decisions"].get(d, 0) + 1
     summary["evaluated"] = len(decisions)
