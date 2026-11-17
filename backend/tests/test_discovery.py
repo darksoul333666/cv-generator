@@ -309,3 +309,40 @@ def test_backend_down_leaves_it_pending_and_retries_next_run():
     D.run(sources=["remotive"], get=_fake_get({"remotive": {"jobs": []}}), workers=1, post=up,
           evaluate=lambda *a, **k: {"decision": "ADMITTED"})
     assert posts == []
+
+
+def test_himalayas_paginates_until_old_and_skips_expired(monkeypatch):
+    monkeypatch.setattr(D.time, "sleep", lambda s: None)
+    now = int(D.time.time())
+    def page(n, age_days, expired=False):
+        return [{"title": f"React Dev {n}-{i}", "companyName": "A", "guid": f"https://himalayas.app/{n}/{i}",
+                 "pubDate": str(now - age_days * 86400), "expiryDate": str(now - 10 if expired and i == 0 else now + 86400),
+                 "locationRestrictions": ["Mexico"], "description": BODY} for i in range(20)]
+    pages = {1: page(1, 2, expired=True), 2: page(2, 10), 3: page(3, 20), 4: page(4, 30)}
+    asked = []
+
+    def get(url):
+        n = int(url.rsplit("page=", 1)[1])
+        asked.append(n)
+        assert "sort=recent" in url
+        return {"jobs": pages.get(n, [])}
+
+    jobs = D.fetch_himalayas(get, {"himalayas_queries": ["react"], "himalayas_country": "Mexico", "max_age_days": 14,
+                                   "himalayas_max_pages": 10})
+    assert asked == [1, 2, 3]  # la página 3 ya es mayoría vieja (20 días): no sigue
+    assert len(jobs) == 59  # 60 menos 1 expirada
+
+
+def test_himalayas_keeps_what_it_got_when_rate_limited(monkeypatch):
+    monkeypatch.setattr(D.time, "sleep", lambda s: None)
+    now = int(D.time.time())
+    first = [{"title": f"React {i}", "companyName": "A", "guid": f"https://h/{i}", "pubDate": str(now - 86400),
+              "locationRestrictions": ["Mexico"], "description": BODY} for i in range(20)]
+
+    def get(url):
+        if "page=1" in url and "q=react" in url:
+            return {"jobs": first}
+        raise RuntimeError("429 Too Many Requests")
+
+    jobs = D.fetch_himalayas(get, {"himalayas_queries": ["react", "angular"], "himalayas_country": "Mexico"})
+    assert len(jobs) == 20

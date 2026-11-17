@@ -61,7 +61,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "ashby": ["ramp", "belvo"],
     # Jobicy y Himalayas filtran por país/región en su API: traen remotos que aceptan México/LATAM.
     "jobicy_geos": ["mexico", "latam"],
-    "himalayas_queries": ["react", "angular", "frontend", "full stack", "node", "typescript", "react native", "next.js"],
+    "himalayas_queries": ["react", "angular", "frontend", "full stack", "node", "typescript", "react native", "next.js",
+                          "javascript", "vue", "nestjs", "software engineer"],
+    # Himalayas ordena por fecha (sort=recent): se pagina hasta llegar a vacantes más viejas que max_age_days.
+    "himalayas_max_pages": 6,
+    "himalayas_pause_seconds": 2.0,
+    # Fuentes que dicen cuándo expira la vacante: se aceptan más viejas porque las expiradas ya se descartan.
+    "max_age_days_by_source": {"himalayas": 30},
+    "jobicy_tags": ["react", "typescript", "node", "javascript", "frontend"],
     "himalayas_country": "Mexico",
     # Red de seguridad: un LLM revisa los TÍTULOS que las reglas descartan (1 llamada por búsqueda).
     "llm_title_triage": True,
@@ -300,8 +307,11 @@ def fetch_ashby(get: Getter, cfg: dict) -> list[Job]:
 
 def fetch_jobicy(get: Getter, cfg: dict) -> list[Job]:
     jobs: dict[str, Job] = {}
-    for geo in cfg.get("jobicy_geos", []):
-        for j in get(f"https://jobicy.com/api/v2/remote-jobs?count=50&geo={geo}&industry=dev").get("jobs", []):
+    urls = [f"https://jobicy.com/api/v2/remote-jobs?count=50&geo={geo}&industry=dev" for geo in cfg.get("jobicy_geos", [])]
+    urls += [f"https://jobicy.com/api/v2/remote-jobs?count=50&geo={geo}&tag={tag}"
+             for geo in cfg.get("jobicy_geos", []) for tag in cfg.get("jobicy_tags", [])]
+    for url in urls:
+        for j in get(url).get("jobs", []):
             loc = j.get("jobGeo") or ""
             jobs[str(j["id"])] = Job("jobicy", str(j["id"]), j["url"], j.get("jobTitle", ""), j.get("companyName", ""),
                                      loc, _iso(j.get("pubDate")),
@@ -311,26 +321,51 @@ def fetch_jobicy(get: Getter, cfg: dict) -> list[Job]:
     return list(jobs.values())
 
 
+def _max_age_days(cfg: dict, source: str) -> float:
+    return float((cfg.get("max_age_days_by_source") or {}).get(source.split(":")[0], cfg.get("max_age_days", 14)))
+
+
 def fetch_himalayas(get: Getter, cfg: dict) -> list[Job]:
     country = cfg.get("himalayas_country", "Mexico")
+    max_age = _max_age_days(cfg, "himalayas") * 86400
+    now = time.time()
     jobs: dict[str, Job] = {}
+    pause = float(cfg.get("himalayas_pause_seconds", 2.0))
     for q in cfg.get("himalayas_queries", []):
-        data = get(f"https://himalayas.app/jobs/api/search?q={q}&country={country}")
-        for j in data.get("jobs", []):
-            allowed = [c for c in (j.get("locationRestrictions") or []) if isinstance(c, str)]
-            if not allowed:
-                loc, extra = "Worldwide", "Países permitidos: cualquiera"
-            elif country in allowed:
-                loc = country if len(allowed) == 1 else f"{country} (y {len(allowed) - 1} países más)"
-                extra = f"Países permitidos: incluye {country}"
-            else:
-                loc, extra = ", ".join(allowed[:6]), "Países permitidos: " + ", ".join(allowed[:12])
-            url = j.get("guid") or j.get("applicationLink") or ""
-            jobs[url] = Job("himalayas", url, url, j.get("title", ""), j.get("companyName", ""), loc,
-                            _iso(int(j["pubDate"]) if str(j.get("pubDate", "")).isdigit() else j.get("pubDate")),
-                            compose(j.get("title", ""), j.get("companyName", ""), loc,
-                                    html_to_text(j.get("description", "")), ["Modalidad: 100% remoto", extra]))
-        time.sleep(1)
+        for page in range(1, int(cfg.get("himalayas_max_pages", 6)) + 1):
+            try:
+                data = get(f"https://himalayas.app/jobs/api/search?q={q}&country={country}&sort=recent&page={page}")
+            except Exception as exc:  # noqa: BLE001 — p. ej. 429: se conserva lo ya traído y se para
+                logger.warning("[discovery] himalayas se detuvo en «%s» pág. %s: %s", q, page, exc)
+                if jobs:
+                    return list(jobs.values())
+                raise
+            batch = data.get("jobs", [])
+            old_count = 0
+            for j in batch:
+                pub = int(j["pubDate"]) if str(j.get("pubDate", "")).isdigit() else None
+                exp = int(j["expiryDate"]) if str(j.get("expiryDate", "")).isdigit() else None
+                if pub and now - pub > max_age:
+                    old_count += 1
+                if exp and exp < now:
+                    continue  # ya expiró
+                allowed = [c for c in (j.get("locationRestrictions") or []) if isinstance(c, str)]
+                if not allowed:
+                    loc, extra = "Worldwide", "Países permitidos: cualquiera"
+                elif country in allowed:
+                    loc = country if len(allowed) == 1 else f"{country} (y {len(allowed) - 1} países más)"
+                    extra = f"Países permitidos: incluye {country}"
+                else:
+                    loc, extra = ", ".join(allowed[:6]), "Países permitidos: " + ", ".join(allowed[:12])
+                url = j.get("guid") or j.get("applicationLink") or ""
+                jobs[url] = Job("himalayas", url, url, j.get("title", ""), j.get("companyName", ""), loc,
+                                _iso(pub if pub else j.get("pubDate")),
+                                compose(j.get("title", ""), j.get("companyName", ""), loc,
+                                        html_to_text(j.get("description", "")), ["Modalidad: 100% remoto", extra]))
+            time.sleep(pause)
+            # sort=recent no es estricto: se corta cuando la MAYORÍA de la página ya es vieja.
+            if len(batch) < 20 or old_count > len(batch) / 2:
+                break
     return list(jobs.values())
 
 
@@ -366,7 +401,8 @@ def search_keys(cfg: dict) -> dict[str, list[str]]:
         "greenhouse": list(cfg.get("greenhouse", [])),
         "lever": list(cfg.get("lever", [])),
         "ashby": list(cfg.get("ashby", [])),
-        "jobicy": [f"región: {g}" for g in cfg.get("jobicy_geos", [])],
+        "jobicy": [f"región: {g}" for g in cfg.get("jobicy_geos", [])]
+                  + [f"tag: {t}" for t in cfg.get("jobicy_tags", [])],
         "himalayas": [f"{q} · {cfg.get('himalayas_country', 'Mexico')}" for q in cfg.get("himalayas_queries", [])],
     }
 
@@ -459,7 +495,6 @@ def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
                triage: Optional[TriageFn] = None) -> tuple[list[tuple[Job, str]], dict[str, int]]:
     """Filtra con reglas fijas. Con ``triage``, el LLM revisa los títulos descartados que pasan todo lo demás."""
     now = now or datetime.now(timezone.utc)
-    max_age = float(cfg.get("max_age_days", 14)) * 86400
     seen_urls, seen_hashes = seen_urls or set(), seen_hashes or set()
     evaluated_hashes = evaluated_hashes or set()
     counts = {"titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0,
@@ -470,7 +505,7 @@ def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
         title_ok = title_matches(j.title)
         if location_excluded(j):
             reason = "ubicacion_sin_mexico"
-        elif j.published and (now - datetime.fromisoformat(j.published)).total_seconds() > max_age:
+        elif j.published and (now - datetime.fromisoformat(j.published)).total_seconds() > _max_age_days(cfg, j.source) * 86400:
             reason = "vieja"
         elif len(j.text) < 300:
             reason = "texto_corto"
@@ -647,6 +682,9 @@ class DiscoveryBusy(RuntimeError):
     """Ya hay una búsqueda corriendo (launchd o el botón)."""
 
 
+DEFAULT_MAX_NEW = 80
+
+
 def run(**kwargs: Any) -> dict[str, Any]:
     """Una sola búsqueda a la vez entre procesos (launchd, CLI y el botón de la web)."""
     import fcntl
@@ -704,7 +742,7 @@ def recent_runs(limit: int = 30) -> list[dict[str, Any]]:
     return runs
 
 
-def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str]] = None,
+def _run(*, max_new: int = DEFAULT_MAX_NEW, dry_run: bool = False, sources: Optional[list[str]] = None,
          get: Optional[Getter] = None, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4,
          trigger: Optional[str] = None, triage: Optional[TriageFn] = None,
          post: Optional[PostFn] = None) -> dict[str, Any]:
@@ -735,6 +773,7 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
     ]
     summary: dict[str, Any] = {"started": started, "trigger": trigger or run_trigger(), "fetched": fetched,
                                "searched": searched, "filter": counts, "max_age_days": cfg.get("max_age_days", 14),
+                               "max_age_days_by_source": cfg.get("max_age_days_by_source") or {},
                                "evaluated": 0, "decisions": {}, "items": [], "dry_run": dry_run,
                                "pending_for_next_run": len(new) - len(todo)}
     if dry_run:
@@ -788,7 +827,7 @@ def _run(*, max_new: int = 40, dry_run: bool = False, sources: Optional[list[str
 
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--max", type=int, default=40, help="máximo de vacantes nuevas a evaluar con el LLM")
+    p.add_argument("--max", type=int, default=DEFAULT_MAX_NEW, help="máximo de vacantes nuevas a evaluar con el LLM")
     p.add_argument("--dry-run", action="store_true", help="no llama al LLM ni guarda nada")
     p.add_argument("--sources", nargs="*", choices=sorted(FETCHERS), help="solo estas fuentes")
     p.add_argument("--no-page", action="store_true", help="no regenerar la página de etiquetado")
