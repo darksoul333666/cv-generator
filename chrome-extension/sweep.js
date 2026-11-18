@@ -170,7 +170,20 @@
       scrollStep();
       sendResponse({ ok: true });
     } else if (msg.type === "CVGEN_SW_READ_ONCE") sendResponse(readOnce());
+    else if (msg.type === "CVGEN_SW_GUEST") {
+      readGuest(msg.id).then(sendResponse, () => sendResponse({ ok: false, status: 0 }));
+      return true;
+    }
   });
+
+  // LinkedIn: la vacante desde su ficha pública ligera, sin llevar la pestaña a la página completa.
+  async function readGuest(id) {
+    if (!/^\d{6,}$/.test(String(id || "")) || !api() || !api().linkedinGuestText) return { ok: false, status: 0 };
+    const res = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`, { credentials: "omit" });
+    if (!res.ok) return { ok: false, status: res.status };
+    const rec = api().linkedinGuestText(await res.text(), id);
+    return rec && rec.text ? { ok: true, text: rec.text } : { ok: false, status: res.status };
+  }
 
   // ------------------------------------------------------------------ panel en tu pestaña
 

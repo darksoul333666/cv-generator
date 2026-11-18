@@ -8,6 +8,7 @@
 
 const SW_KEY = "cvgenBgSweep";
 const SW_PAUSE_MS = 1500; // entre vacantes del mismo sitio
+const SW_GUEST_PAUSE_MS = 700; // LinkedIn leída desde su ficha ligera (sin cargar la página)
 // Red de seguridad: un sitio no puede ocupar más de esto por recorrido; lo que falte se deja para el
 // siguiente (las vacantes nuevas siguen ahí y las ya vistas no se repiten).
 const SW_LANE_BUDGET_MS = 45 * 60 * 1000;
@@ -532,8 +533,25 @@ async function bgLaneLoop(key) {
       // Leer la siguiente vacante.
       if (c.idx < c.jobs.length) {
         const jobUrl = c.jobs[c.idx];
-        await swGo(lane.tabId, jobUrl);
-        const read = await swRead(lane.tabId);
+        // LinkedIn: primero la ficha pública ligera (~0.3 s). Si LinkedIn la niega, se abre la página como antes.
+        let read = null;
+        let viaGuest = false;
+        const liId = c.site === "linkedin" && !(lane.noGuestUntil > Date.now()) && (jobUrl.match(/\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/) || [])[1];
+        if (liId) {
+          const g = await swAsk(lane.tabId, { type: "CVGEN_SW_GUEST", id: liId }, 2);
+          if (g && g.ok) {
+            read = { ok: true, text: g.text };
+            viaGuest = true;
+          } else if (g && (g.status === 429 || g.status === 403 || g.status === 999)) {
+            await swUpdate((s) => {
+              s.lanes[key].noGuestUntil = Date.now() + 5 * 60 * 1000; // LinkedIn pidió frenar: 5 min abriendo la página
+            });
+          }
+        }
+        if (!read) {
+          await swGo(lane.tabId, jobUrl);
+          read = await swRead(lane.tabId);
+        }
         if (read && read.blocked) {
           if (!(await swNeedHuman(key, read.blocked))) break;
           continue; // reintenta la misma vacante
@@ -565,7 +583,7 @@ async function bgLaneLoop(key) {
           return true;
         });
         if (alive === null) break;
-        await swSleep(SW_PAUSE_MS);
+        await swSleep(viaGuest ? SW_GUEST_PAUSE_MS : SW_PAUSE_MS);
         continue;
       }
       // Página terminada: la siguiente o cerrar este término.

@@ -1000,7 +1000,46 @@
     return compose(extractRecord(doc, loc)).slice(0, 40_000);
   }
 
+  // Ficha pública ligera de LinkedIn (jobs-guest/jobs/api/jobPosting/<id>): la misma vacante sin cargar
+  // la página completa. Viene como HTML suelto (sin pintar), así que los saltos de línea se arman aquí.
+  function blockText(el) {
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("script,style,noscript,svg,button").forEach((n) => n.remove());
+    clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+    clone.querySelectorAll("li").forEach((li) => li.prepend("\n- "));
+    clone.querySelectorAll("p,div,ul,ol,h1,h2,h3,h4,h5,h6").forEach((n) => n.prepend("\n"));
+    return normalizeBlock(
+      (clone.textContent || "")
+        .split("\n")
+        .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim())
+        .join("\n"),
+    );
+  }
+
+  function linkedinGuestText(html, id) {
+    const doc = new DOMParser().parseFromString(html || "", "text/html");
+    const t = (sel) => cleanLine((doc.querySelector(sel) || {}).textContent || "");
+    const title = t(".top-card-layout__title, .topcard__title");
+    const company = t("a.topcard__org-name-link, .topcard__org-name-link, .topcard__flavor:not(.topcard__flavor--bullet)");
+    const location = t(".topcard__flavor--bullet");
+    const extra = [];
+    const posted = t(".posted-time-ago__text");
+    if (posted) extra.push(`Publicada: ${posted}`);
+    if (doc.querySelector(".closed-job")) extra.push("Ya no se aceptan solicitudes");
+    doc.querySelectorAll(".description__job-criteria-item").forEach((li) => {
+      const k = cleanLine((li.querySelector("h3") || {}).textContent || "");
+      const v = cleanLine((li.querySelector("span") || {}).textContent || "");
+      if (k && v) extra.push(`${k}: ${v}`);
+    });
+    const description = blockText(doc.querySelector(".show-more-less-html__markup, .description__text"));
+    if (!title || description.length < 200) return "";
+    const url = `https://www.linkedin.com/jobs/view/${id}`;
+    return { text: compose({ title, company, location, extra, description, url }).slice(0, 40_000), title, company };
+  }
+
   root.__cvGen = {
+    linkedinGuestText,
     extractVacancy,
     extractRecord,
     elementToText,
