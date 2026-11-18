@@ -6,7 +6,7 @@
 
   const ALLOWED = new Set([
     "CVGEN_PING", "CVGEN_RUN_SAVED", "CVGEN_BG_SWEEP_STATUS", "CVGEN_BG_SWEEP_STOP",
-    "CVGEN_FOCUS_SWEEP_TAB", "CVGEN_BG_SWEEP_SKIP",
+    "CVGEN_FOCUS_SWEEP_TAB", "CVGEN_BG_SWEEP_SKIP", "CVGEN_APPLY_START",
   ]);
 
   const reply = (id, payload) =>
@@ -21,7 +21,9 @@
       return;
     }
     try {
-      const res = await chrome.runtime.sendMessage({ type: msg.type });
+      // Solo se reenvían los datos que cada mensaje necesita.
+      const extra = msg.type === "CVGEN_APPLY_START" ? { cvId: String(msg.cvId || ""), url: String(msg.url || "") } : {};
+      const res = await chrome.runtime.sendMessage({ type: msg.type, ...extra });
       reply(msg.id, { type: `${msg.type}_RESULT`, ...(res || {}) });
     } catch (e) {
       reply(msg.id, { type: `${msg.type}_RESULT`, ok: false, message: String(e) });

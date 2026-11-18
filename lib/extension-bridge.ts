@@ -3,7 +3,7 @@
 
 type BridgeReply = { type: string; ok?: boolean; message?: string; version?: string; [k: string]: unknown };
 
-function ask(type: string, timeoutMs = 1500): Promise<BridgeReply | null> {
+function ask(type: string, timeoutMs = 1500, extra: Record<string, string> = {}): Promise<BridgeReply | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
   const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return new Promise((resolve) => {
@@ -18,7 +18,7 @@ function ask(type: string, timeoutMs = 1500): Promise<BridgeReply | null> {
     };
     const timer = window.setTimeout(() => done(null), timeoutMs);
     window.addEventListener("message", onMessage);
-    window.postMessage({ source: "cvgen-app", id, type }, window.location.origin);
+    window.postMessage({ source: "cvgen-app", id, type, ...extra }, window.location.origin);
   });
 }
 
@@ -134,4 +134,12 @@ export function playAlertSound(): void {
   } catch {
     /* sin audio */
   }
+}
+
+/** Postulación asistida (Indeed): abre la vacante, adjunta el CV correcto y se detiene antes de enviar.
+ *  null = la extensión no está o es anterior a 0.10.0. */
+export async function applyWithAssistant(cvId: string, url: string): Promise<{ ok: boolean; message: string } | null> {
+  const r = await ask("CVGEN_APPLY_START", 5000, { cvId, url });
+  if (!r) return null;
+  return { ok: Boolean(r.ok), message: String(r.message ?? "") };
 }

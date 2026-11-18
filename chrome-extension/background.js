@@ -460,3 +460,6 @@ async function openHistorial(savedId) {
 
 // Búsqueda en segundo plano (pestaña de fondo) y búsquedas guardadas automáticas.
 importScripts("bg_sweep.js");
+
+// Postulación asistida en Indeed (se detiene antes de enviar).
+importScripts("bg_apply.js");

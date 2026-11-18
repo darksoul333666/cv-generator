@@ -24,7 +24,7 @@ import {
   type HistorySummary,
 } from "@/lib/cv-types";
 import { localDayKey } from "@/lib/daily-goal";
-import { runSavedSearchesNow } from "@/lib/extension-bridge";
+import { applyWithAssistant, runSavedSearchesNow } from "@/lib/extension-bridge";
 import { downloadCvDocx } from "@/lib/docx-client";
 import { downloadCvPdfWithPuppeteer } from "@/lib/pdf-client";
 import { CVTemplate } from "./cv-template";
@@ -40,6 +40,14 @@ import type { ApplicationStatus } from "@/lib/cv-types";
 
 type ApplyFilter = "all" | "pending" | ApplicationStatus;
 const AWAITING_KEY = "cvgen-awaiting-application";
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -354,13 +362,21 @@ export function HistoryWorkbench() {
   // Abriste la vacante y regresaste a esta pestaña: pregunta qué pasó (si sigue «por confirmar»).
   useEffect(() => {
     if (!awaitingId) return;
-    const check = () => {
+    const check = async () => {
       if (document.visibilityState !== "visible") return;
-      const it = items.find((i) => i.id === awaitingId);
+      // Estado fresco: el asistente de la extensión pudo marcarla «Postulada» mientras no estabas.
+      let list = items;
+      try {
+        list = (await listCvHistory()).items;
+        setItems(list);
+      } catch {
+        /* sin conexión: se usa lo que hay */
+      }
+      const it = list.find((i) => i.id === awaitingId);
       if (it && applicationStatus(it) === "opened") setPromptId(awaitingId);
-      else if (it || items.length) rememberAwaiting(null);
+      else if (it || list.length) rememberAwaiting(null);
     };
-    const onVisible = () => window.setTimeout(check, 250);
+    const onVisible = () => window.setTimeout(() => void check(), 250);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     return () => {
@@ -1078,6 +1094,36 @@ export function HistoryWorkbench() {
                         {detail.vacancy_url}
                       </a>
                     </p>
+                  ) : null}
+                  {detail.cv && detail.vacancy_url && /(^|\.)indeed\.com$/.test(hostOf(detail.vacancy_url)) &&
+                  !["applied", "declined"].includes(applicationStatus(selected)) ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = detail.vacancy_url || "";
+                          void applyWithAssistant(detail.id, url).then((r) => {
+                            if (!r) {
+                              setError("No encontré la extensión 0.10.0: actualízala en chrome://extensions y recarga esta página.");
+                              return;
+                            }
+                            if (!r.ok) {
+                              setError(r.message);
+                              return;
+                            }
+                            onOpenVacancy(detail.id);
+                            setNotice(r.message);
+                          });
+                        }}
+                        className="rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-600"
+                        title="Abre la vacante en Indeed, adjunta este CV y se detiene antes de enviar"
+                      >
+                        Postular con asistente
+                      </button>
+                      <span className="text-xs text-zinc-500">
+                        Adjunta este CV en Indeed y se detiene antes de «Enviar». El envío lo haces tú.
+                      </span>
+                    </div>
                   ) : null}
                   {detail.cv && selected ? (
                     <ApplicationPanel item={selected} onPick={(c) => setApplication(detail.id, c, "manual")} />

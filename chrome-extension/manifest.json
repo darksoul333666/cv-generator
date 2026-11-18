@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CV Generator — copiar vacante",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "description": "Copia o envía la vacante al generador de CV y sigue el objetivo diario.",
   "permissions": [
     "activeTab",
@@ -47,6 +47,16 @@
         "extract.js",
         "content.js",
         "sweep.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.indeed.com/*",
+        "https://indeed.com/*"
+      ],
+      "js": [
+        "apply.js"
       ],
       "run_at": "document_idle"
     },
