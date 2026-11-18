@@ -69,7 +69,7 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
     assert queued == ["https://www.linkedin.com/jobs/view/4012345678/"] and flushed == [1]
     run = D.recent_runs()[0]
     assert run["trigger"] == "extension" and run["fetched"] == {"linkedin": 25}
-    assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"ya_vista": 1, "nuevas": 1}
+    assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"titulo_fuera_de_perfil": 0, "repetida": 0, "ya_vista": 1, "nuevas": 1}
     assert run["searched"][0]["to_evaluate"] == 1
     assert run["items"][0]["queue"] == "queued" and run["decisions"] == {"ADMITTED": 1}
 
