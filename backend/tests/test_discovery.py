@@ -64,7 +64,7 @@ def test_select_new_filters_old_seen_and_duplicates():
     out, counts = D.select_new([a, dup, old, seen, short, job(title="Java Developer", url="https://x/j")],
                                {"max_age_days": 14}, now=NOW, seen_urls={"https://x/seen"})
     assert [j.url for j, _ in out] == ["https://x/a"]
-    assert counts == {"titulo_fuera_de_perfil": 1, "ubicacion_sin_mexico": 0, "vieja": 1, "ya_vista": 2,
+    assert counts == {"empresa_bloqueada": 0, "titulo_fuera_de_perfil": 1, "ubicacion_sin_mexico": 0, "vieja": 1, "ya_vista": 2,
                       "texto_corto": 1, "rescatadas_por_llm": 0, "nuevas": 1}
 
 

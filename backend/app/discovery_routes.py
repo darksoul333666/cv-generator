@@ -202,6 +202,9 @@ async def sweep_item(body: SweepItemIn) -> dict[str, Any]:
     if prev:
         sw.already += 1
         return {"status": "seen", "decision": prev, **sw.progress()}
+    if discovery.company_blocked(body.company_name) or discovery.company_blocked(text[:300]):
+        sw.blocked += 1
+        return {"status": "blocked", **sw.progress()}
     sw.pending += 1
     row["sent"] += 1
     task = asyncio.create_task(_process(sw, text, url, body.company_name, row["site"]))
@@ -270,13 +273,14 @@ async def sweep_known(body: SweepKnownIn) -> dict[str, Any]:
     new = [u for u in body.urls if u not in known]
     off: list[str] = []
     dup: list[str] = []
+    blocked: list[str] = []
     if body.cards:
         if sw.title_keys is None:
             sw.title_keys = await asyncio.to_thread(sweep_mod.evaluated_title_keys)
         by_url = {c.url: c.model_dump() for c in body.cards}
         cards = [by_url.get(u) or {"url": u} for u in new]
         t = sweep_mod.triage_cards(cards, sw.title_keys)
-        new, off, dup = t["open"], t["off_profile"], t["duplicate"]
+        new, off, dup, blocked = t["open"], t["off_profile"], t["duplicate"], t["blocked"]
     row["listed"] += len(body.urls)
     row["known"] += len(known)
     row["off_profile"] = row.get("off_profile", 0) + len(off)
@@ -284,7 +288,8 @@ async def sweep_known(body: SweepKnownIn) -> dict[str, Any]:
     sw.skipped_known += len(known)
     sw.off_profile += len(off)
     sw.duplicates += len(dup)
-    return {"new": new, "known": len(known), "off_profile": len(off), "duplicate": len(dup)}
+    sw.blocked += len(blocked)
+    return {"new": new, "known": len(known), "off_profile": len(off), "duplicate": len(dup), "blocked": len(blocked)}
 
 
 @router.get("/sweep-keywords")

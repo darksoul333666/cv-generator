@@ -68,6 +68,7 @@ class Sweep:
         self.skipped_known = 0
         self.off_profile = 0
         self.duplicates = 0
+        self.blocked = 0
         self.title_keys: Optional[set[str]] = None  # título+empresa ya evaluados o abiertos aquí
         self.items: list[dict[str, Any]] = []
         self.pending = 0
@@ -107,7 +108,7 @@ class Sweep:
         return {
             "started": self.started, "finished": datetime.now(timezone.utc).isoformat(), "trigger": "extension",
             "fetched": fetched, "searched": searched,
-            "filter": {"titulo_fuera_de_perfil": self.off_profile, "repetida": self.duplicates,
+            "filter": {"empresa_bloqueada": self.blocked, "titulo_fuera_de_perfil": self.off_profile, "repetida": self.duplicates,
                        "ya_vista": self.already + self.skipped_known, "nuevas": len(self.items)},
             "evaluated": len(self.items), "decisions": p["decisions"], "items": self.items, "dry_run": False,
         }
@@ -144,13 +145,17 @@ def triage_cards(cards: list[dict[str, Any]], seen_keys: set[str]) -> dict[str, 
     """Lo que se puede descartar sin abrir la vacante, con lo que muestra la tarjeta de la lista.
 
     - ``off_profile``: el título no es de tu perfil (misma regla que las búsquedas automáticas).
+    - ``blocked``: empresa bloqueada (p. ej. BairesDev).
     - ``duplicate``: mismo título y empresa que algo ya evaluado o ya abierto en este recorrido.
     ``seen_keys`` se actualiza con lo que sí se abrirá.
     """
-    out: dict[str, list[str]] = {"open": [], "off_profile": [], "duplicate": []}
+    out: dict[str, list[str]] = {"open": [], "blocked": [], "off_profile": [], "duplicate": []}
     for c in cards:
         url, title = c.get("url") or "", (c.get("title") or "").strip()
         if not url:
+            continue
+        if discovery.company_blocked(c.get("company")):
+            out["blocked"].append(url)
             continue
         if title and not discovery.title_matches(title):
             out["off_profile"].append(url)

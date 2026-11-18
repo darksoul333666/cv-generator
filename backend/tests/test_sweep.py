@@ -45,7 +45,7 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
                 "search_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}
         urls = [f"https://www.linkedin.com/jobs/view/40123456{i:02d}/" for i in range(25)]
         k = client.post("/v1/discovery/sweep/known", json={**base, "urls": urls}).json()
-        assert k == {"new": urls, "known": 0, "off_profile": 0, "duplicate": 0}
+        assert k == {"new": urls, "known": 0, "off_profile": 0, "duplicate": 0, "blocked": 0}
         r = client.post("/v1/discovery/sweep/item", json={**base, "vacancy_text": TEXT,
                         "vacancy_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}).json()
         assert r["status"] == "accepted"
@@ -69,7 +69,7 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
     assert queued == ["https://www.linkedin.com/jobs/view/4012345678/"] and flushed == [1]
     run = D.recent_runs()[0]
     assert run["trigger"] == "extension" and run["fetched"] == {"linkedin": 25}
-    assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"titulo_fuera_de_perfil": 0, "repetida": 0, "ya_vista": 1, "nuevas": 1}
+    assert run["searched"][0]["keys"] == ["«react»"] and run["filter"] == {"empresa_bloqueada": 0, "titulo_fuera_de_perfil": 0, "repetida": 0, "ya_vista": 1, "nuevas": 1}
     assert run["searched"][0]["to_evaluate"] == 1
     assert run["items"][0]["queue"] == "queued" and run["decisions"] == {"ADMITTED": 1}
 
@@ -155,4 +155,18 @@ def test_known_skips_off_profile_and_duplicate_cards():
                                                            "search_url": "https://www.linkedin.com/jobs/search/?keywords=x",
                                                            "urls": u, "cards": cards}).json()
     assert r["new"] == [u[2], u[4]]
-    assert (r["off_profile"], r["duplicate"]) == (1, 2)
+    assert (r["off_profile"], r["duplicate"], r["blocked"]) == (1, 1, 1)
+
+
+def test_blocked_company_is_never_evaluated():
+    from app.main import app
+
+    assert D.company_blocked("BairesDev") and D.company_blocked("Baires Dev LLC")
+    assert not D.company_blocked("Integreon")
+    text = "React Developer\nBairesDev\n\n" + "Descripción larga de la vacante. " * 20
+    with TestClient(app) as client:
+        r = client.post("/v1/discovery/sweep/item", json={"sweep_id": "s-block", "site": "linkedin",
+                                                          "search_url": "https://www.linkedin.com/jobs/search/?keywords=x",
+                                                          "vacancy_url": "https://www.linkedin.com/jobs/view/4099999999/",
+                                                          "vacancy_text": text, "company_name": "BairesDev"}).json()
+    assert r["status"] == "blocked"

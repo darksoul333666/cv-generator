@@ -184,6 +184,14 @@ def compose(title: str, company: str, location: str, body: str, extra: Iterable[
     return "\n".join(h for h in head if h) + "\n\n" + body.strip()
 
 
+# Empresas que no vale la pena evaluar (publican copias de vacantes que no existen). Se descartan sin abrir.
+_COMPANY_OUT = re.compile(r"baires\s*dev", re.IGNORECASE)
+
+
+def company_blocked(company: Optional[str]) -> bool:
+    return bool(_COMPANY_OUT.search(company or ""))
+
+
 def title_matches(title: str) -> bool:
     return bool(_TITLE_IN.search(title or "")) and not _TITLE_OUT.search(title or "")
 
@@ -503,11 +511,14 @@ def select_new(jobs: list[Job], cfg: dict, *, now: Optional[datetime] = None,
     now = now or datetime.now(timezone.utc)
     seen_urls, seen_hashes = seen_urls or set(), seen_hashes or set()
     evaluated_hashes = evaluated_hashes or set()
-    counts = {"titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0,
+    counts = {"empresa_bloqueada": 0, "titulo_fuera_de_perfil": 0, "ubicacion_sin_mexico": 0, "vieja": 0, "ya_vista": 0, "texto_corto": 0,
               "rescatadas_por_llm": 0, "nuevas": 0}
     picked: dict[str, tuple[Job, str]] = {}
     title_rejects: list[tuple[Job, str]] = []
     for j in jobs:
+        if company_blocked(j.company):
+            counts["empresa_bloqueada"] += 1
+            continue
         title_ok = title_matches(j.title)
         if location_excluded(j):
             reason = "ubicacion_sin_mexico"
