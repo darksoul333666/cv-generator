@@ -197,6 +197,11 @@ class HistorySummaryOut(BaseModel):
     # Cuándo se abrió el enlace de la vacante desde este CV (= postulada). None = pendiente.
     applied_at: Optional[str] = None
     applied_via: Optional[str] = None
+    # Postulación: pending | opened (abriste el enlace, falta confirmar) | applied | blocked | declined
+    application_status: str = "pending"
+    application_reason: Optional[str] = None
+    application_note: Optional[str] = None
+    application_at: Optional[str] = None
 
 
 class HistoryDetailOut(BaseModel):

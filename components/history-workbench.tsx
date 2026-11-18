@@ -11,7 +11,7 @@ import {
   flushQueueBatch,
   retryFailedQueueBatch,
   runDiscovery,
-  markCvApplied,
+  setCvApplication,
   getDiscoveryStatus,
   discoveryPageUrl,
   type DiscoverySummary,
@@ -29,6 +29,17 @@ import { downloadCvDocx } from "@/lib/docx-client";
 import { downloadCvPdfWithPuppeteer } from "@/lib/pdf-client";
 import { CVTemplate } from "./cv-template";
 import { CvReviewPanel } from "./cv-review-panel";
+import {
+  ApplicationBadge,
+  ApplicationPanel,
+  ApplicationPrompt,
+  applicationStatus,
+  type ApplicationChoice,
+} from "./application-status";
+import type { ApplicationStatus } from "@/lib/cv-types";
+
+type ApplyFilter = "all" | "pending" | ApplicationStatus;
+const AWAITING_KEY = "cvgen-awaiting-application";
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -111,8 +122,11 @@ export function HistoryWorkbench() {
   const [dateTo, setDateTo] = useState(() => (requestedId ? "" : localDayKey()));
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
-  // Postulación: todas, solo pendientes (CV listo sin abrir el enlace) o solo postuladas.
-  const [applyFilter, setApplyFilter] = useState<"all" | "pending" | "applied">("all");
+  // Postulación: todas o por estado (pendiente, por confirmar, postulada, no pude, descartada).
+  const [applyFilter, setApplyFilter] = useState<ApplyFilter>("all");
+  // CV cuya vacante abriste: al volver a esta pestaña te pregunto qué pasó.
+  const [awaitingId, setAwaitingId] = useState<string | null>(null);
+  const [promptId, setPromptId] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -292,24 +306,88 @@ export function HistoryWorkbench() {
     }
   }, [detail, refreshList]);
 
-  // Abrir el enlace de la vacante desde aquí cuenta como postulada (se puede desmarcar).
-  const setApplied = useCallback(
-    async (id: string, applied: boolean, via: "link" | "manual") => {
+  // Registro de la postulación. Abrir el enlace solo la deja «por confirmar»: la marca de
+  // postulada sale de tu respuesta, no de un clic.
+  const setApplication = useCallback(
+    async (id: string, choice: ApplicationChoice, via: "link" | "manual" | "prompt" = "manual") => {
       const url = items.find((i) => i.id === id)?.vacancy_url || null;
-      const at = applied ? new Date().toISOString() : null;
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === id || (url && i.vacancy_url === url) ? { ...i, applied_at: at, applied_via: applied ? via : null } : i,
-        ),
-      );
+      const at = new Date().toISOString();
+      const patch = (i: HistorySummary): HistorySummary => ({
+        ...i,
+        application_status: choice.status,
+        application_reason: choice.reason ?? null,
+        application_note: choice.note?.trim() || null,
+        application_at: choice.status === "pending" ? null : at,
+        applied_at: choice.status === "applied" ? at : null,
+        applied_via: choice.status === "applied" ? via : null,
+      });
+      setItems((prev) => prev.map((i) => (i.id === id || (url && i.vacancy_url === url) ? patch(i) : i)));
       try {
-        await markCvApplied(id, applied, via);
+        await setCvApplication(id, choice.status, { reason: choice.reason, note: choice.note, via });
       } catch (e) {
         setError(e instanceof Error ? e.message : "No se pudo registrar la postulación");
         void refreshList(true);
       }
     },
     [items, refreshList],
+  );
+
+  const rememberAwaiting = useCallback((id: string | null) => {
+    setAwaitingId(id);
+    try {
+      if (id) sessionStorage.setItem(AWAITING_KEY, id);
+      else sessionStorage.removeItem(AWAITING_KEY);
+    } catch {
+      /* sin almacenamiento: solo en memoria */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(AWAITING_KEY);
+      if (saved) setAwaitingId(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Abriste la vacante y regresaste a esta pestaña: pregunta qué pasó (si sigue «por confirmar»).
+  useEffect(() => {
+    if (!awaitingId) return;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      const it = items.find((i) => i.id === awaitingId);
+      if (it && applicationStatus(it) === "opened") setPromptId(awaitingId);
+      else if (it || items.length) rememberAwaiting(null);
+    };
+    const onVisible = () => window.setTimeout(check, 250);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [awaitingId, items, rememberAwaiting]);
+
+  const onOpenVacancy = useCallback(
+    (id: string) => {
+      const it = items.find((i) => i.id === id);
+      const st = applicationStatus(it);
+      if (st === "applied" || st === "declined") return; // ya decidida: abrirla otra vez no cambia nada
+      if (st !== "opened") void setApplication(id, { status: "opened" }, "link");
+      rememberAwaiting(id);
+    },
+    [items, setApplication, rememberAwaiting],
+  );
+
+  const answerPrompt = useCallback(
+    async (choice: ApplicationChoice) => {
+      if (!promptId) return;
+      await setApplication(promptId, choice, "prompt");
+      setPromptId(null);
+      rememberAwaiting(null);
+    },
+    [promptId, setApplication, rememberAwaiting],
   );
 
   const onCopyDescription = useCallback(async () => {
@@ -453,8 +531,12 @@ export function HistoryWorkbench() {
     () => items.filter((item) => matchesFilters(item, { dateFrom, dateTo, company, role })),
     [items, dateFrom, dateTo, company, role],
   );
-  const pendingCount = baseFiltered.filter((i) => jobStatus(i) === "ready" && !i.applied_at).length;
-  const appliedCount = baseFiltered.filter((i) => Boolean(i.applied_at)).length;
+  const isPending = (i: HistorySummary) => jobStatus(i) === "ready" && applicationStatus(i) === "pending";
+  const countOf = (st: ApplyFilter) =>
+    st === "all" ? baseFiltered.length : st === "pending" ? baseFiltered.filter(isPending).length
+      : baseFiltered.filter((i) => applicationStatus(i) === st).length;
+  // «Por confirmar» se cuenta sin filtros de fecha: que no se te pierda una de ayer.
+  const openedAll = items.filter((i) => applicationStatus(i) === "opened");
 
   const filtered = useMemo(
     () =>
@@ -462,9 +544,9 @@ export function HistoryWorkbench() {
         .filter((item) =>
           applyFilter === "all"
             ? true
-            : applyFilter === "applied"
-              ? Boolean(item.applied_at)
-              : jobStatus(item) === "ready" && !item.applied_at,
+            : applyFilter === "pending"
+              ? jobStatus(item) === "ready" && applicationStatus(item) === "pending"
+              : applicationStatus(item) === applyFilter,
         )
         .sort((a, b) => {
           const ta = Date.parse(a.created_at) || 0;
@@ -630,6 +712,28 @@ export function HistoryWorkbench() {
           </div>
         ) : null}
       </header>
+      {openedAll.length ? (
+        <div
+          role="status"
+          className="-mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950"
+        >
+          <span>
+            Tienes <strong>{openedAll.length}</strong> vacante{openedAll.length === 1 ? "" : "s"} que abriste sin confirmar si
+            te postulaste.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setDateFrom("");
+              setDateTo("");
+              setApplyFilter("opened");
+            }}
+            className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-600"
+          >
+            Revisarlas
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
@@ -725,12 +829,15 @@ export function HistoryWorkbench() {
                 </label>
               <div className="flex flex-col gap-1" role="group" aria-label="Filtrar por postulación">
                 <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Postulación</span>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                   {(
                     [
                       ["all", "Todas"],
-                      ["pending", `Pendientes (${pendingCount})`],
-                      ["applied", `Postuladas (${appliedCount})`],
+                      ["pending", `Pendientes (${countOf("pending")})`],
+                      ["opened", `Por confirmar (${countOf("opened")})`],
+                      ["applied", `Postuladas (${countOf("applied")})`],
+                      ["blocked", `No pude (${countOf("blocked")})`],
+                      ["declined", `Descartadas (${countOf("declined")})`],
                     ] as const
                   ).map(([value, label]) => (
                     <button
@@ -801,6 +908,8 @@ export function HistoryWorkbench() {
               <p className="px-1 py-2 text-sm text-zinc-500">
                 {applyFilter === "pending"
                   ? "No hay CVs pendientes de postular con estos filtros. 🎉"
+                  : applyFilter === "opened"
+                  ? "No hay vacantes por confirmar con estos filtros."
                   : showingToday
                   ? "Hoy aún no hay CVs. Pulsa «Ver todos» para ver los anteriores."
                   : hasActiveFilters
@@ -870,15 +979,7 @@ export function HistoryWorkbench() {
                             {statusLabel(jobStatus(item), item.queue_position)}
                           </span>
                         ) : null}
-                        {item.applied_at ? (
-                          <span
-                            className={`mr-1 mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                              active ? "bg-emerald-400/30 text-emerald-100" : "bg-emerald-100 text-emerald-800"
-                            }`}
-                          >
-                            ✓ Postulada
-                          </span>
-                        ) : null}
+                        <ApplicationBadge item={item} active={active} />
                         {item.regenerated_from ? (
                           <span
                             className={`ml-1 mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
@@ -966,45 +1067,20 @@ export function HistoryWorkbench() {
                         target="_blank"
                         rel="noreferrer"
                         onClick={() => {
-                          if (!selected?.applied_at && detail.cv) void setApplied(detail.id, true, "link");
+                          if (detail.cv) onOpenVacancy(detail.id);
                         }}
                         onAuxClick={() => {
-                          if (!selected?.applied_at && detail.cv) void setApplied(detail.id, true, "link");
+                          if (detail.cv) onOpenVacancy(detail.id);
                         }}
                         className="underline hover:text-zinc-900"
-                        title="Abrirla la marca como postulada"
+                        title="Al volver a esta pestaña te pregunto si te postulaste"
                       >
                         {detail.vacancy_url}
                       </a>
                     </p>
                   ) : null}
-                  {detail.cv ? (
-                    selected?.applied_at ? (
-                      <p className="flex flex-wrap items-center gap-2 rounded-md bg-emerald-50 px-3 py-2 text-emerald-900">
-                        <span>
-                          ✓ Postulada el {formatWhen(selected.applied_at)}
-                          {selected.applied_via === "link" ? " (abriste el enlace de la vacante)" : ""}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void setApplied(detail.id, false, "manual")}
-                          className="text-xs font-medium underline underline-offset-2 hover:text-emerald-700"
-                        >
-                          No postulé, desmarcar
-                        </button>
-                      </p>
-                    ) : (
-                      <p className="flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-                        <span>Pendiente de postular: abre el enlace de la vacante y se marca sola.</span>
-                        <button
-                          type="button"
-                          onClick={() => void setApplied(detail.id, true, "manual")}
-                          className="text-xs font-medium underline underline-offset-2 hover:text-amber-700"
-                        >
-                          Marcar como postulada
-                        </button>
-                      </p>
-                    )
+                  {detail.cv && selected ? (
+                    <ApplicationPanel item={selected} onPick={(c) => setApplication(detail.id, c, "manual")} />
                   ) : null}
                   {jobStatus(detail) !== "ready" ? (
                     <p
@@ -1112,6 +1188,16 @@ export function HistoryWorkbench() {
           </div>
         </section>
       )}
+      {promptId && items.find((i) => i.id === promptId) ? (
+        <ApplicationPrompt
+          item={items.find((i) => i.id === promptId)!}
+          onPick={answerPrompt}
+          onLater={() => {
+            setPromptId(null);
+            rememberAwaiting(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -112,6 +112,11 @@ export type HistorySummary = {
   /** Cuándo se abrió el enlace de la vacante desde este CV (= postulada). */
   applied_at?: string | null;
   applied_via?: string | null;
+  /** pending | opened (abriste el enlace, falta confirmar) | applied | blocked (no pudiste) | declined */
+  application_status?: ApplicationStatus;
+  application_reason?: ApplicationReason | null;
+  application_note?: string | null;
+  application_at?: string | null;
 };
 
 export type HistoryDetail = {
@@ -195,3 +200,6 @@ export type ExtensionOptimizeJob = {
   match: MatchResponse;
   tailor: TailorResponse;
 };
+
+export type ApplicationStatus = "pending" | "opened" | "applied" | "blocked" | "declined";
+export type ApplicationReason = "link_down" | "needs_signup" | "closed" | "not_interested" | "bad_fit" | "other";

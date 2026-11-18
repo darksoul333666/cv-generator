@@ -1,5 +1,7 @@
 import type { ProfileContentPayload } from "./profile-draft";
 import type {
+  ApplicationReason,
+  ApplicationStatus,
   CvProfile,
   ExtensionJobSummary,
   ExtensionOptimizeJob,
@@ -657,6 +659,23 @@ export async function deleteSavedSearch(id: string): Promise<void> {
 }
 
 /** Registra (o quita) la postulación de un CV. Abrir el enlace de la vacante desde Historial la marca. */
+/** Qué pasó con la vacante de un CV: abierta, postulada, no pude (motivo) o descartada. */
+export async function setCvApplication(
+  id: string,
+  status: ApplicationStatus,
+  opts: { reason?: ApplicationReason; note?: string; via?: "link" | "manual" | "prompt" } = {},
+): Promise<{ status: ApplicationStatus; at: string; already?: boolean }> {
+  const res = await fetch(`${apiBase()}/v1/history/${encodeURIComponent(id)}/application`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status, reason: opts.reason ?? "", note: opts.note ?? "", via: opts.via ?? "manual" }),
+    keepalive: true, // que llegue aunque se abra otra pestaña
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "No se pudo registrar la postulación");
+  return body;
+}
+
 export async function markCvApplied(id: string, applied = true, via: "link" | "manual" = "link"): Promise<string | null> {
   const res = await fetch(`${apiBase()}/v1/history/${encodeURIComponent(id)}/applied`, {
     method: "POST",

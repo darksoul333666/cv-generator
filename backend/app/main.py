@@ -560,9 +560,12 @@ async def list_cv_history() -> HistoryListResponse:
     generated = [_history_from_generated(i) for i in list_generated_summaries()]
     marks = applications.state()
     for item in generated:
-        mark = applications.applied_for(item.id, item.vacancy_url, marks)
-        if mark:
-            item.applied_at, item.applied_via = mark["at"], mark.get("via")
+        st = applications.status_for(item.id, item.vacancy_url, marks)
+        if st:
+            item.application_status, item.application_at = st["status"], st["at"]
+            item.application_reason, item.application_note = st.get("reason") or None, st.get("note") or None
+            if st["status"] == "applied":
+                item.applied_at, item.applied_via = st["at"], st.get("via")
     seen = {item.id for item in generated}
     pending = [_history_from_queue(job) for job in list_pending_jobs() if job.id not in seen]
     items = pending + generated
@@ -646,14 +649,39 @@ class AppliedIn(BaseModel):
 
 @app.post("/v1/history/{item_id}/applied")
 async def mark_cv_applied(item_id: str, body: AppliedIn) -> dict:
-    """Registra (o quita) la postulación de ese CV. Abrir el enlace de la vacante desde Historial la marca."""
+    """Compatibilidad: abrir el enlace → «por confirmar»; a mano → postulada; applied=false → pendiente."""
     record = get_generated_cv(item_id)
     if record is None:
         raise HTTPException(status_code=404, detail="No hay un CV guardado con ese id.")
     if body.applied and applications.applied_for(record.id, record.vacancy_url):
         return {"ok": True, "already": True}
     ev = applications.mark(record.id, vacancy_url=record.vacancy_url, via=body.via, applied=body.applied)
-    return {"ok": True, "applied_at": ev["at"] if body.applied else None}
+    return {"ok": True, "status": ev["status"], "applied_at": ev["at"] if ev["status"] == "applied" else None}
+
+
+class ApplicationStatusIn(BaseModel):
+    status: str
+    reason: str = ""
+    note: str = ""
+    via: str = "manual"
+
+
+@app.post("/v1/history/{item_id}/application")
+async def set_cv_application(item_id: str, body: ApplicationStatusIn) -> dict:
+    """Qué pasó con la vacante de este CV: abierta, postulada, no pude (motivo) o descartada."""
+    record = get_generated_cv(item_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="No hay un CV guardado con ese id.")
+    cur = applications.status_for(record.id, record.vacancy_url)
+    if body.status == "opened" and cur and cur["status"] in ("applied", "declined"):
+        return {"ok": True, "already": True, "status": cur["status"], "at": cur["at"]}  # abrirla otra vez no cambia nada
+    try:
+        ev = applications.set_status(record.id, vacancy_url=record.vacancy_url, status=body.status,
+                                     reason=body.reason, note=body.note, via=body.via)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "status": ev["status"], "reason": ev["reason"] or None, "note": ev["note"] or None,
+            "at": ev["at"]}
 
 
 @app.post("/v1/history/regenerate", response_model=QueueRegenerateOut)

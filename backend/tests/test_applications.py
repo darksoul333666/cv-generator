@@ -17,16 +17,37 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "RUNS_PATH", tmp_path / "runs.jsonl")
 
 
-def test_mark_and_unmark_by_cv_and_by_url():
+def test_opening_link_is_not_applied_until_confirmed():
     A.mark("cv1", vacancy_url="https://x/1", via="link")
-    assert A.applied_for("cv1", "https://x/1")["via"] == "link"
+    st = A.status_for("cv1", "https://x/1")
+    assert st["status"] == "opened" and A.applied_for("cv1", "https://x/1") is None
+    A.set_status("cv1", vacancy_url="https://x/1", status="applied")
     assert A.applied_for("cv2-regenerado", "https://x/1")  # otra versión del CV de la misma vacante
-    assert A.applied_for("cv3", "https://x/3") is None
-    A.mark("cv1", vacancy_url="https://x/1", via="manual", applied=False)
-    assert A.applied_for("cv1", "https://x/1") is None and A.applied_for("cv2-regenerado", "https://x/1") is None
+    assert A.status_for("cv3", "https://x/3") is None
+    A.set_status("cv1", vacancy_url="https://x/1", status="pending")
+    assert A.status_for("cv1", "https://x/1") is None and A.status_for("cv2-regenerado", "https://x/1") is None
 
 
-def test_history_endpoint_marks_applied(monkeypatch):
+def test_blocked_and_declined_with_reason():
+    A.set_status("cv1", vacancy_url="https://x/1", status="blocked", reason="link_down", note="404")
+    st = A.status_for("cv1", "https://x/1")
+    assert (st["status"], st["reason"], st["note"]) == ("blocked", "link_down", "404")
+    A.set_status("cv1", vacancy_url="https://x/1", status="declined", reason="not_interested")
+    assert A.status_for("cv1", "https://x/1")["status"] == "declined"
+    with pytest.raises(ValueError):
+        A.set_status("cv1", vacancy_url="", status="nope")
+    with pytest.raises(ValueError):
+        A.set_status("cv1", vacancy_url="", status="blocked", reason="nope")
+
+
+def test_legacy_events_are_read_honestly():
+    A._append({"type": "applied", "cv_id": "a", "vacancy_url": "https://x/a", "via": "link", "at": "2026-11-17T01:00:00"})
+    A._append({"type": "applied", "cv_id": "b", "vacancy_url": "https://x/b", "via": "manual", "at": "2026-11-17T01:00:00"})
+    assert A.status_for("a", "https://x/a")["status"] == "opened"  # abrir el enlace nunca se confirmó
+    assert A.status_for("b", "https://x/b")["status"] == "applied"
+
+
+def test_history_endpoints(monkeypatch):
     from app import main
 
     class Rec:
@@ -34,11 +55,15 @@ def test_history_endpoint_marks_applied(monkeypatch):
 
     monkeypatch.setattr(main, "get_generated_cv", lambda i: Rec if i == "cv1" else None)
     with TestClient(main.app) as client:
-        assert client.post("/v1/history/cv1/applied", json={"via": "link"}).json()["ok"]
-        assert client.post("/v1/history/cv1/applied", json={"via": "link"}).json().get("already")  # no duplica
-        assert client.post("/v1/history/nope/applied", json={}).status_code == 404
-        assert client.post("/v1/history/cv1/applied", json={"applied": False, "via": "manual"}).json()["applied_at"] is None
-    assert A.applied_for("cv1", "https://x/1") is None
+        assert client.post("/v1/history/cv1/applied", json={"via": "link"}).json()["status"] == "opened"
+        assert client.post("/v1/history/nope/application", json={"status": "applied"}).status_code == 404
+        assert client.post("/v1/history/cv1/application", json={"status": "bad"}).status_code == 400
+        r = client.post("/v1/history/cv1/application", json={"status": "blocked", "reason": "needs_signup"}).json()
+        assert r["status"] == "blocked" and r["reason"] == "needs_signup"
+        assert client.post("/v1/history/cv1/application", json={"status": "applied"}).json()["status"] == "applied"
+        # abrir otra vez el enlace de una ya postulada no la regresa a «por confirmar»
+        assert client.post("/v1/history/cv1/application", json={"status": "opened", "via": "link"}).json()["already"]
+    assert A.applied_for("cv1", "https://x/1")
 
 
 def test_runs_newest_first_paginated_with_why(monkeypatch):
