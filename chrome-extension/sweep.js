@@ -30,10 +30,15 @@
         const m = (a.getAttribute("href") || "").match(/\/jobs\/view\/(?:[^/?#]*-)?(\d{6,})/);
         if (m) add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
       });
-      // LinkedIn nuevo (/jobs/search-results/): las tarjetas no traen esos atributos; el id viene en
-      // enlaces «currentJobId=…» o en urns «jobPosting:…» dentro del HTML de la lista.
+      // LinkedIn nuevo (/jobs/search-results/): cada tarjeta trae el id en
+      // componentkey="job-card-component-ref-<id>" (sin enlaces /jobs/view/ ni data-job-id).
+      document.querySelectorAll('[componentkey^="job-card-component-ref-"]').forEach((el) => {
+        const m = (el.getAttribute("componentkey") || "").match(/(\d{6,})$/);
+        if (m) add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
+      });
+      // Respaldo: urns «jobPosting:…» o enlaces «currentJobId=…» dentro del HTML de la lista.
       const html = document.body ? document.body.innerHTML : "";
-      for (const m of html.matchAll(/(?:jobPosting(?::|%3A)|currentJobId=|\/jobs\/view\/)(\d{9,12})/g)) {
+      for (const m of html.matchAll(/(?:jobPosting(?::|%3A)|currentJobId=|\/jobs\/view\/|job-card-component-ref-)(\d{9,12})/g)) {
         add(`https://www.linkedin.com/jobs/view/${m[1]}/`);
       }
     } else if (s === "indeed") {
@@ -111,7 +116,7 @@
   function scrollStep() {
     const scrollable = (el) =>
       el && el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY);
-    const first = document.querySelector('a[href*="currentJobId="], a[href*="/jobs/view/"], [data-jk], a[href*="/empleo/oferta/"]');
+    const first = document.querySelector('[componentkey^="job-card-component-ref-"], a[href*="currentJobId="], a[href*="/jobs/view/"], [data-jk], a[href*="/empleo/oferta/"]');
     let box = first;
     while (box && !scrollable(box)) box = box.parentElement;
     [box, document.scrollingElement].filter(Boolean).forEach((el) => el.scrollBy(0, Math.max(400, el.clientHeight * 0.8)));
