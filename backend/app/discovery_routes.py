@@ -112,11 +112,19 @@ class SweepItemIn(BaseModel):
     company_name: Optional[str] = None
 
 
+class SweepCard(BaseModel):
+    url: str
+    title: str = ""
+    company: str = ""
+
+
 class SweepKnownIn(BaseModel):
     sweep_id: str
     site: str
     search_url: str = ""
     urls: list[str]
+    # Lo que muestra la tarjeta en la lista (extensión 0.10.1+): permite descartar sin abrir.
+    cards: list[SweepCard] = []
 
 
 class KeywordsIn(BaseModel):
@@ -254,15 +262,29 @@ async def remove_saved_search(search_id: str) -> dict[str, Any]:
 
 @router.post("/sweep/known")
 async def sweep_known(body: SweepKnownIn) -> dict[str, Any]:
-    """La extensión manda los enlaces de una página de resultados; responde solo los que no se han visto."""
+    """La extensión manda los enlaces de una página de resultados; responde solo los que vale la pena abrir:
+    ni ya evaluados, ni con título fuera de tu perfil, ni repetidos (mismo título y empresa)."""
     sw = _sweep(body.sweep_id, body.site)
     row = sw.row(body.site, body.search_url)
     known = await asyncio.to_thread(sweep_mod.known_urls, body.urls)
     new = [u for u in body.urls if u not in known]
+    off: list[str] = []
+    dup: list[str] = []
+    if body.cards:
+        if sw.title_keys is None:
+            sw.title_keys = await asyncio.to_thread(sweep_mod.evaluated_title_keys)
+        by_url = {c.url: c.model_dump() for c in body.cards}
+        cards = [by_url.get(u) or {"url": u} for u in new]
+        t = sweep_mod.triage_cards(cards, sw.title_keys)
+        new, off, dup = t["open"], t["off_profile"], t["duplicate"]
     row["listed"] += len(body.urls)
     row["known"] += len(known)
+    row["off_profile"] = row.get("off_profile", 0) + len(off)
+    row["duplicate"] = row.get("duplicate", 0) + len(dup)
     sw.skipped_known += len(known)
-    return {"new": new, "known": len(known)}
+    sw.off_profile += len(off)
+    sw.duplicates += len(dup)
+    return {"new": new, "known": len(known), "off_profile": len(off), "duplicate": len(dup)}
 
 
 @router.get("/sweep-keywords")

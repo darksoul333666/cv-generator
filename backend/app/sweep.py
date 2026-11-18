@@ -66,6 +66,9 @@ class Sweep:
         self.rows: dict[str, dict[str, Any]] = {}
         self.already = 0
         self.skipped_known = 0
+        self.off_profile = 0
+        self.duplicates = 0
+        self.title_keys: Optional[set[str]] = None  # título+empresa ya evaluados o abiertos aquí
         self.items: list[dict[str, Any]] = []
         self.pending = 0
         self.finished_requested = False
@@ -104,9 +107,62 @@ class Sweep:
         return {
             "started": self.started, "finished": datetime.now(timezone.utc).isoformat(), "trigger": "extension",
             "fetched": fetched, "searched": searched,
-            "filter": {"ya_vista": self.already + self.skipped_known, "nuevas": len(self.items)},
+            "filter": {"titulo_fuera_de_perfil": self.off_profile, "repetida": self.duplicates,
+                       "ya_vista": self.already + self.skipped_known, "nuevas": len(self.items)},
             "evaluated": len(self.items), "decisions": p["decisions"], "items": self.items, "dry_run": False,
         }
+
+
+def _norm(text: Optional[str]) -> str:
+    import re
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"\(?(?:empleo )?(?:verificad[oa]|verified|promocionad[oa]|promoted)\)?", " ", t)
+    # Copias de la misma vacante con otra referencia (BairesDev: «… - Remote Work | REF#305658»).
+    t = re.sub(r"\|?\s*ref\s*#?\s*\d+|\s-\s*remote work\b", " ", t)
+    return " ".join(re.sub(r"[^a-z0-9#+.]+", " ", t).split())
+
+
+def title_company_key(title: Optional[str], company: Optional[str]) -> str:
+    t, c = _norm(title), _norm(company)
+    return f"{t}|{c}" if t and c else ""
+
+
+def evaluated_title_keys() -> set[str]:
+    """Título+empresa de lo ya evaluado: una misma vacante publicada con otro enlace (p. ej. BairesDev)."""
+    keys = set()
+    for e in evaluation_store._events():  # noqa: SLF001
+        if e.get("type") == "evaluation":
+            k = title_company_key(e.get("title"), e.get("company_name") or e.get("company"))
+            if k:
+                keys.add(k)
+    return keys
+
+
+def triage_cards(cards: list[dict[str, Any]], seen_keys: set[str]) -> dict[str, list[str]]:
+    """Lo que se puede descartar sin abrir la vacante, con lo que muestra la tarjeta de la lista.
+
+    - ``off_profile``: el título no es de tu perfil (misma regla que las búsquedas automáticas).
+    - ``duplicate``: mismo título y empresa que algo ya evaluado o ya abierto en este recorrido.
+    ``seen_keys`` se actualiza con lo que sí se abrirá.
+    """
+    out: dict[str, list[str]] = {"open": [], "off_profile": [], "duplicate": []}
+    for c in cards:
+        url, title = c.get("url") or "", (c.get("title") or "").strip()
+        if not url:
+            continue
+        if title and not discovery.title_matches(title):
+            out["off_profile"].append(url)
+            continue
+        k = title_company_key(title, c.get("company"))
+        if k and k in seen_keys:
+            out["duplicate"].append(url)
+            continue
+        if k:
+            seen_keys.add(k)
+        out["open"].append(url)
+    return out
 
 
 def known_urls(urls: list[str]) -> set[str]:

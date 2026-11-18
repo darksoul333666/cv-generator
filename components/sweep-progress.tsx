@@ -98,7 +98,11 @@ export function SweepProgressPanel({ status }: { status: SweepStatus }) {
               <li key={l.site}>
                 <span className="font-semibold">{SITE[l.site] || l.site}:</span>{" "}
                 {l.finished ? (
-                  <span className="text-teal-800">✓ terminó</span>
+                  l.timedOut ? (
+                    <span className="text-amber-800">⏱ se cortó por tiempo; {l.timedOut} términos quedan para la próxima</span>
+                  ) : (
+                    <span className="text-teal-800">✓ terminó</span>
+                  )
                 ) : l.blocked ? (
                   <span className="font-semibold text-amber-800">⚠ {l.blocked} (los demás sitios siguen)</span>
                 ) : l.label ? (

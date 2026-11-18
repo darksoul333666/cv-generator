@@ -61,6 +61,44 @@
     return out;
   }
 
+  // Título y empresa de cada tarjeta de la lista: el backend descarta sin abrir los títulos fuera de tu
+  // perfil y las repetidas (misma vacante publicada con otro enlace).
+  function lines(el) {
+    return String((el && (el.innerText || el.textContent)) || "")
+      .split("\n").map((l) => l.trim()).filter((l) => l && l.length > 1);
+  }
+
+  function jobCards() {
+    const s = site();
+    const out = [];
+    if (s === "linkedin") {
+      document.querySelectorAll('[role="button"][componentkey^="job-card-component-ref-"], [data-occludable-job-id], [data-job-id]').forEach((el) => {
+        const id = ((el.getAttribute("componentkey") || "").match(/(\d{6,})$/) || [])[1] ||
+          el.getAttribute("data-occludable-job-id") || el.getAttribute("data-job-id");
+        if (!id || !/^\d{6,}$/.test(id)) return;
+        // El título viene repetido (visible + accesible) y a veces con «(Empleo verificado)».
+        const ls = [];
+        for (const l of lines(el)) {
+          const t = l.replace(/\s*\((?:empleo )?verificad[oa]\)|\s*\(verified(?: job)?\)/gi, "").trim();
+          if (t && !ls.includes(t) && !/^(promocionad[oa]|promoted|verificad[oa]|verified)$/i.test(t)) ls.push(t);
+        }
+        out.push({ url: `https://www.linkedin.com/jobs/view/${id}/`, title: ls[0] || "", company: ls[1] || "" });
+      });
+    } else if (s === "indeed") {
+      document.querySelectorAll("[data-jk]").forEach((el) => {
+        const jk = el.getAttribute("data-jk") || "";
+        if (!/^[0-9a-f]{12,20}$/.test(jk)) return;
+        const card = el.closest("li, .job_seen_beacon, .cardOutline, td") || el;
+        const t = card.querySelector('h2 span[title], [id^="jobTitle-"], h2 a span, h2');
+        const c = card.querySelector('[data-testid="company-name"], .companyName');
+        out.push({ url: `${location.origin}/viewjob?jk=${jk}`, title: t ? (t.getAttribute("title") || t.innerText).trim() : "",
+          company: c ? c.innerText.trim() : "" });
+      });
+    }
+    const seen = new Set();
+    return out.filter((c) => !seen.has(c.url) && seen.add(c.url));
+  }
+
   // Página de resultados de búsqueda (aunque todavía no carguen las tarjetas).
   function isSearchPage() {
     const p = location.pathname;
@@ -127,7 +165,7 @@
     if (msg.type === "CVGEN_SW_BLOCKED") sendResponse({ blocked: blocker() });
     else if (msg.type === "CVGEN_SW_SCAN_ONCE") {
       const why = blocker();
-      sendResponse(why ? { blocked: why } : { jobs: jobUrls() });
+      sendResponse(why ? { blocked: why } : { jobs: jobUrls(), cards: jobCards() });
     } else if (msg.type === "CVGEN_SW_SCROLL") {
       scrollStep();
       sendResponse({ ok: true });

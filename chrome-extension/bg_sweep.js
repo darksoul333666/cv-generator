@@ -8,6 +8,11 @@
 
 const SW_KEY = "cvgenBgSweep";
 const SW_PAUSE_MS = 1500; // entre vacantes del mismo sitio
+// Red de seguridad: un sitio no puede ocupar más de esto por recorrido; lo que falte se deja para el
+// siguiente (las vacantes nuevas siguen ahí y las ya vistas no se repiten).
+const SW_LANE_BUDGET_MS = 45 * 60 * 1000;
+// Máximo de vacantes que se abren por página de resultados (las más relevantes van primero).
+const SW_MAX_OPEN_PER_PAGE = 15;
 const SW_LOAD_TIMEOUT_MS = 30000;
 const SW_WATCHDOG = "cvgen-sweep-watchdog";
 const SW_SCHEDULE_HOURS = [8, 10, 12, 15, 17];
@@ -330,7 +335,7 @@ function swProgress(s) {
   });
   const lanes = swLanes(s).map(([key, l]) => {
     const c = l.current;
-    return { site: key, finished: Boolean(l.finished), blocked: l.blocked || "", left: (l.queue || []).length,
+    return { site: key, finished: Boolean(l.finished), timedOut: l.timedOut || 0, blocked: l.blocked || "", left: (l.queue || []).length,
       label: c ? c.label : "", group: c ? c.group || "" : "", page: c ? c.page + 1 : 0, pages: c ? c.pagesTotal || 1 : 0,
       job: c && c.jobs ? Math.min(c.idx + 1, c.jobs.length) : 0, jobs: c ? (c.jobs ? c.jobs.length : null) : 0 };
   });
@@ -349,7 +354,7 @@ function swProgress(s) {
 async function swOpenLane(state, key) {
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
   state.lanes[key] = { tabId: tab.id, queue: [], current: null, blocked: "", returnTabId: null, forceResume: "",
-    finished: false };
+    finished: false, opened: Date.now() };
 }
 
 async function bgSweepStart(searches, opts = {}) {
@@ -450,6 +455,21 @@ async function bgLaneLoop(key) {
         await bgSweepStop("Búsqueda detenida (cerraste su pestaña)");
         break;
       }
+      // Tope de tiempo por sitio: se cierra este sitio y los demás siguen.
+      if (!lane.blocked && Date.now() - (lane.opened || state.started || Date.now()) > SW_LANE_BUDGET_MS) {
+        const skipped = (lane.queue || []).length + (lane.current ? 1 : 0);
+        await swUpdate((s) => {
+          const l = s.lanes[key];
+          l.finished = true;
+          l.timedOut = skipped;
+          l.current = null;
+          l.queue = [];
+        });
+        await swNotify(`cvgen-sweep-budget-${key}`, "Se cortó un sitio por tiempo",
+          `${key}: llevaba más de ${Math.round(SW_LANE_BUDGET_MS / 60000)} min; quedaron ${skipped} términos para la próxima búsqueda.`);
+        await swMaybeFinish();
+        break;
+      }
       // Siguiente término de este sitio.
       if (!lane.current) {
         const empty = await swUpdate((s) => {
@@ -492,8 +512,9 @@ async function bgLaneLoop(key) {
         const all = (scan && scan.jobs) || [];
         const listed = all.filter((u) => !state.visited.includes(u));
         // Solo se abren las que no se han visto (en recorridos anteriores ni en este).
+        const cards = ((scan && scan.cards) || []).filter((x) => listed.includes(x.url));
         const known = listed.length
-          ? await swPost("/v1/discovery/sweep/known", { sweep_id: state.sweepId, site: c.site, search_url: c.searchUrl, urls: listed }).catch(() => null)
+          ? await swPost("/v1/discovery/sweep/known", { sweep_id: state.sweepId, site: c.site, search_url: c.searchUrl, urls: listed, cards }).catch(() => null)
           : { new: [] };
         if (known === null) {
           await swNotify("cvgen-sweep-offline", "Búsqueda en pausa", "El backend (:8000) no responde. Prende run-all.sh; reintento en 1 min.");
@@ -503,7 +524,7 @@ async function bgLaneLoop(key) {
           const cc = s.lanes[key].current;
           if (!cc) return;
           if (!all.length) cc.pagesLeft = 0; // no hay más resultados
-          cc.jobs = known.new || listed;
+          cc.jobs = (known.new || listed).slice(0, SW_MAX_OPEN_PER_PAGE);
           cc.idx = 0;
         });
         continue;
@@ -608,6 +629,12 @@ async function swRunSaved(trigger = "programada") {
   const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1, group: s.group || s.url,
     groupLabel: s.group_label || s.label }));
   if (!searches.length) return { ok: false, message: "No hay búsquedas guardadas." };
+  // Orden al azar: si un sitio se corta por tiempo, la próxima vez no se quedan siempre los mismos
+  // términos sin revisar.
+  for (let i = searches.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [searches[i], searches[j]] = [searches[j], searches[i]];
+  }
   const r = await bgSweepStart(searches, { trigger });
   return { ...r, searches: searches.length };
 }

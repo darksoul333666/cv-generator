@@ -64,6 +64,7 @@ const FUNNEL: { key: string; label: (days: number) => string }[] = [
   { key: "titulo_fuera_de_perfil", label: () => "Puesto fuera de tu perfil (Java, .NET, datos, ventas…)" },
   { key: "ubicacion_sin_mexico", label: () => "Ubicación que no incluye México (USA Only, Chile…)" },
   { key: "vieja", label: (d) => `Publicadas hace más de ${d} días (Himalayas: 30, sin las expiradas)` },
+  { key: "repetida", label: () => "Repetidas: mismo puesto y empresa con otro enlace (no se abrieron)" },
   { key: "ya_vista", label: () => "Ya vistas en búsquedas anteriores" },
   { key: "texto_corto", label: () => "Descripción demasiado corta" },
 ];

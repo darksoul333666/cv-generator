@@ -45,7 +45,7 @@ def test_sweep_evaluates_queues_admitted_and_saves_a_run(monkeypatch):
                 "search_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}
         urls = [f"https://www.linkedin.com/jobs/view/40123456{i:02d}/" for i in range(25)]
         k = client.post("/v1/discovery/sweep/known", json={**base, "urls": urls}).json()
-        assert k == {"new": urls, "known": 0}
+        assert k == {"new": urls, "known": 0, "off_profile": 0, "duplicate": 0}
         r = client.post("/v1/discovery/sweep/item", json={**base, "vacancy_text": TEXT,
                         "vacancy_url": "https://www.linkedin.com/jobs/search/?keywords=react&currentJobId=4012345678"}).json()
         assert r["status"] == "accepted"
@@ -133,3 +133,26 @@ def test_known_skips_already_evaluated():
                               "vacancy_url": "https://www.linkedin.com/jobs/view/4011111111/"})
     urls = ["https://www.linkedin.com/jobs/view/4011111111/", "https://www.linkedin.com/jobs/view/4022222222/"]
     assert S.known_urls(urls) == {"https://www.linkedin.com/jobs/view/4011111111/"}
+
+
+def test_known_skips_off_profile_and_duplicate_cards():
+    from app import evaluation_store
+    from app.main import app
+
+    evaluation_store._append({"type": "evaluation", "id": "y", "content_hash": "h2", "decision": "REJECTED_GATE",
+                              "title": "React + TypeScript Developer - Remote Work", "company_name": "BairesDev",
+                              "vacancy_url": "https://www.linkedin.com/jobs/view/4000000001/"})
+    u = [f"https://www.linkedin.com/jobs/view/40000000{i:02d}/" for i in range(2, 7)]
+    cards = [
+        {"url": u[0], "title": "React + TypeScript Developer - Remote Work | REF#305658", "company": "BairesDev"},
+        {"url": u[1], "title": "Senior Software Engineer (.NET / C#)", "company": "Nexaminds"},
+        {"url": u[2], "title": "Frontend Developer (React & Next.js)", "company": "Integreon"},
+        {"url": u[3], "title": "Frontend Developer (React & Next.js) (Empleo verificado)", "company": "Integreon"},
+        {"url": u[4], "title": "", "company": ""},  # sin datos de la tarjeta: se abre
+    ]
+    with TestClient(app) as client:
+        r = client.post("/v1/discovery/sweep/known", json={"sweep_id": "s-cards", "site": "linkedin",
+                                                           "search_url": "https://www.linkedin.com/jobs/search/?keywords=x",
+                                                           "urls": u, "cards": cards}).json()
+    assert r["new"] == [u[2], u[4]]
+    assert (r["off_profile"], r["duplicate"]) == (1, 2)

@@ -60,6 +60,8 @@ export type SweepGroupProgress = {
 export type SweepLane = {
   site: string;
   finished: boolean;
+  /** Términos que quedaron sin revisar porque el sitio llegó a su tope de tiempo. */
+  timedOut?: number;
   blocked: string;
   left: number;
   label: string;
