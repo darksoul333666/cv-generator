@@ -57,12 +57,26 @@ export type SweepGroupProgress = {
   pct: number;
 };
 
+export type SweepLane = {
+  site: string;
+  finished: boolean;
+  blocked: string;
+  left: number;
+  label: string;
+  page: number;
+  pages: number;
+  job: number;
+  jobs: number | null;
+};
+
 export type SweepProgress = {
   pct: number;
   doneTerms: number;
   totalTerms: number;
   groups: SweepGroupProgress[];
   current: { label: string; group: string; page: number; pages: number; job: number; jobs: number | null } | null;
+  /** Un carril por sitio, en paralelo (extensión 0.9.5+). */
+  lanes?: SweepLane[];
   elapsedMs: number;
 };
 

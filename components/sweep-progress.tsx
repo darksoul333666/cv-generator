@@ -92,7 +92,29 @@ export function SweepProgressPanel({ status }: { status: SweepStatus }) {
           </span>
         </div>
         <ProgressBar pct={p.pct} tone={blocked ? "amber" : "blue"} label="Progreso general de la búsqueda" />
-        {c ? (
+        {p.lanes?.length ? (
+          <ul className="space-y-0.5 text-zinc-700" aria-label="Qué está haciendo cada sitio">
+            {p.lanes.map((l) => (
+              <li key={l.site}>
+                <span className="font-semibold">{SITE[l.site] || l.site}:</span>{" "}
+                {l.finished ? (
+                  <span className="text-teal-800">✓ terminó</span>
+                ) : l.blocked ? (
+                  <span className="font-semibold text-amber-800">⚠ {l.blocked} (los demás sitios siguen)</span>
+                ) : l.label ? (
+                  <>
+                    {l.label.replace(/^[^·]*·\s*/, "")}
+                    {l.pages > 1 ? ` · página ${l.page} de ${l.pages}` : ""}
+                    {l.jobs === null ? " · leyendo resultados…" : l.jobs ? ` · vacante ${l.job} de ${l.jobs} nuevas` : " · sin vacantes nuevas"}
+                    <span className="text-zinc-500"> · faltan {l.left} términos</span>
+                  </>
+                ) : (
+                  "preparando…"
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : c ? (
           <p className="text-zinc-700">
             Ahora: <span className="font-medium">{c.label}</span>
             {c.pages > 1 ? ` · página ${c.page} de ${c.pages}` : ""}

@@ -1,19 +1,35 @@
 /* global chrome, API_BASE */
-// Recorrido silencioso: corre en una pestaña de FONDO (no la tuya). Abre la búsqueda, junta los
-// enlaces de las vacantes, abre cada una en esa misma pestaña, la lee y la manda al backend.
+// Recorrido silencioso: corre en pestañas de FONDO (no la tuya), una por sitio (LinkedIn, Indeed,
+// OCC) y en paralelo; cada sitio conserva su propio ritmo. Abre la búsqueda, junta los enlaces de
+// las vacantes, abre cada una en esa misma pestaña, la lee y la manda al backend.
 // Solo te necesita si sale un captcha/login: entonces trae esa pestaña al frente y te avisa; en
 // cuanto lo resuelves sigue sola y te regresa a la pestaña donde estabas.
 // Ritmo fijo y tranquilo; no intenta esconderse ni evadir nada.
 
 const SW_KEY = "cvgenBgSweep";
-const SW_PAUSE_MS = 2500;
+const SW_PAUSE_MS = 1500; // entre vacantes del mismo sitio
 const SW_LOAD_TIMEOUT_MS = 30000;
 const SW_WATCHDOG = "cvgen-sweep-watchdog";
 const SW_SCHEDULE_HOURS = [8, 10, 12, 15, 17];
 const SW_SCHEDULE_PREFIX = "cvgen-saved-search-";
 const PAGE_SIZE = { linkedin: 25, indeed: 10, occ: 1 };
 
-let swRunning = false;
+const swRunningLanes = new Set(); // sitios cuyo ciclo corre en este service worker
+
+// Las dos (o tres) pestañas escriben el mismo estado: cada cambio pasa por esta fila para que no se
+// pisen. `fn` modifica el estado en sitio y no debe esperar nada largo.
+let swLock = Promise.resolve();
+function swUpdate(fn) {
+  const run = swLock.then(async () => {
+    const s = swMigrate(await swState());
+    if (!s || !s.active) return null;
+    const out = fn(s);
+    await chrome.storage.local.set({ [SW_KEY]: s });
+    return out === undefined ? s : out;
+  });
+  swLock = run.catch(() => null);
+  return run;
+}
 
 const swSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,10 +100,10 @@ function swWaitLoad(tabId) {
   });
 }
 
-async function swGo(state, url) {
-  await chrome.tabs.update(state.tabId, { url });
-  await swSleep(800);
-  await swWaitLoad(state.tabId);
+async function swGo(tabId, url) {
+  await chrome.tabs.update(tabId, { url });
+  await swSleep(500);
+  await swWaitLoad(tabId);
 }
 
 // Pregunta al content script de la pestaña de fondo. Cada intento tiene límite de tiempo: si Chrome
@@ -106,19 +122,31 @@ async function swAsk(tabId, msg, tries = 12) {
 }
 
 // Las esperas viven aquí (el service worker no se frena); la pestaña solo responde al instante.
-async function swScan(tabId) {
+// Indeed y OCC muestran toda la página de resultados de una vez: no hace falta desplazarse. LinkedIn
+// carga la lista conforme bajas: se desplaza hasta que deja de aparecer algo nuevo.
+async function swScan(tabId, site) {
   let r = null;
   for (let i = 0; i < 12; i += 1) {
     r = await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 3);
     if (r && (r.blocked || (r.jobs && r.jobs.length))) break;
-    await swSleep(800);
+    await swSleep(700);
   }
   if (!r || r.blocked || !(r.jobs && r.jobs.length)) return r || { jobs: [] };
-  for (let i = 0; i < 8; i += 1) {
+  if (site !== "linkedin") return r;
+  let best = r;
+  let still = 0;
+  for (let i = 0; i < 10 && still < 2; i += 1) {
     await swAsk(tabId, { type: "CVGEN_SW_SCROLL" }, 1);
-    await swSleep(600);
+    await swSleep(450);
+    const n = await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 1);
+    if (n && n.jobs && n.jobs.length > best.jobs.length) {
+      best = n;
+      still = 0;
+    } else {
+      still += 1;
+    }
   }
-  return (await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 3)) || r;
+  return best;
 }
 
 async function swRead(tabId) {
@@ -130,72 +158,110 @@ async function swRead(tabId) {
   return { ok: false };
 }
 
-async function swTabAlive(state) {
+// ------------------------------------------------------------------ carriles (una pestaña por sitio)
+
+function swLaneKey(url) {
+  return swSite(url) || "otro";
+}
+
+function swLanes(s) {
+  return Object.entries((s && s.lanes) || {});
+}
+
+// Un recorrido de una versión anterior (una sola pestaña) se convierte en un carril.
+function swMigrate(s) {
+  if (!s || s.lanes) return s;
+  const first = (s.current && s.current.searchUrl) || (s.queue && s.queue[0] && s.queue[0].url) || "";
+  s.lanes = { [swLaneKey(first || "https://linkedin.com")]: { tabId: s.tabId, queue: s.queue || [], current: s.current || null,
+    blocked: s.blocked || "", returnTabId: s.returnTabId || null, forceResume: "", finished: false } };
+  delete s.tabId;
+  delete s.queue;
+  delete s.current;
+  return s;
+}
+
+async function swTabExists(tabId) {
   try {
-    await chrome.tabs.get(state.tabId);
+    await chrome.tabs.get(tabId);
     return true;
   } catch {
     return false;
   }
 }
 
+function swBlockedLane(s) {
+  return swLanes(s).find(([, l]) => l.blocked && !l.finished) || null;
+}
+
 // ------------------------------------------------------------------ captcha: te llama y sigue sola
 
-async function swNeedHuman(state, reason) {
-  state.blocked = reason;
-  await swSave(state);
+async function swFocus(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  await chrome.tabs.update(tab.id, { active: true });
+  await chrome.windows.update(tab.windowId, { focused: true });
+}
+
+async function swNeedHuman(key, reason) {
+  let tabId = null;
+  await swUpdate((s) => {
+    const l = s.lanes[key];
+    l.blocked = reason;
+    tabId = l.tabId;
+  });
   try {
     const [prev] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (prev && prev.id !== state.tabId) {
-      state.returnTabId = prev.id;
-      await swSave(state);
-    }
-    const tab = await chrome.tabs.get(state.tabId);
-    await chrome.tabs.update(state.tabId, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true });
+    if (prev && prev.id !== tabId) await swUpdate((s) => { s.lanes[key].returnTabId = prev.id; });
+    await swFocus(tabId);
   } catch {
     /* ignore */
   }
   await swNotify("cvgen-sweep-captcha", "CV Generator te necesita",
-    `${reason}. Clic aquí para ir a la pestaña. Al resolverlo, la búsqueda sigue sola.`, true);
+    `${reason}. Clic aquí para ir a la pestaña. Al resolverlo, la búsqueda sigue sola (los otros sitios siguen mientras).`, true);
   // Espera a que lo resuelvas o a que pulses «Saltar y continuar» en la web (revisa cada 3 s, hasta 15 min).
   for (let i = 0; i < 300; i += 1) {
     await swSleep(3000);
     const cur = await swState();
-    if (!cur || !cur.active) return false;
-    if (!(await swTabAlive(cur))) return false;
-    if (cur.forceResume) {
-      if (cur.forceResume === "skip") swApplySkip(cur);
-      cur.forceResume = "";
-      cur.blocked = "";
-      await swSave(cur);
-      await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
+    if (!cur || !cur.active || !cur.lanes || !cur.lanes[key]) return false;
+    const lane = cur.lanes[key];
+    if (!(await swTabExists(lane.tabId))) return false;
+    if (lane.forceResume) {
+      await swUpdate((s) => {
+        const l = s.lanes[key];
+        if (l.forceResume === "skip") swApplySkip(l);
+        l.forceResume = "";
+        l.blocked = "";
+      });
+      if (!swBlockedLane(await swState())) await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
       return true;
     }
-    const r = await swAsk(cur.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
+    const r = await swAsk(lane.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
     if (r && !r.blocked) {
-      await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
-      cur.blocked = "";
-      await swSave(cur);
-      if (cur.returnTabId) {
-        try {
-          const back = await chrome.tabs.get(cur.returnTabId);
-          await chrome.tabs.update(back.id, { active: true });
-          await chrome.windows.update(back.windowId, { focused: true });
-        } catch {
-          /* la pestaña ya no existe */
-        }
-      }
+      const back = lane.returnTabId;
+      await swUpdate((s) => {
+        s.lanes[key].blocked = "";
+        s.lanes[key].returnTabId = null;
+      });
+      if (!swBlockedLane(await swState())) await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
+      if (back) await swFocus(back).catch(() => null);
       return true;
     }
   }
-  await bgSweepStop("Búsqueda detenida: nadie resolvió la verificación en 15 min");
+  // Nadie lo resolvió: ese sitio se deja; los demás terminan normalmente.
+  await swUpdate((s) => {
+    const l = s.lanes[key];
+    l.blocked = "";
+    l.finished = true;
+    l.current = null;
+    l.queue = [];
+  });
+  await swNotify("cvgen-sweep-gaveup", "Se saltó un sitio", "Nadie resolvió la verificación en 15 min; ese sitio se omitió en esta búsqueda.");
+  await swMaybeFinish();
   return false;
 }
 
 // «Saltar y continuar»: deja la vacante (o la página de resultados) donde se atoró y sigue.
-function swApplySkip(state) {
-  const c = state.current;
+function swApplySkip(lane) {
+  const c = lane.current;
   if (!c) return;
   if (!c.jobs) {
     c.jobs = [];
@@ -207,53 +273,23 @@ function swApplySkip(state) {
 
 async function swFocusTab() {
   const s = await swState();
-  if (!s) return false;
-  try {
-    const tab = await chrome.tabs.get(s.tabId);
-    await chrome.tabs.update(tab.id, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true });
-    return true;
-  } catch {
-    return false;
+  if (!s || !s.lanes) return false;
+  const blocked = swBlockedLane(s);
+  const lanes = blocked ? [blocked] : swLanes(s).filter(([, l]) => !l.finished);
+  for (const [, l] of lanes) {
+    try {
+      await swFocus(l.tabId);
+      return true;
+    } catch {
+      /* esa pestaña ya no existe */
+    }
   }
+  return false;
 }
 
 chrome.notifications.onClicked.addListener((id) => {
   if (id === "cvgen-sweep-captcha") void swFocusTab();
 });
-
-// ------------------------------------------------------------------ motor
-
-async function bgSweepStart(searches, opts = {}) {
-  const cur = await swState();
-  if (cur && cur.active) {
-    cur.queue.push(...searches);
-    cur.total += searches.length;
-    swCountGroups(cur, searches);
-    await swSave(cur);
-    return { ok: true, message: "Se agregó a la búsqueda que ya está corriendo." };
-  }
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
-  const state = {
-    active: true,
-    tabId: tab.id,
-    trigger: opts.trigger || "manual",
-    queue: searches.map((s) => ({ ...s })),
-    total: searches.length,
-    current: null,
-    sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-    visited: [],
-    blocked: "",
-    stats: { seen: 0, sent: 0, already: 0, failed: 0 },
-    started: Date.now(),
-    groups: [],
-  };
-  swCountGroups(state, searches);
-  await swSave(state);
-  await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
-  void bgSweepLoop();
-  return { ok: true, message: "Buscando en segundo plano. Te aviso solo si hay un captcha." };
-}
 
 // ------------------------------------------------------------------ progreso
 
@@ -272,7 +308,7 @@ function swCountGroups(state, searches) {
   }
 }
 
-// Qué tanto lleva el término actual (0 a 1): páginas completas + vacantes leídas de la página en curso.
+// Qué tanto lleva un término (0 a 1): páginas completas + vacantes leídas de la página en curso.
 function swCurrentFraction(c) {
   if (!c) return 0;
   const pages = Math.max(1, c.pagesTotal || c.pagesLeft || 1);
@@ -281,154 +317,272 @@ function swCurrentFraction(c) {
 }
 
 function swProgress(s) {
-  if (!s) return null;
-  const c = s.current;
-  const frac = swCurrentFraction(c);
-  const doneTerms = s.total - s.queue.length - (c ? 1 : 0);
+  if (!s || !s.lanes) return null;
+  const currents = swLanes(s).map(([, l]) => l.current).filter(Boolean);
+  const queued = swLanes(s).reduce((n, [, l]) => n + (l.queue || []).length, 0);
+  const doneTerms = Math.max(0, s.total - queued - currents.length);
+  const frac = currents.reduce((n, c) => n + swCurrentFraction(c), 0);
   const groups = (s.groups || []).map((g) => {
-    const running = Boolean(c && c.group === g.id);
-    const units = g.done + (running ? frac : 0);
-    return { id: g.id, label: g.label, site: g.site, total: g.total, done: g.done, running,
+    const mine = currents.filter((c) => c.group === g.id);
+    const units = g.done + mine.reduce((n, c) => n + swCurrentFraction(c), 0);
+    return { id: g.id, label: g.label, site: g.site, total: g.total, done: g.done, running: mine.length > 0,
       pct: g.total ? Math.round((units / g.total) * 100) : 0 };
   });
+  const lanes = swLanes(s).map(([key, l]) => {
+    const c = l.current;
+    return { site: key, finished: Boolean(l.finished), blocked: l.blocked || "", left: (l.queue || []).length,
+      label: c ? c.label : "", group: c ? c.group || "" : "", page: c ? c.page + 1 : 0, pages: c ? c.pagesTotal || 1 : 0,
+      job: c && c.jobs ? Math.min(c.idx + 1, c.jobs.length) : 0, jobs: c ? (c.jobs ? c.jobs.length : null) : 0 };
+  });
+  const first = lanes.find((l) => l.label && !l.finished);
   return {
     pct: s.total ? Math.round(((doneTerms + frac) / s.total) * 100) : 0,
-    doneTerms, totalTerms: s.total, groups,
-    current: c ? { label: c.label, group: c.group || "", page: c.page + 1, pages: c.pagesTotal || 1,
-      job: c.jobs ? Math.min(c.idx + 1, c.jobs.length) : 0, jobs: c.jobs ? c.jobs.length : null } : null,
+    doneTerms, totalTerms: s.total, groups, lanes,
+    current: first ? { label: first.label, group: first.group, page: first.page, pages: first.pages, job: first.job,
+      jobs: first.jobs } : null,
     elapsedMs: Date.now() - (s.started || Date.now()),
   };
 }
 
-async function bgSweepStop(reason) {
-  const state = await swState();
+// ------------------------------------------------------------------ motor
+
+async function swOpenLane(state, key) {
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  state.lanes[key] = { tabId: tab.id, queue: [], current: null, blocked: "", returnTabId: null, forceResume: "",
+    finished: false };
+}
+
+async function bgSweepStart(searches, opts = {}) {
+  const cur = swMigrate(await swState());
+  const byLane = {};
+  for (const s of searches) (byLane[swLaneKey(s.url)] = byLane[swLaneKey(s.url)] || []).push({ ...s });
+  if (cur && cur.active) {
+    const newLanes = [];
+    for (const key of Object.keys(byLane)) {
+      if (!cur.lanes[key] || cur.lanes[key].finished || !(await swTabExists(cur.lanes[key].tabId))) {
+        await swOpenLane(cur, key);
+        newLanes.push(key);
+      }
+    }
+    await swUpdate((s) => {
+      for (const [key, items] of Object.entries(byLane)) {
+        if (newLanes.includes(key)) s.lanes[key] = cur.lanes[key];
+        s.lanes[key].queue.push(...items);
+      }
+      s.total += searches.length;
+      swCountGroups(s, searches);
+    });
+    Object.keys(byLane).forEach((k) => void bgLaneLoop(k));
+    return { ok: true, message: "Se agregó a la búsqueda que ya está corriendo." };
+  }
+  const state = {
+    active: true,
+    trigger: opts.trigger || "manual",
+    lanes: {},
+    total: searches.length,
+    sweepId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    visited: [],
+    stats: { seen: 0, sent: 0, already: 0, failed: 0 },
+    started: Date.now(),
+    groups: [],
+  };
+  for (const [key, items] of Object.entries(byLane)) {
+    await swOpenLane(state, key);
+    state.lanes[key].queue = items;
+  }
+  swCountGroups(state, searches);
+  await swSave(state);
+  await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
+  Object.keys(state.lanes).forEach((k) => void bgLaneLoop(k));
+  const n = Object.keys(state.lanes).length;
+  return { ok: true, message: `Buscando en segundo plano${n > 1 ? ` (${n} sitios a la vez)` : ""}. Te aviso solo si hay un captcha.` };
+}
+
+// Dos sitios pueden terminar casi al mismo tiempo: el cierre se hace una sola vez.
+let swStopping = null;
+function bgSweepStop(reason) {
+  if (!swStopping) swStopping = swDoStop(reason).finally(() => { swStopping = null; });
+  return swStopping;
+}
+
+async function swDoStop(reason) {
+  await swLock;
+  const state = swMigrate(await swState());
   await chrome.storage.local.remove(SW_KEY);
   await chrome.alarms.clear(SW_WATCHDOG);
   if (!state) return;
   await swPost("/v1/discovery/sweep/finish", { sweep_id: state.sweepId }).catch(() => null);
-  try {
-    await chrome.tabs.remove(state.tabId);
-  } catch {
-    /* ya estaba cerrada */
+  for (const [, l] of swLanes(state)) {
+    try {
+      await chrome.tabs.remove(l.tabId);
+    } catch {
+      /* ya estaba cerrada */
+    }
   }
+  await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
   const s = state.stats;
+  const mins = Math.max(1, Math.round((Date.now() - (state.started || Date.now())) / 60000));
   await swNotify(
     "cvgen-sweep-done",
     reason || "Búsqueda terminada",
-    `${s.seen} vacantes revisadas · ${s.sent} nuevas a evaluar · ${s.already} ya vistas. Las aprobadas van a la cola de CVs.`,
+    `${s.seen} vacantes revisadas · ${s.sent} nuevas a evaluar · ${s.already} ya vistas · ${mins} min. Las aprobadas van a la cola de CVs.`,
   );
 }
 
-async function bgSweepLoop() {
-  if (swRunning) return;
-  swRunning = true;
+// Cuando todos los sitios terminaron, se cierra el recorrido (un solo registro en Búsquedas).
+async function swMaybeFinish() {
+  const s = swMigrate(await swState());
+  if (!s || !s.active) return;
+  const lanes = swLanes(s);
+  if (lanes.length && lanes.every(([, l]) => l.finished)) await bgSweepStop("Búsqueda terminada");
+}
+
+async function bgLaneLoop(key) {
+  if (swRunningLanes.has(key)) return;
+  swRunningLanes.add(key);
   try {
     for (;;) {
-      let state = await swState();
+      const state = swMigrate(await swState());
       if (!state || !state.active) break;
-      if (!(await swTabAlive(state))) {
+      const lane = state.lanes[key];
+      if (!lane || lane.finished || lane.blocked) break;
+      if (!(await swTabExists(lane.tabId))) {
         await bgSweepStop("Búsqueda detenida (cerraste su pestaña)");
         break;
       }
-      // Siguiente búsqueda de la cola.
-      if (!state.current) {
-        const next = state.queue.shift();
-        if (!next) {
-          await bgSweepStop("Búsqueda terminada");
+      // Siguiente término de este sitio.
+      if (!lane.current) {
+        const empty = await swUpdate((s) => {
+          const l = s.lanes[key];
+          const next = l.queue.shift();
+          if (!next) {
+            l.finished = true;
+            return true;
+          }
+          l.current = {
+            site: swSite(next.url),
+            searchUrl: next.url,
+            label: next.label || "",
+            pagesLeft: Number(next.pages || 1),
+            pagesTotal: Number(next.pages || 1),
+            group: next.group || next.url,
+            page: 0,
+            jobs: null,
+            idx: 0,
+            seen: 0,
+          };
+          return false;
+        });
+        if (empty === null) break;
+        if (empty) {
+          await swMaybeFinish();
           break;
         }
-        state.current = {
-          site: swSite(next.url),
-          searchUrl: next.url,
-          label: next.label || "",
-          pagesLeft: Number(next.pages || 2),
-          pagesTotal: Number(next.pages || 2),
-          group: next.group || next.url,
-          page: 0,
-          jobs: null,
-          idx: 0,
-          seen: 0,
-          n: state.total - state.queue.length,
-        };
-        await swSave(state);
+        continue;
       }
-      const c = state.current;
+      const c = lane.current;
       // Juntar los enlaces de la página de resultados.
       if (!c.jobs) {
-        await swGo(state, swPageUrl(c.searchUrl, c.page));
-        const scan = await swScan(state.tabId);
+        await swGo(lane.tabId, swPageUrl(c.searchUrl, c.page));
+        const scan = await swScan(lane.tabId, c.site);
         if (scan && scan.blocked) {
-          if (!(await swNeedHuman(state, scan.blocked))) break;
+          if (!(await swNeedHuman(key, scan.blocked))) break;
           continue; // vuelve a escanear ya resuelto
         }
-        const listed = ((scan && scan.jobs) || []).filter((u) => !state.visited.includes(u));
-        if (!(scan && scan.jobs && scan.jobs.length)) c.pagesLeft = 0; // no hay más resultados
+        const all = (scan && scan.jobs) || [];
+        const listed = all.filter((u) => !state.visited.includes(u));
         // Solo se abren las que no se han visto (en recorridos anteriores ni en este).
         const known = listed.length
           ? await swPost("/v1/discovery/sweep/known", { sweep_id: state.sweepId, site: c.site, search_url: c.searchUrl, urls: listed }).catch(() => null)
           : { new: [] };
         if (known === null) {
           await swNotify("cvgen-sweep-offline", "Búsqueda en pausa", "El backend (:8000) no responde. Prende run-all.sh; reintento en 1 min.");
-          break;
+          break; // el watchdog la retoma
         }
-        c.jobs = known.new || listed;
-        c.idx = 0;
-        await swSave(state);
+        await swUpdate((s) => {
+          const cc = s.lanes[key].current;
+          if (!cc) return;
+          if (!all.length) cc.pagesLeft = 0; // no hay más resultados
+          cc.jobs = known.new || listed;
+          cc.idx = 0;
+        });
+        continue;
       }
       // Leer la siguiente vacante.
       if (c.idx < c.jobs.length) {
         const jobUrl = c.jobs[c.idx];
-        await swGo(state, jobUrl);
-        const read = await swRead(state.tabId);
-        state = (await swState()) || state;
-        if (!state.active) break;
+        await swGo(lane.tabId, jobUrl);
+        const read = await swRead(lane.tabId);
         if (read && read.blocked) {
-          if (!(await swNeedHuman(state, read.blocked))) break;
+          if (!(await swNeedHuman(key, read.blocked))) break;
           continue; // reintenta la misma vacante
         }
-        const cc = state.current;
-        cc.idx += 1;
-        cc.seen += 1;
-        state.stats.seen += 1;
+        let r = null;
         if (read && read.ok) {
-          state.visited.push(jobUrl);
-          const r = await swPost("/v1/discovery/sweep/item", {
+          r = await swPost("/v1/discovery/sweep/item", {
             sweep_id: state.sweepId,
-            site: cc.site,
-            search_url: cc.searchUrl,
+            site: c.site,
+            search_url: c.searchUrl,
             vacancy_text: read.text,
             vacancy_url: jobUrl,
           }).catch(() => ({ offline: true }));
           if (r.offline) {
-            await swSave(state);
             await swNotify("cvgen-sweep-offline", "Búsqueda en pausa", "El backend (:8000) no responde. Prende run-all.sh; reintento en 1 min.");
-            break; // el watchdog la retoma
+            break; // el watchdog la retoma (y reintenta esta vacante)
           }
-          if (r.status === "accepted") state.stats.sent += 1;
-          else if (r.status === "seen") state.stats.already += 1;
-          else state.stats.failed += 1;
-        } else {
-          state.stats.failed += 1;
         }
-        await swSave(state);
+        const alive = await swUpdate((s) => {
+          const cc = s.lanes[key].current;
+          if (!cc) return false;
+          cc.idx += 1;
+          cc.seen += 1;
+          s.stats.seen += 1;
+          if (read && read.ok) s.visited.push(jobUrl);
+          if (r && r.status === "accepted") s.stats.sent += 1;
+          else if (r && r.status === "seen") s.stats.already += 1;
+          else s.stats.failed += 1;
+          return true;
+        });
+        if (alive === null) break;
         await swSleep(SW_PAUSE_MS);
         continue;
       }
-      // Página terminada: la siguiente o cerrar esta búsqueda.
-      c.pagesLeft -= 1;
-      if (c.pagesLeft > 0) {
-        c.page += 1;
-        c.jobs = null;
-      } else {
-        const g = (state.groups || []).find((x) => x.id === c.group);
-        if (g) g.done += 1;
-        state.current = null; // siguiente término; el recorrido se cierra al final con un solo registro
-      }
-      await swSave(state);
+      // Página terminada: la siguiente o cerrar este término.
+      await swUpdate((s) => {
+        const l = s.lanes[key];
+        const cc = l.current;
+        if (!cc) return;
+        cc.pagesLeft -= 1;
+        if (cc.pagesLeft > 0) {
+          cc.page += 1;
+          cc.jobs = null;
+        } else {
+          const g = (s.groups || []).find((x) => x.id === cc.group);
+          if (g) g.done += 1;
+          l.current = null;
+        }
+      });
     }
   } finally {
-    swRunning = false;
+    swRunningLanes.delete(key);
   }
+}
+
+// Arranca (o retoma) los carriles que no estén corriendo en este service worker.
+async function swKick() {
+  const state = await swUpdate(() => undefined); // guarda la conversión de un recorrido viejo, si hace falta
+  if (!state || !state.lanes) return;
+  for (const [key, l] of swLanes(state)) {
+    if (l.finished || swRunningLanes.has(key)) continue;
+    if (l.blocked) {
+      // Se durmió el service worker durante el captcha: si ya se resolvió, sigue.
+      const r = await swAsk(l.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
+      if (!r || r.blocked) continue;
+      await swUpdate((s) => { s.lanes[key].blocked = ""; });
+    }
+    void bgLaneLoop(key);
+  }
+  await swMaybeFinish();
 }
 
 // ------------------------------------------------------------------ búsquedas guardadas (automáticas)
@@ -462,15 +616,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (!alarm?.name) return;
   if (alarm.name === SW_WATCHDOG) {
     // Retoma si el service worker se durmió (también si se durmió esperando un captcha ya resuelto).
-    const state = await swState();
-    if (!state || !state.active || swRunning) return;
-    if (state.blocked) {
-      const r = await swAsk(state.tabId, { type: "CVGEN_SW_BLOCKED" }, 1);
-      if (!r || r.blocked) return;
-      state.blocked = "";
-      await swSave(state);
-    }
-    void bgSweepLoop();
+    await swKick();
     return;
   }
   if (alarm.name.startsWith(SW_SCHEDULE_PREFIX)) {
@@ -485,7 +631,7 @@ async function swResume() {
   const state = await swState();
   if (!state || !state.active) return;
   await chrome.alarms.create(SW_WATCHDOG, { periodInMinutes: 1 });
-  if (!state.blocked) void bgSweepLoop();
+  await swKick();
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -530,23 +676,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === "CVGEN_BG_SWEEP_SKIP") {
-    swState().then(async (s) => {
+    (async () => {
+      const s = swMigrate(await swState());
       if (s && s.active) {
-        if (swRunning) {
-          s.forceResume = "skip"; // la espera de swNeedHuman lo toma en ≤3 s
-          await swSave(s);
-        } else {
-          // el service worker se durmió durante la pausa: se aplica aquí y se retoma
-          swApplySkip(s);
-          s.blocked = "";
-          s.forceResume = "";
-          await swSave(s);
-          await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
-          void bgSweepLoop();
+        for (const [key, l] of swLanes(s)) {
+          if (!l.blocked) continue;
+          if (swRunningLanes.has(key)) {
+            await swUpdate((x) => { x.lanes[key].forceResume = "skip"; }); // la espera de swNeedHuman lo toma en ≤3 s
+          } else {
+            // el service worker se durmió durante la pausa: se aplica aquí y se retoma
+            await swUpdate((x) => {
+              swApplySkip(x.lanes[key]);
+              x.lanes[key].blocked = "";
+              x.lanes[key].forceResume = "";
+            });
+            void bgLaneLoop(key);
+          }
         }
+        await chrome.notifications.clear("cvgen-sweep-captcha").catch(() => null);
       }
-      sendResponse({ ok: true });
-    });
+      return { ok: true };
+    })().then(sendResponse);
     return true;
   }
   if (msg.type === "CVGEN_BG_SWEEP_STOP") {
@@ -554,10 +704,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === "CVGEN_BG_SWEEP_STATUS") {
-    swState().then((s) => sendResponse({ active: Boolean(s && s.active), stats: s && s.stats, blocked: s && s.blocked,
-      current: s && s.current ? { label: s.current.label, n: s.current.n, total: s.total } : null,
-      progress: s && s.active ? swProgress(s) : null,
-      isSweepTab: Boolean(s && sender.tab && sender.tab.id === s.tabId) }));
+    swState().then((raw) => {
+      const s = swMigrate(raw);
+      const active = Boolean(s && s.active);
+      const myLane = s && sender.tab ? swLanes(s).find(([, l]) => l.tabId === sender.tab.id) : null;
+      const blockedLane = s ? swBlockedLane(s) : null;
+      const p = active ? swProgress(s) : null;
+      sendResponse({
+        active,
+        stats: s && s.stats,
+        // En la pestaña de un sitio: su propio captcha. En la web: el primero que esté pendiente.
+        blocked: myLane ? myLane[1].blocked || "" : blockedLane ? `${blockedLane[1].blocked} (${blockedLane[0]})` : "",
+        current: p && p.current ? { label: p.current.label, n: p.doneTerms + 1, total: p.totalTerms } : null,
+        progress: p,
+        isSweepTab: Boolean(myLane),
+      });
+    });
     return true;
   }
   if (msg.type === "CVGEN_SAVE_SEARCH") {
