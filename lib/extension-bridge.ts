@@ -28,9 +28,9 @@ export async function extensionVersion(): Promise<string | null> {
   return r?.version ?? null;
 }
 
-/** Corre ya tus búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo. */
-export async function runSavedSearchesNow(): Promise<{ ok: boolean; message: string; searches?: number } | null> {
-  const r = await ask("CVGEN_RUN_SAVED", 15000);
+/** Corre ya tus búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo (o solo una, con su id). */
+export async function runSavedSearchesNow(group?: string): Promise<{ ok: boolean; message: string; searches?: number } | null> {
+  const r = await ask("CVGEN_RUN_SAVED", 15000, group ? { group } : {});
   if (!r) return null;
   return { ok: Boolean(r.ok), message: String(r.message ?? ""), searches: typeof r.searches === "number" ? r.searches : undefined };
 }

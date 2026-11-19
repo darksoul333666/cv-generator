@@ -656,12 +656,14 @@ async function swScheduleSaved() {
   }
 }
 
-async function swRunSaved(trigger = "programada") {
+// group: id de una búsqueda guardada para correr solo esa (p. ej. reintentar la que falló).
+async function swRunSaved(trigger = "programada", group = "") {
   let saved = [];
   try {
     // Cada búsqueda guardada × cada término de búsqueda (lo arma el backend).
     const res = await fetch(`${API_BASE}/v1/discovery/saved-searches/runnable`, { credentials: "omit" });
     saved = (await res.json()).items || [];
+    if (group) saved = saved.filter((s) => (s.group || s.url) === group);
   } catch {
     return { ok: false, message: "No hay conexión con el backend (:8000)." };
   }
@@ -674,7 +676,7 @@ async function swRunSaved(trigger = "programada") {
   }
   const searches = saved.map((s) => ({ url: swWidenPostedWindow(s.url, gapSec), label: s.label, pages: s.pages || 1, group: s.group || s.url,
     groupLabel: s.group_label || s.label }));
-  if (!searches.length) return { ok: false, message: "No hay búsquedas guardadas." };
+  if (!searches.length) return { ok: false, message: group ? "Esa búsqueda guardada ya no existe." : "No hay búsquedas guardadas." };
   // Orden al azar: si un sitio se corta por tiempo, la próxima vez no se quedan siempre los mismos
   // términos sin revisar.
   for (let i = searches.length - 1; i > 0; i -= 1) {
@@ -682,7 +684,8 @@ async function swRunSaved(trigger = "programada") {
     [searches[i], searches[j]] = [searches[j], searches[i]];
   }
   const r = await bgSweepStart(searches, { trigger });
-  if (r?.ok !== false) await chrome.storage.local.set({ [SW_LAST_RUN_KEY]: Date.now() }).catch(() => undefined);
+  // Solo una corrida completa cuenta como «la última búsqueda» (la ventana del lunes depende de eso).
+  if (r?.ok !== false && !group) await chrome.storage.local.set({ [SW_LAST_RUN_KEY]: Date.now() }).catch(() => undefined);
   return { ...r, searches: searches.length };
 }
 
@@ -741,7 +744,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg.type === "CVGEN_RUN_SAVED") {
-    swRunSaved("manual")
+    swRunSaved("manual", msg.group ? String(msg.group) : "")
       .then(sendResponse)
       .catch((e) => sendResponse({ ok: false, message: String(e) }));
     return true;

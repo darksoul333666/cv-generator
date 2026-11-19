@@ -22,7 +22,8 @@
     }
     try {
       // Solo se reenvían los datos que cada mensaje necesita.
-      const extra = msg.type === "CVGEN_APPLY_START" ? { cvId: String(msg.cvId || ""), url: String(msg.url || "") } : {};
+      const extra = msg.type === "CVGEN_APPLY_START" ? { cvId: String(msg.cvId || ""), url: String(msg.url || "") }
+        : msg.type === "CVGEN_RUN_SAVED" && msg.group ? { group: String(msg.group) } : {};
       const res = await chrome.runtime.sendMessage({ type: msg.type, ...extra });
       reply(msg.id, { type: `${msg.type}_RESULT`, ...(res || {}) });
     } catch (e) {

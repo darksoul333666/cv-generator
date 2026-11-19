@@ -418,9 +418,9 @@ function SavedSearches() {
     };
   }, [blocked]);
 
-  const runNow = useCallback(async () => {
+  const runNow = useCallback(async (group?: string) => {
     setStatus("Iniciando…");
-    const r = await runSavedSearchesNow();
+    const r = await runSavedSearchesNow(group);
     if (!r) setStatus("No encontré la extensión. Actualízala (0.9.0 o más) y recarga esta página.");
     else setStatus(r.ok ? `Corriendo ${r.searches ?? ""} búsquedas en una pestaña de fondo. Te avisa si hay captcha.` : r.message);
     if (r?.ok) setActive(true);
@@ -531,6 +531,15 @@ function SavedSearches() {
                   </span>
                 );
               })()}
+              <button
+                type="button"
+                onClick={() => void runNow(it.id)}
+                disabled={!ext}
+                title={active ? "Se agrega a la búsqueda que ya está corriendo" : "Corre solo esta búsqueda (con todos sus términos)"}
+                className="rounded-md border border-blue-300 px-2 py-0.5 text-xs text-blue-800 hover:bg-blue-50 disabled:opacity-50"
+              >
+                Correr
+              </button>
               <button
                 type="button"
                 onClick={() =>
