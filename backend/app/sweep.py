@@ -49,8 +49,8 @@ def already_seen(text: str, url: str) -> Optional[str]:
     canon = canonical_url(url)
     last = None
     for e in evaluation_store._events():  # noqa: SLF001
-        if e.get("type") != "evaluation":
-            continue
+        if e.get("type") != "evaluation" or e.get("decision") == "ERROR":
+            continue  # una evaluación que falló (p. ej. sin créditos) no cuenta: se reintenta
         if e.get("content_hash") == h or (canon and canonical_url(e.get("vacancy_url")) == canon):
             last = e.get("decision") or "?"
     return last
@@ -134,7 +134,7 @@ def evaluated_title_keys() -> set[str]:
     """Título+empresa de lo ya evaluado: una misma vacante publicada con otro enlace (p. ej. BairesDev)."""
     keys = set()
     for e in evaluation_store._events():  # noqa: SLF001
-        if e.get("type") == "evaluation":
+        if e.get("type") == "evaluation" and e.get("decision") != "ERROR":
             k = title_company_key(e.get("title"), e.get("company_name") or e.get("company"))
             if k:
                 keys.add(k)
@@ -175,7 +175,7 @@ def known_urls(urls: list[str]) -> set[str]:
     wanted = {canonical_url(u): u for u in urls}
     seen = set()
     for e in evaluation_store._events():  # noqa: SLF001
-        if e.get("type") == "evaluation":
+        if e.get("type") == "evaluation" and e.get("decision") != "ERROR":
             c = canonical_url(e.get("vacancy_url"))
             if c in wanted:
                 seen.add(wanted[c])

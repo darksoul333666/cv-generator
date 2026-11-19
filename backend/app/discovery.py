@@ -826,7 +826,8 @@ def _run(*, max_new: int = DEFAULT_MAX_NEW, dry_run: bool = False, sources: Opti
         get = http_getter(client)
     jobs, fetched = collect(get, cfg, sources)
     s_urls, s_hashes = seen()
-    evaluated = {e.get("content_hash") for e in evaluation_store._events() if e.get("type") == "evaluation"}  # noqa: SLF001
+    evaluated = {e.get("content_hash") for e in evaluation_store._events()  # noqa: SLF001
+                 if e.get("type") == "evaluation" and e.get("decision") != "ERROR"}
     if triage is None and cfg.get("llm_title_triage") and not dry_run and evaluate is None:
         triage = llm_title_triage
     new, counts = select_new(jobs, cfg, seen_urls=s_urls, seen_hashes=s_hashes, evaluated_hashes=evaluated,

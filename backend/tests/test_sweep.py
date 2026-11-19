@@ -170,3 +170,17 @@ def test_blocked_company_is_never_evaluated():
                                                           "vacancy_url": "https://www.linkedin.com/jobs/view/4099999999/",
                                                           "vacancy_text": text, "company_name": "BairesDev"}).json()
     assert r["status"] == "blocked"
+
+
+def test_failed_evaluation_is_not_seen():
+    """Una evaluación que falló (p. ej. sin créditos) no marca la vacante como vista: se reintenta."""
+    from app import evaluation_store
+
+    url = "https://www.linkedin.com/jobs/view/4088888888/"
+    text = "Frontend Developer\nAcme\n\n" + "Descripción de la vacante. " * 20
+    evaluation_store._append({"type": "evaluation", "id": "err1", "content_hash": S.content_hash(text),
+                              "decision": "ERROR", "title": "Frontend Developer", "company_name": "Acme",
+                              "vacancy_url": url})
+    assert S.already_seen(text, url) is None
+    assert S.known_urls([url]) == set()
+    assert "frontend developer|acme" not in S.evaluated_title_keys()
