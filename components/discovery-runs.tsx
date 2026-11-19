@@ -830,7 +830,6 @@ export function DiscoveryRuns() {
 
   const onSearch = useCallback(async () => {
     setError(null);
-    void runSavedSearchesNow(); // también tus búsquedas guardadas (la sección de abajo muestra el avance)
     try {
       const res = await runDiscovery();
       if (res.running) setRunning(true);
@@ -847,7 +846,7 @@ export function DiscoveryRuns() {
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
             Tus búsquedas guardadas corren solas (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Himalayas,
-            Jobicy, Get on Board…) solo cuando pulsas el botón. Cada búsqueda: qué sitios consultó, con qué términos,
+            Jobicy, Get on Board…) solo con «Buscar en APIs». Cada botón lanza solo lo suyo. Cada búsqueda: qué sitios consultó, con qué términos,
             cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. Las aprobadas pasan solas a
             la cola de CVs (las ves en Historial); las de «Revisar» las decides tú. Nunca aplica por ti.
           </p>
@@ -867,7 +866,7 @@ export function DiscoveryRuns() {
             disabled={running}
             className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-60"
           >
-            {running ? "Buscando…" : "Buscar vacantes ahora"}
+            {running ? "Buscando en APIs…" : "Buscar en APIs"}
           </button>
         </div>
       </header>
@@ -889,7 +888,7 @@ export function DiscoveryRuns() {
       {loading ? (
         <p className="text-sm text-zinc-500">Cargando búsquedas…</p>
       ) : runs.length === 0 ? (
-        <p className="text-sm text-zinc-600">Aún no hay búsquedas. Pulsa «Buscar vacantes ahora».</p>
+        <p className="text-sm text-zinc-600">Aún no hay búsquedas.</p>
       ) : (
         <div className="space-y-3">
           {runs.map((run, i) => (

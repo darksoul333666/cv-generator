@@ -435,11 +435,7 @@ export function HistoryWorkbench() {
 
   const onSearch = useCallback(async () => {
     setSearching(true);
-    setSearchNotice("Buscando vacantes… tarda 1–3 minutos.");
-    // Tus búsquedas guardadas de LinkedIn/Indeed/OCC corren en la extensión (pestaña de fondo).
-    void runSavedSearchesNow().then((r) => {
-      if (r?.ok) setNotice(`También se están revisando tus ${r.searches ?? ""} búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo.`);
-    });
+    setSearchNotice("Buscando vacantes en APIs… tarda 1–3 minutos.");
     try {
       const started = await runDiscovery();
       if (!started.started && !started.running) {
@@ -450,6 +446,14 @@ export function HistoryWorkbench() {
       setSearchNotice(e instanceof Error ? e.message : "No se pudo lanzar la búsqueda");
       setSearching(false);
     }
+  }, []);
+
+  // Tus búsquedas guardadas de LinkedIn/Indeed/OCC corren en la extensión (pestaña de fondo).
+  const onSavedSearch = useCallback(async () => {
+    const r = await runSavedSearchesNow();
+    if (!r) setError("No encontré la extensión. Actualízala y recarga esta página.");
+    else if (r.ok) setNotice(`Revisando tus ${r.searches ?? ""} búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo. El avance está en Búsquedas.`);
+    else setError(r.message);
   }, []);
 
   useEffect(() => {
@@ -652,10 +656,18 @@ export function HistoryWorkbench() {
               type="button"
               onClick={() => void onSearch()}
               disabled={searching}
-              title="Busca vacantes nuevas y las evalúa. Las aprobadas pasan solas a la cola de CVs; nunca aplica por ti."
-              className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-60"
+              title="Busca en Himalayas, Jobicy, Get on Board y demás APIs, y evalúa las nuevas. Nunca aplica por ti."
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-60"
             >
-              {searching ? "Buscando…" : "Buscar vacantes ahora"}
+              {searching ? "Buscando en APIs…" : "Buscar en APIs"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSavedSearch()}
+              title="Corre tus búsquedas guardadas de LinkedIn/Indeed/OCC en la extensión y evalúa las nuevas. Nunca aplica por ti."
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600"
+            >
+              Correr búsquedas guardadas
             </button>
           </div>
         </div>
