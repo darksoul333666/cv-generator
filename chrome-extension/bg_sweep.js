@@ -626,11 +626,32 @@ async function swKick() {
 
 // ------------------------------------------------------------------ búsquedas guardadas (automáticas)
 
+const SW_LAST_RUN_KEY = "cvgenSavedLastRun";
+
+function swIsWeekend(d) {
+  return d.getDay() === 0 || d.getDay() === 6;
+}
+
+// Próximo día hábil (lunes a viernes) a las h:05.
+function swNextWeekday(h, now = new Date()) {
+  const when = new Date(now);
+  when.setHours(h, 5, 0, 0);
+  while (when.getTime() <= now.getTime() || swIsWeekend(when)) when.setDate(when.getDate() + 1);
+  return when;
+}
+
+// LinkedIn filtra «publicadas en las últimas N horas» (f_TPR=r<segundos>). Si desde la última búsqueda
+// pasó más tiempo (p. ej. el fin de semana), se amplía para cubrir el hueco. Máximo una semana.
+function swWidenPostedWindow(url, gapSec) {
+  const m = /([?&]f_TPR=r)(\d+)/.exec(url);
+  if (!m || !(gapSec > Number(m[2]))) return url;
+  const sec = Math.min(604800, Math.ceil(gapSec / 3600 + 1) * 3600);
+  return url.replace(m[0], `${m[1]}${sec}`);
+}
+
 async function swScheduleSaved() {
   for (const h of SW_SCHEDULE_HOURS) {
-    const when = new Date();
-    when.setHours(h, 5, 0, 0); // 5 min después de la búsqueda del backend
-    if (when.getTime() <= Date.now()) when.setDate(when.getDate() + 1);
+    const when = swNextWeekday(h);
     await chrome.alarms.create(`${SW_SCHEDULE_PREFIX}${h}`, { when: when.getTime() });
   }
 }
@@ -644,7 +665,14 @@ async function swRunSaved(trigger = "programada") {
   } catch {
     return { ok: false, message: "No hay conexión con el backend (:8000)." };
   }
-  const searches = saved.map((s) => ({ url: s.url, label: s.label, pages: s.pages || 1, group: s.group || s.url,
+  let gapSec = 0;
+  try {
+    const last = (await chrome.storage.local.get(SW_LAST_RUN_KEY))[SW_LAST_RUN_KEY];
+    if (last) gapSec = (Date.now() - last) / 1000;
+  } catch {
+    /* sin dato: se usa la ventana guardada */
+  }
+  const searches = saved.map((s) => ({ url: swWidenPostedWindow(s.url, gapSec), label: s.label, pages: s.pages || 1, group: s.group || s.url,
     groupLabel: s.group_label || s.label }));
   if (!searches.length) return { ok: false, message: "No hay búsquedas guardadas." };
   // Orden al azar: si un sitio se corta por tiempo, la próxima vez no se quedan siempre los mismos
@@ -654,6 +682,7 @@ async function swRunSaved(trigger = "programada") {
     [searches[i], searches[j]] = [searches[j], searches[i]];
   }
   const r = await bgSweepStart(searches, { trigger });
+  if (r?.ok !== false) await chrome.storage.local.set({ [SW_LAST_RUN_KEY]: Date.now() }).catch(() => undefined);
   return { ...r, searches: searches.length };
 }
 
@@ -665,7 +694,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     return;
   }
   if (alarm.name.startsWith(SW_SCHEDULE_PREFIX)) {
-    await swRunSaved();
+    // Solo lunes a viernes (por si una alarma vieja cae en fin de semana).
+    if (!swIsWeekend(new Date())) await swRunSaved();
     await swScheduleSaved();
   }
 });

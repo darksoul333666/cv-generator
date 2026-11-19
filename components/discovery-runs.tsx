@@ -502,7 +502,7 @@ function SavedSearches() {
       ) : null}
       {active && sweep?.active ? <SweepProgressPanel status={sweep} /> : null}
       <p className="mt-1 text-xs text-zinc-500">
-        La extensión las corre sola en una pestaña de fondo a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
+        La extensión las corre sola en una pestaña de fondo de lunes a viernes a las 8:05, 10:05, 12:05, 15:05 y 17:05 (con Chrome
         abierto), una vez por cada término de tu lista. Solo te avisa si aparece un captcha. Para agregar una: abre
         la búsqueda en el sitio con tus filtros (México, remoto, últimas 24 h…) y pulsa «Guardar búsqueda» en el
         panel de la extensión.
@@ -845,7 +845,7 @@ export function DiscoveryRuns() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
-            Tus búsquedas guardadas corren solas (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Himalayas,
+            Tus búsquedas guardadas corren solas de lunes a viernes (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Himalayas,
             Jobicy, Get on Board…) solo con «Buscar en APIs». Cada botón lanza solo lo suyo. Cada búsqueda: qué sitios consultó, con qué términos,
             cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. Las aprobadas pasan solas a
             la cola de CVs (las ves en Historial); las de «Revisar» las decides tú. Nunca aplica por ti.

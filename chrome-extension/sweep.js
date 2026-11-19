@@ -220,7 +220,7 @@
           <select id="pages" aria-label="Páginas por término">
             <option value="1" selected>1 página</option><option value="2">2 páginas</option><option value="3">3 páginas</option>
           </select>
-          <button type="button" id="save" title="Guarda esta búsqueda: la extensión la corre sola en segundo plano a las 8, 10, 12, 15 y 17 h mientras Chrome esté abierto.">Guardar búsqueda</button>
+          <button type="button" id="save" title="Guarda esta búsqueda: la extensión la corre sola en segundo plano de lunes a viernes a las 8, 10, 12, 15 y 17 h mientras Chrome esté abierto.">Guardar búsqueda</button>
           <button type="button" id="start" title="Revisa esta búsqueda en una pestaña de fondo, sin usar la tuya. Solo te avisa si aparece un captcha.">Buscar en segundo plano</button>
           <button type="button" id="stop" hidden>Detener búsqueda</button>
         </div>
@@ -244,7 +244,7 @@
       const all = $("terms").value === "all";
       const r = await chrome.runtime.sendMessage({ type: "CVGEN_SAVE_SEARCH", url: location.href, label: label(),
         pages: Number($("pages").value), allTerms: all });
-      msg(r?.ok ? `Guardada${all ? " con todos tus términos" : ""}: se buscará sola a las 8, 10, 12, 15 y 17 h (con Chrome abierto).` : r?.message || r?.detail || "No se pudo guardar", r?.ok ? "ok" : "warn");
+      msg(r?.ok ? `Guardada${all ? " con todos tus términos" : ""}: se buscará sola de lunes a viernes a las 8, 10, 12, 15 y 17 h (con Chrome abierto).` : r?.message || r?.detail || "No se pudo guardar", r?.ok ? "ok" : "warn");
     });
     $("stop").addEventListener("click", async () => {
       await chrome.runtime.sendMessage({ type: "CVGEN_BG_SWEEP_STOP" });
