@@ -179,7 +179,8 @@
   // LinkedIn: la vacante desde su ficha pública ligera, sin llevar la pestaña a la página completa.
   async function readGuest(id) {
     if (!/^\d{6,}$/.test(String(id || "")) || !api() || !api().linkedinGuestText) return { ok: false, status: 0 };
-    const res = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`, { credentials: "omit" });
+    // Con las cookies de tu sesión (como la propia página). Sin ellas LinkedIn responde 429 desde el navegador.
+    const res = await fetch(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${id}`);
     if (!res.ok) return { ok: false, status: res.status };
     const rec = api().linkedinGuestText(await res.text(), id);
     return rec && rec.text ? { ok: true, text: rec.text } : { ok: false, status: res.status };
