@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Programa la búsqueda de vacantes (modo sombra) una vez al día con launchd.
+# Programa la búsqueda por APIs con launchd. Desinstalada desde 2026-11-19: solo corre con el botón «Buscar vacantes».
 #   ./scripts/discovery-launchd.sh install [HORAS]  # p. ej. 8,10,12,15,17 (por defecto 9)
 #   ./scripts/discovery-launchd.sh uninstall
 #   ./scripts/discovery-launchd.sh status

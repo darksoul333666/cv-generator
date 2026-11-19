@@ -846,7 +846,8 @@ export function DiscoveryRuns() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
-            Cada búsqueda automática (8, 10, 12, 15 y 17 h) o manual: qué sitios consultó, con qué términos,
+            Tus búsquedas guardadas corren solas (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Himalayas,
+            Jobicy, Get on Board…) solo cuando pulsas el botón. Cada búsqueda: qué sitios consultó, con qué términos,
             cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. Las aprobadas pasan solas a
             la cola de CVs (las ves en Historial); las de «Revisar» las decides tú. Nunca aplica por ti.
           </p>
