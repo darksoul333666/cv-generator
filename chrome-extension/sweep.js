@@ -104,7 +104,8 @@
     const p = location.pathname;
     const s = site();
     if (s === "linkedin") return /^\/jobs\/(search|search-results|collections)/.test(p);
-    if (s === "indeed") return /^\/(jobs|q-|empleos)/.test(p) || new URLSearchParams(location.search).has("q");
+    // El inicio de Indeed también cuenta: son las recomendaciones «Empleos para ti».
+    if (s === "indeed") return p === "/" || /^\/(jobs|q-|empleos)/.test(p) || new URLSearchParams(location.search).has("q");
     if (s === "occ") return /^\/empleos\//.test(p);
     return false;
   }
@@ -150,6 +151,17 @@
     }
   }
 
+  const isIndeedHome = () => site() === "indeed" && location.pathname === "/";
+
+  // Inicio de Indeed: «Mostrar más empleos» agrega ~11 recomendaciones a la lista.
+  function moreRecommendations() {
+    const b = [...document.querySelectorAll("button")].find((x) =>
+      /^(mostrar más empleos|ver más empleos|show more jobs)$/i.test((x.innerText || "").trim()));
+    if (!b || b.disabled) return false;
+    b.click();
+    return true;
+  }
+
   // Un paso de scroll de la lista (las tarjetas cargan al bajar).
   function scrollStep() {
     const scrollable = (el) =>
@@ -166,6 +178,8 @@
     else if (msg.type === "CVGEN_SW_SCAN_ONCE") {
       const why = blocker();
       sendResponse(why ? { blocked: why } : { jobs: jobUrls(), cards: jobCards() });
+    } else if (msg.type === "CVGEN_SW_MORE") {
+      sendResponse({ clicked: moreRecommendations() });
     } else if (msg.type === "CVGEN_SW_SCROLL") {
       scrollStep();
       sendResponse({ ok: true });
@@ -252,6 +266,12 @@
       msg("Búsqueda detenida.");
       void refresh();
     });
+    if (isIndeedHome()) {
+      // Las recomendaciones no tienen términos: se corren tal cual.
+      $("terms").value = "one";
+      $("terms").hidden = true;
+      $("pages").title = "Cada página extra pulsa «Mostrar más empleos» (~11 recomendaciones más).";
+    }
     if (isSweepTab) {
       $("start").hidden = true;
       $("save").hidden = true;

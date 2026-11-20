@@ -55,9 +55,20 @@ function swSite(url) {
   return "";
 }
 
+// Inicio de Indeed («Empleos para ti»): recomendaciones personalizadas, sin términos ni paginación.
+function swIsIndeedHome(url) {
+  try {
+    const u = new URL(url);
+    return u.hostname.endsWith("indeed.com") && u.pathname === "/";
+  } catch {
+    return false;
+  }
+}
+
 // URL de la página N (0 = la primera) de una búsqueda.
 function swPageUrl(searchUrl, page) {
   const u = new URL(searchUrl);
+  if (swIsIndeedHome(searchUrl)) return `${u.origin}/`; // las páginas extra se piden con «Mostrar más empleos»
   const site = swSite(searchUrl);
   ["currentJobId", "vjk", "jk"].forEach((k) => u.searchParams.delete(k));
   if (site === "linkedin") u.searchParams.set("start", String(page * PAGE_SIZE.linkedin));
@@ -130,7 +141,7 @@ async function swAsk(tabId, msg, tries = 12) {
 // Las esperas viven aquí (el service worker no se frena); la pestaña solo responde al instante.
 // Indeed y OCC muestran toda la página de resultados de una vez: no hace falta desplazarse. LinkedIn
 // carga la lista conforme bajas: se desplaza hasta que deja de aparecer algo nuevo.
-async function swScan(tabId, site) {
+async function swScan(tabId, site, more = 0) {
   let r = null;
   for (let i = 0; i < 12; i += 1) {
     r = await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 3);
@@ -138,6 +149,21 @@ async function swScan(tabId, site) {
     await swSleep(700);
   }
   if (!r || r.blocked || !(r.jobs && r.jobs.length)) return r || { jobs: [] };
+  // Inicio de Indeed: la página N son N clics en «Mostrar más empleos» (las ya leídas se saltan).
+  for (let i = 0; i < more; i += 1) {
+    const m = await swAsk(tabId, { type: "CVGEN_SW_MORE" }, 1);
+    if (!m || !m.clicked) break;
+    let grew = false;
+    for (let k = 0; k < 10 && !grew; k += 1) {
+      await swSleep(700);
+      const n = await swAsk(tabId, { type: "CVGEN_SW_SCAN_ONCE" }, 1);
+      if (n && n.jobs && n.jobs.length > r.jobs.length) {
+        r = n;
+        grew = true;
+      }
+    }
+    if (!grew) break;
+  }
   if (site !== "linkedin") return r;
   let best = r;
   let still = 0;
@@ -505,7 +531,7 @@ async function bgLaneLoop(key) {
       // Juntar los enlaces de la página de resultados.
       if (!c.jobs) {
         await swGo(lane.tabId, swPageUrl(c.searchUrl, c.page));
-        const scan = await swScan(lane.tabId, c.site);
+        const scan = await swScan(lane.tabId, c.site, swIsIndeedHome(c.searchUrl) ? c.page : 0);
         if (scan && scan.blocked) {
           if (!(await swNeedHuman(key, scan.blocked))) break;
           continue; // vuelve a escanear ya resuelto
@@ -729,7 +755,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       const group = { group: msg.url, groupLabel: msg.label || "Búsqueda de esta página" };
       let searches = [{ url: msg.url, label: msg.label || "", pages: msg.pages || 1, ...group }];
-      if (msg.allTerms) {
+      if (msg.allTerms && !swIsIndeedHome(msg.url)) {
         try {
           const r = await swPost("/v1/discovery/expand", { url: msg.url, pages: msg.pages || 1 });
           if (r.items && r.items.length) searches = r.items.map((it) => ({ ...it, ...group }));

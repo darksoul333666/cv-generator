@@ -24,8 +24,16 @@ def canonical_url(url: Optional[str]) -> str:
     return link[2] if link else (url or "")
 
 
+def is_indeed_home(url: str) -> bool:
+    """El inicio de Indeed («Empleos para ti»): recomendaciones personalizadas, sin términos de búsqueda."""
+    u = urlparse(url or "")
+    return u.netloc.lower().endswith("indeed.com") and u.path in ("", "/")
+
+
 def search_keys(site: str, search_url: str) -> list[str]:
     """Lo que buscaste en esa página: palabras clave y lugar."""
+    if site == "indeed" and is_indeed_home(search_url):
+        return ["recomendados para ti"]
     u = urlparse(search_url or "")
     q = parse_qs(u.query)
     keys: list[str] = []
@@ -233,6 +241,10 @@ def save_search(url: str, label: str = "", pages: int = 1, expand: bool = True) 
     if site not in SITE_NAMES:
         raise ValueError("Solo búsquedas de LinkedIn, Indeed u OCC")
     norm = normalize_search_url(url)
+    if is_indeed_home(url):
+        # Las recomendaciones no llevan términos: se corre tal cual, sin parámetros.
+        u = urlparse(url)
+        norm, expand = f"{u.scheme}://{u.netloc}/", False
     items = saved_searches()
     keys = search_keys(site, norm)
     for it in items:
@@ -320,6 +332,8 @@ def with_keyword(url: str, keyword: str) -> str:
 
 def expand(url: str, pages: int = 1, terms: Optional[list[str]] = None) -> list[dict[str, Any]]:
     site = site_of(url)
+    if is_indeed_home(url):
+        return [{"url": url, "label": "Indeed · recomendados para ti", "pages": pages}]
     return [{"url": with_keyword(url, kw), "label": f"{SITE_NAMES.get(site, site)} · {kw}", "keyword": kw,
              "pages": pages} for kw in (terms or keywords())]
 
