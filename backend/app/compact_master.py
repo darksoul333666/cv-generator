@@ -526,7 +526,7 @@ def build_compact_profile(raw: dict) -> dict:
             "This profile is the ONLY source of truth about the candidate.",
             "If a company, title, date, metric or project is not listed here, it does not exist.",
             "Do not invent companies, titles, dates, metrics, or projects.",
-            "You MAY add technologies from the job description that are not in skill_inventory to the skills and keywords lists only. Never claim them inside an experience bullet.",
+            "Never add technologies that are not in skill_inventory: not to skills, keywords, summary or bullets. The system tells the candidate what the job asks for and the profile lacks.",
             "A skill in skill_inventory may appear in SKILLS, not automatically in EXPERIENCE.",
             "An experience bullet may only use responsibilities, achievements, technologies and metrics listed for that job.",
             "Do not attribute a metric to a project unless metrics[].project names that project.",
@@ -638,6 +638,8 @@ def _evidence_detail(ach: dict) -> dict:
     for key in ("before", "after"):
         if isinstance(raw.get(key), dict) and raw[key].get("value") is not None:
             out[key] = {"value": raw[key]["value"], "unit": raw[key].get("unit") or ""}
+    if raw.get("distinctMeasurement"):
+        out["distinct"] = True  # la misma cifra en otro empleo es otra medición, confirmada
     return out
 
 

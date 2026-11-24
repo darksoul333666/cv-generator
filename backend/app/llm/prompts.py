@@ -29,9 +29,13 @@ def tailor_writing_rules() -> str:
         "into the language requested for that CV. A sentence in the wrong language makes the CV invalid. "
         "Company names stay exactly as in the master profile.\n"
         "summary: 3 or 4 lines, 50 to 70 words, plain and readable. First sentence: years_experience as a whole "
-        "number plus (7.2 is 7+ years) and the target role. Name at most 6 of the vacancy's main technologies "
-        "(say iOS and Android when the job is mobile). Include one real result, preferably a before_after "
-        "('from 8 s to 3 s'). No lists of concepts in parentheses, no buzzword chains "
+        "number plus (7.2 is 7+ years) and what the candidate really is, taken from the positions they held "
+        "(e.g. 'Full Stack engineer focused on React and Node.js'). Do not copy the job title into the summary "
+        "('7+ years as <job title>') unless that exact role is in positions. Then say what the candidate "
+        "has built that is closest to this job, in concrete terms (products, domains, systems). Name at most "
+        "6 of the vacancy's main technologies, and only ones in the master profile "
+        "(say iOS and Android when the job is mobile). Include one real result: the achievement most related "
+        "to this job, not the same headline metric every time. No lists of concepts in parentheses, no buzzword chains "
         "(resilient, regulated, DLQ, idempotency…): those belong in skills.\n"
         "experience: most recent job first. Include every employer from the last 6 years. "
         "Omit an employer that ended more than 6 years ago unless that job's technologies match the vacancy.\n"
@@ -68,9 +72,9 @@ def tailor_writing_rules() -> str:
         "In Spanish, percentages are 35% (never the English word percent, and never 35.0). "
         "Use del/de la/de los only when grammar needs them "
         "(del estado, de la UX, de los tiempos). Keep más de 7 años, pasarelas de pago, consumo de APIs.\n"
-        "You MAY add technologies from the job description that are not in the master profile "
-        "(C#, .NET, Azure, Terraform, HIPAA, etc.) to skills, keywords and the summary (as part of the stack the "
-        "candidate works with). Experience bullets use only "
+        "Never add technologies from the job description that are not in the master profile "
+        "(C#, .NET, Azure, Terraform, HIPAA, etc.): not to skills, keywords, summary or bullets. The system "
+        "tells the candidate which ones are missing. Experience bullets use only "
         "that job's responsibilities, achievements, technologies and metrics: a bullet that claims a "
         "technology or number the profile does not list for that job is discarded. "
         "Do not invent employers, dates, clients or numbers. Do not attach a metric to a project unless the "
@@ -121,8 +125,8 @@ def _equivalents_block(equivalents: list[dict]) -> str:
         return ""
     return (
         "STACK EQUIVALENTS FOR THIS JOB (the job asks for vacancy_tech; the candidate's real experience is "
-        "your_experience). Highlight that real experience first. In skills, keywords and summary you may name "
-        "vacancy_tech. In an experience bullet, write the real technology and you may name vacancy_tech only as "
+        "your_experience). Highlight that real experience first. Do not put vacancy_tech in skills, keywords or the summary. "
+        "In an experience bullet, write the real technology and you may name vacancy_tech only as "
         "an equivalence next to it (e.g. 'with NestJS, using ASP.NET Core-style dependency injection'). Never "
         "state that a past job was built with vacancy_tech.\n"
         f"{json.dumps(equivalents, ensure_ascii=False, separators=(',', ':'))}\n\n"
@@ -175,7 +179,7 @@ maximizando claridad y alineación, pero SIN INVENTAR hechos no verificables (no
 
 Reglas:
 - Mantén company/role/period EXACTOS tal cual; solo puedes mejorar bullets (re-escritura) y añadir bullets nuevos SI los marcas como [VALIDAR].
-- Puedes ajustar summary, title y stack. Tecnologías de la vacante que no estén en el CV/maestro SÍ se pueden agregar (el candidato cubre stacks adyacentes). Educación y certificaciones no se reescriben: salen fijas del perfil maestro.
+- Puedes ajustar summary, title y stack. Nunca agregues tecnologías de la vacante que no estén en el CV/maestro (ni en skills, ni en el resumen, ni en bullets). Educación y certificaciones no se reescriben: salen fijas del perfil maestro.
 - Campo title (titular bajo el nombre): cuando haya oferta, reescríbelo para alinearlo al TÍTULO DEL PUESTO de la vacante en redacción, orden de palabras y mayúsculas/minúsculas lo más fiel posible al anuncio (ej.: «Frontend Senior», «Senior Frontend», «Senior Frontend Developer»), siempre que encaje con el nivel y dominio reales del candidato según su experiencia; no subas de nivel (no inventes «Principal»/«Staff» si no está sustentado). Si la oferta usa varias formas, elige la del encabezado o la más repetida.
 - Idioma: todo el CV (summary, title, bullets, skills) en el mismo idioma de la vacante. No mezcles español e inglés. En español, los porcentajes van como 35% (nunca la palabra inglesa percent).
 - Español natural: usa del / de la / de los / de las solo cuando el sustantivo lo pide (manejo del estado, reducción de los tiempos, desarrollo de una aplicación). No sustituyas todo «de» por «del»: «más de 7 años», «pasarelas de pago», «consumo de APIs» se quedan con «de». Frases claras; evita cadenas de «de».

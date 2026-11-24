@@ -127,6 +127,21 @@ def _verification_notes(report: dict) -> list[str]:
                 f"{item['company']}: el bullet «{item['bullet']}» usa una cifra sin decir cómo se logró "
                 f"(según tu perfil: {item['how']})."
             )
+    missing = report.get("missing_skills") or []
+    if missing:
+        notes.append(
+            f"La vacante pide {', '.join(missing)}, que no están en tu perfil: no se pusieron en el CV. "
+            "Si sí los has usado, agrégalos al perfil con evidencia y regenera."
+        )
+    if report.get("summary_dropped"):
+        notes.append(f"Quité del resumen {', '.join(report['summary_dropped'])}: no están en tu perfil.")
+    for pair, companies in report.get("repeated_metrics") or []:
+        notes.append(
+            f"La misma mejora ({pair}) aparece en {' y '.join(companies)}. Un reclutador la puede leer como "
+            "copiada: deja una sola o confirma en el perfil que son dos mediciones distintas."
+        )
+    if report.get("summary_equivalence_removed"):
+        notes.append("Quité del resumen notas de equivalencia («-equivalent», «-style»): eran instrucciones, no texto del CV.")
     for problem in report.get("summary_claims") or []:
         notes.append(f"Revisar {problem}.")
     language = report.get("language") or {}

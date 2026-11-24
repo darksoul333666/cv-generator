@@ -28,10 +28,16 @@ from ..locale_util import (
     polish_experience_title,
 )
 from ..models import CvDocument, ExperienceItem
-from ..skill_stack import build_stack_from_master, stack_to_tech_skills, vacancy_skill_keywords
+from ..skill_stack import (
+    _clean_overlay_name,
+    build_stack_from_master,
+    missing_vacancy_skills,
+    stack_to_tech_skills,
+    vacancy_skill_keywords,
+)
 from .cv_roles import _company_index, _norm, _ordered_keys, _pick_position, role_families, target_family
 from .cv_facts import _anchor_ym, _is_stale, _matches_vacancy, _years_before
-from .cv_claims import _strip_methodology, _trim_unbacked_how, _unbacked_tokens, _vacancy_only_terms
+from .cv_claims import repeated_before_after, _drop_terms, _looks_like_tech, _strip_equivalence, _strip_methodology, _trim_unbacked_how, _unbacked_tokens, _vacancy_only_terms
 from .cv_years import _title_case_level, _years_phrase, shown_years
 from .cv_bullets import _all_tools, _bullets_for_job
 from .cv_projects import _freelance_projects
@@ -44,6 +50,19 @@ from .cv_passes import (
     _summary_problems,
     _verification_notes,
 )
+
+
+def _confirmed_distinct(master: dict) -> set[str]:
+    """Mejoras «8 s → 3 s» que el usuario confirmó como mediciones distintas en cada empleo."""
+    from ..compact_master import metric_text
+
+    out: set[str] = set()
+    for job in master.get("experience") or []:
+        for ach in job.get("achievements") or []:
+            detail = ach.get("detail") or {}
+            if detail.get("distinct") and detail.get("before") and detail.get("after"):
+                out.add(f"{metric_text(detail['before'])} → {metric_text(detail['after'])}".lower())
+    return out
 
 
 def _build_cv(
@@ -71,6 +90,14 @@ def _build_cv(
         for term in row["vacancy_tech"]:
             if term not in vacancy_only:
                 vacancy_only.append(term)
+    # Skills: solo las del perfil. Lo que la vacante pide y el perfil no tiene no entra al
+    # bloque de skills ni a las keywords. Se avisa (y se quita del resumen) solo cuando ni
+    # siquiera aparece en el texto del perfil, para no marcar «CloudWatch» o «Debugging».
+    not_in_inventory = missing_vacancy_skills(master, overlay + vacancy_only)
+    blocked = {_norm(n) for n in not_in_inventory}
+    backed_overlay = [t for t in overlay if _norm(_clean_overlay_name(t)) not in blocked]
+    unknown = {_norm(t) for t in _vacancy_only_terms(not_in_inventory, master)}
+    missing_skills = [t for t in not_in_inventory if _norm(t) in unknown]
     rejected: list[dict] = []
     weak: list[dict] = []
     unverified_dates: list[dict] = []
@@ -205,11 +232,13 @@ def _build_cv(
     if summary_trimmed:
         weak.append({"company": "Resumen", "bullet": summary, "how": "", "trimmed": trimmed_summary})
         summary = trimmed_summary
-    stack = build_stack_from_master(master, vacancy_text, overlay=overlay)
+    summary, summary_dropped = _drop_terms(summary, [t for t in missing_skills if _looks_like_tech(t)])
+    summary, equivalence_removed = _strip_equivalence(summary)
+    stack = build_stack_from_master(master, vacancy_text, overlay=backed_overlay)
     stack_labels = _stack_labels(stack, locale)
     keywords = [
         str(item)
-        for item in (vacancy_skill_keywords(master, vacancy_text, overlay) or base.keywords)
+        for item in (vacancy_skill_keywords(master, vacancy_text, backed_overlay) or base.keywords)
         if str(item).strip()
     ]
 
@@ -295,6 +324,14 @@ def _build_cv(
         "summary_claims": _summary_problems(summary, master),
         "language": language_report,
         "quality": quality,
+        "missing_skills": missing_skills,
+        "summary_dropped": summary_dropped,
+        "summary_equivalence_removed": equivalence_removed,
+        "repeated_metrics": [
+            item
+            for item in repeated_before_after([(job.company, job.bullets) for job in experience])
+            if item[0] not in _confirmed_distinct(master)
+        ],
     }
     report["notes"] = _verification_notes(report)
 

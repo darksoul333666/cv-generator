@@ -181,9 +181,12 @@ def test_net_named_as_equivalent_is_kept_but_never_as_substitute(master):
     assert not any(b.startswith("Built REST APIs with .NET") for b in bullets)
     assert any("NestJS" in b and "ASP.NET Core" in b for b in bullets)
     assert any(".NET" in r["reason"] for r in report["rejected_claims"])
-    # En skills y resumen sí aparece.
-    assert ".NET" in cv.stack.backend and "C#" in cv.stack.backend
-    assert ".NET" in cv.summary
+    # Sin .NET en el perfil, no entra a skills: va a notas.
+    assert ".NET" not in cv.stack.backend and "C#" not in cv.stack.backend
+    assert {".NET", "C#"} <= set(report["missing_skills"])
+    # Tampoco en el resumen: se quita sin romper la enumeración y se avisa.
+    assert cv.summary == "Backend engineer with Node.js and NestJS."
+    assert ".NET" in report["summary_dropped"]
     assert any("with .NET" in r["bullet"] for r in report["rejected_claims"])  # sin pegar «with.NET»
 
 

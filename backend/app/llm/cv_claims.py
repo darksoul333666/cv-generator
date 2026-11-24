@@ -426,3 +426,106 @@ def _strip_methodology(text: str, tools: list[str]) -> str:
     cleaned = _METHOD_CLAUSE.sub(repl, text or "")
     cleaned = re.sub(r"\s+([.,;])(?=\s|$)", r"\1", cleaned)  # no pegar « .NET»
     return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+# --- Resumen: tecnologías que el perfil no respalda ------------------------------------------
+
+_CONJ = r"(?:and|y|e|&|or|o)"
+
+
+def _term_re(term: str) -> str:
+    return rf"(?<![\w#+]){re.escape(term)}(?![\w#+])"
+
+
+def _drop_terms(text: str, terms: list[str]) -> tuple[str, list[str]]:
+    """Quita del texto las tecnologías de ``terms`` sin romper la enumeración.
+
+    «with Node.js, NestJS and .NET» → «with Node.js and NestJS». Si el término no está en una
+    lista, se quita la oración entera (siempre que quede otra). Devuelve (texto, términos quitados).
+    """
+    dropped: list[str] = []
+    for term in sorted({t for t in terms if t}, key=len, reverse=True):
+        t = _term_re(term)
+        if not re.search(t, text, re.IGNORECASE):
+            continue
+        dropped.append(term)
+        # «…, X and T» → «…, X» y la coma anterior pasa a ser la conjunción.
+        paren = re.sub(rf"\s*\(\s*{t}\s*\)", "", text, count=1, flags=re.IGNORECASE)
+        if paren == text:  # «AWS/Azure» → «AWS»
+            paren = re.sub(rf"/\s*{t}|{t}\s*/", "", text, count=1, flags=re.IGNORECASE)
+        if paren != text:
+            text = paren
+            continue
+        m = re.search(rf"\s+({_CONJ})\s+{t}", text, re.IGNORECASE)
+        if m:
+            conj = m.group(1)
+            head, tail = text[: m.start()], text[m.end():]
+            clause_start = max(head.rfind("."), head.rfind(";"), head.rfind(":"))
+            comma = head.rfind(", ")
+            if comma > clause_start and comma >= len(head) - 60:
+                head = f"{head[:comma]} {conj} {head[comma + 2:]}"
+            text = head + tail
+            continue
+        new = re.sub(rf"\s*,\s*{t}", "", text, count=1, flags=re.IGNORECASE)
+        if new == text:
+            new = re.sub(rf"{t}\s*(?:,\s*|\s+{_CONJ}\s+)", "", text, count=1, flags=re.IGNORECASE)
+        if new == text:
+            sentences = re.split(r"(?<=[.!?])\s+", text)
+            kept = [s for s in sentences if not re.search(t, s, re.IGNORECASE)]
+            new = " ".join(kept) if kept and len(kept) < len(sentences) else text
+            if new == text:
+                dropped.pop()
+        text = new
+    text = re.sub(r"\(\s*\)", "", text)
+    text = re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
+    return text, dropped
+
+
+_EQUIV_RES = (
+    # «…, with experience equivalent to Go for backend services.» → se va la cláusula entera.
+    re.compile(r"[,;]\s*[^,.;]*\bequivalen\w*\s+(?:to|a|al)\b[^,.;]*", re.IGNORECASE),
+    re.compile(r"\b[^,.;]*\bequivalen\w*\s+(?:to|a|al)\b[^,.;]*[,;]\s*", re.IGNORECASE),
+    re.compile(r"\s*\([^()]*\bequivalen\w*[^()]*\)", re.IGNORECASE),  # «(ASP.NET equivalent)»
+    re.compile(r"\s*,?\s*\b(?:or|o)\s+(?:an?\s+)?equivalen\w*\b", re.IGNORECASE),  # «Spring or equivalent»
+    re.compile(r"(?<=[\w.#+])[- ](?:equivalents?|equivalentes?|equivalence)\b", re.IGNORECASE),  # «NestJS-equivalents»
+    re.compile(r"(?<=\w)-(?:style|tipo)\b", re.IGNORECASE),  # «Forward Deployed Engineer-style»
+)
+
+
+def _strip_equivalence(text: str) -> tuple[str, bool]:
+    """Quita las notas de equivalencia del resumen: son del prompt, no del CV."""
+    before = text
+    for pattern in _EQUIV_RES:
+        text = pattern.sub("", text)
+    text = re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
+    return text, text != before
+
+
+_BEFORE_AFTER_RE = re.compile(
+    r"\b(?:from|de)\s+(\d+(?:[.,]\d+)?\s*[a-záéíóú]+)\s+(?:to|a)\s+(\d+(?:[.,]\d+)?\s*[a-záéíóú]+)",
+    re.IGNORECASE,
+)
+
+
+def repeated_before_after(jobs: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]]:
+    """La misma mejora «de 8 s a 3 s» en dos empleos distintos: un reclutador la lee como copiada."""
+    seen: dict[str, list[str]] = {}
+    for company, bullets in jobs:
+        for bullet in bullets:
+            for before, after in _BEFORE_AFTER_RE.findall(bullet):
+                key = f"{' '.join(before.split())} → {' '.join(after.split())}".lower()
+                if company not in seen.setdefault(key, []):
+                    seen[key].append(company)
+    return [(key, companies) for key, companies in seen.items() if len(companies) > 1]
+
+
+def _looks_like_tech(term: str) -> bool:
+    """«Power BI», «WCAG», «OAuth2», «.NET»: nombre de producto. «Debugging», «microservicios»: no.
+
+    Solo los nombres de producto se quitan del resumen; un concepto puede estar dicho de otra
+    forma en el perfil (en español, por ejemplo) y quitarlo rompería una frase válida.
+    """
+    t = term.strip()
+    return bool(re.search(r"[A-Z].*[A-Z]|\d|[.#+]", t[1:] if t[:1].isupper() else t)) or bool(
+        re.fullmatch(r"[A-Z]{2,}s?", t)
+    )

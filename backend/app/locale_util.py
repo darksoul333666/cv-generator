@@ -418,6 +418,7 @@ def localize_cv_wording(text: str, locale: Locale) -> str:
 _SKILL_PHRASES_EN = {
     "virtualización de tablas": "Table virtualization",
     "virtualizacion de tablas": "Table virtualization",
+    "ecosistema sap": "SAP ecosystem",
 }
 
 

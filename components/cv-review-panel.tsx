@@ -46,9 +46,15 @@ export function CvReviewPanel({ review }: { review: CvReview }) {
           <p className="text-sm font-semibold">
             Palabras clave: {cov.matched.length} de {total} ({cov.percent}%)
           </p>
+          {cov.experience_percent != null ? (
+            <p className="mt-0.5">
+              {`Respaldadas en tu experiencia: ${cov.in_experience?.length ?? 0} de ${total} (${cov.experience_percent}%)`}
+            </p>
+          ) : null}
           {cov.missing.length ? (
             <p className="mt-1">
-              <span className="font-medium">Faltan:</span> {cov.missing.join(", ")}
+              <span className="font-medium">Faltan (no están en tu perfil o en el CV):</span>{" "}
+              {cov.missing.join(", ")}
             </p>
           ) : (
             <p className="mt-1">El CV incluye todas las palabras clave detectadas.</p>

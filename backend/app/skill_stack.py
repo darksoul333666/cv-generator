@@ -772,16 +772,42 @@ def _dedupe_spellings(rows: list[list[str]]) -> list[list[str]]:
     return out
 
 
+def _unversioned(text: str) -> str:
+    """«OAuth 2.0» / «OAuth2» → «oauth»: la versión no cambia la skill."""
+    return re.sub(r"\d+$", "", _compact(re.sub(r"\.0\b", "", _norm(text))))
+
+
 def _in_inventory(name: str, inventory: set[str], aliases: dict[str, list[str]]) -> bool:
     lookup = _alias_lookup(aliases)
     compact_inventory = {_compact(n) for n in inventory}
-    items = _inner_items(name) or [name]
-    return all(
-        _norm(item) in inventory
-        or lookup.get(_norm(item)) in inventory
-        or _compact(item) in compact_inventory
-        for item in items
-    )
+    unversioned = {_unversioned(n) for n in inventory}
+    no_js = {re.sub(r"js$", "", c) for c in compact_inventory}
+    first_words = {n.split()[0] for n in inventory if len(n.split()) > 1}
+
+    def known(item: str) -> bool:
+        key = _norm(item)
+        compact = _compact(item)
+        return (
+            key in inventory
+            or lookup.get(key) in inventory
+            or compact in compact_inventory
+            or _unversioned(item) in unversioned
+            # «React.js» / «ReactJS» cuando el perfil dice «React».
+            or (len(compact) > 4 and re.sub(r"js$", "", compact) in no_js)
+            # «CloudWatch», «S3» cuando el perfil dice «AWS CloudWatch», «AWS S3».
+            or f"aws {key}" in inventory
+            # «AWS» cuando el perfil tiene «AWS Lambda», «AWS S3»…: la marca paraguas sí está.
+            or (" " not in key and key in first_words and len(key) >= 3)
+        )
+
+    if known(name):
+        return True
+    items = _inner_items(name)
+    if not items:
+        return False
+    # «AWS (S3, EC2)»: cuenta si están la marca de fuera y cada pieza de dentro.
+    outer = name.split("(", 1)[0].strip()
+    return (not outer or known(outer)) and all(known(item) for item in items)
 
 
 def missing_vacancy_skills(master: dict, overlay: Optional[Iterable[str]]) -> list[str]:

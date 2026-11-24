@@ -208,6 +208,26 @@ def protected_in(text: str, protected: Iterable[str], *, collapse: bool = True) 
     return {t for t in found if not any(t != o and t.lower() in o.lower() for o in found)}
 
 
+# Términos del perfil que son lenguaje común, no nombres propios: una traducción correcta los
+# cambia («payments» → «pagos»). Se aceptan sus equivalentes en vez de exigir la palabra literal.
+_TRANSLATABLE: dict[str, tuple[str, ...]] = {
+    "payments": ("pagos", "pago"),
+    "pagos": ("payments", "payment"),
+    "ai": ("ia", "inteligencia artificial"),
+    "ia": ("ai", "artificial intelligence"),
+    "queues": ("colas", "cola"),
+    "colas": ("queues", "queue"),
+    "caching": ("caché", "cache"),
+    "lazy loading": ("carga diferida", "carga perezosa"),
+    "observabilidad": ("observability",),
+    "observability": ("observabilidad",),
+    "machine learning": ("aprendizaje automático",),
+    "web scraping": ("scraping", "extracción web"),
+    "vector databases": ("bases de datos vectoriales", "vectoriales"),
+    "webhooks": ("webhook",),
+}
+
+
 def translation_problem(
     source: str, candidate: str, locale: str, protected: Iterable[str]
 ) -> Optional[str]:
@@ -224,7 +244,11 @@ def translation_problem(
     added_numbers = _numbers(cand) - _numbers(source)
     if added_numbers:
         return f"numbers_added={sorted(added_numbers.elements())}"
-    missing_terms = {t for t in protected_in(source, protected) if t.lower() not in cand.lower()}
+    missing_terms = {
+        t for t in protected_in(source, protected)
+        if t.lower() not in cand.lower()
+        and not any(alt in cand.lower() for alt in _TRANSLATABLE.get(t.lower(), ()))
+    }
     if missing_terms:
         return f"terms_missing={sorted(missing_terms)}"
     if len(source) >= 40:

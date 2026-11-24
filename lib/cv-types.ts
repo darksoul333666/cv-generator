@@ -150,6 +150,9 @@ export type CvReview = {
     matched: string[];
     missing: string[];
     percent: number | null;
+    /** Palabras clave que respalda un bullet o proyecto, no solo la lista de skills. */
+    in_experience?: string[];
+    experience_percent?: number | null;
   };
 };
 

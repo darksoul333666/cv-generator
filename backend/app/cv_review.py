@@ -49,28 +49,41 @@ def _vacancy_terms(master: dict, vacancy_text: str, model_keywords: Iterable[str
     return terms[:MAX_TERMS]
 
 
-def _cv_text(cv: CvDocument) -> str:
-    parts: list[str] = [cv.title, cv.summary]
+def _experience_text(cv: CvDocument) -> str:
+    """Bullets y proyectos: donde una tecnología queda respaldada por un hecho, no solo listada."""
+    parts: list[str] = []
     for job in cv.experience:
-        parts.append(job.role)
         parts.extend(job.bullets)
     for project in cv.projects:
         parts.extend([project.name, project.line, project.stack])
-    parts.extend(str(v) for v in cv.stack.model_dump().values())
     return _norm(" \n ".join(p for p in parts if p))
+
+
+def _cv_text(cv: CvDocument) -> str:
+    parts: list[str] = [cv.title, cv.summary]
+    parts.extend(job.role for job in cv.experience)
+    parts.extend(str(v) for v in cv.stack.model_dump().values())
+    return _norm(" \n ".join(p for p in parts if p)) + " \n " + _experience_text(cv)
 
 
 def keyword_coverage(
     cv: CvDocument, master: dict, vacancy_text: str, model_keywords: Optional[Iterable[str]] = None
 ) -> dict:
-    """{"matched": [...], "missing": [...], "percent": 0–100 | None}."""
+    """{"matched", "missing", "percent", "in_experience", "experience_percent"}.
+
+    ``percent`` es lo que ve un ATS (la palabra está en el CV). ``experience_percent`` es lo que
+    ve una persona: de las palabras clave, cuántas respalda un bullet o un proyecto y no solo la
+    lista de skills.
+    """
     terms = _vacancy_terms(master, vacancy_text, model_keywords or [])
     if not terms:
-        return {"matched": [], "missing": [], "percent": None}
+        return {"matched": [], "missing": [], "percent": None, "in_experience": [], "experience_percent": None}
     aliases = _alias_index(master)
     text = _cv_text(cv)
+    experience = _experience_text(cv)
     matched: list[str] = []
     missing: list[str] = []
+    in_experience: list[str] = []
     for term in terms:
         # Un ATS compara texto: si la vacante dice «NodeJS», «Node.js» en el CV no cuenta.
         spelled = vacancy_spelling(term, aliases, vacancy_text)
@@ -82,7 +95,16 @@ def keyword_coverage(
         if label in matched or label in missing:
             continue
         (matched if hit else missing).append(label)
-    return {"matched": matched, "missing": missing, "percent": round(100 * len(matched) / len(terms))}
+        if hit and _in_vacancy(term, experience, aliases):
+            in_experience.append(label)
+    total = len(matched) + len(missing)
+    return {
+        "matched": matched,
+        "missing": missing,
+        "percent": round(100 * len(matched) / total),
+        "in_experience": in_experience,
+        "experience_percent": round(100 * len(in_experience) / total),
+    }
 
 
 def build_review(report: dict) -> dict[str, Any]:
@@ -97,5 +119,6 @@ def build_review(report: dict) -> dict[str, Any]:
         "quality_errors": quality.get("errors", 0),
         "quality_warnings": quality.get("warnings", 0),
         "quality_issues": issues[:12],
-        "coverage": report.get("coverage") or {"matched": [], "missing": [], "percent": None},
+        "coverage": report.get("coverage")
+        or {"matched": [], "missing": [], "percent": None, "in_experience": [], "experience_percent": None},
     }

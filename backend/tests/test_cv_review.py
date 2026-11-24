@@ -36,7 +36,7 @@ def test_coverage_lists_matched_and_missing_terms(master):
 
 def test_no_vacancy_means_no_coverage(master):
     cov = keyword_coverage(CvDocument(id="x", name="x", email=""), master, "", [])
-    assert cov == {"matched": [], "missing": [], "percent": None}
+    assert cov["percent"] is None and cov["experience_percent"] is None
 
 
 def test_build_cv_attaches_review(master):
@@ -45,6 +45,9 @@ def test_build_cv_attaches_review(master):
     cv, report = _build_cv(data, CvDocument(id="b", name="x", email=""), master, "en", VACANCY)
     review = report["review"]
     assert review["quality_score"] is not None
-    # Las tecnologías de la vacante que el modelo pone en skills cuentan como cubiertas.
-    assert {"React Native", "Kubernetes"} <= set(review["coverage"]["matched"])
+    assert "React Native" in review["coverage"]["matched"]
+    # Kubernetes no está en el perfil: no entra al CV, se avisa en notas y no cuenta como cubierta.
+    assert "Kubernetes" not in review["coverage"]["matched"]
+    assert "Kubernetes" in report["missing_skills"]
+    assert any("Kubernetes" in n for n in report["notes"])
     assert build_review({}) ["coverage"]["percent"] is None
