@@ -11,7 +11,7 @@ El repo trae un perfil de ejemplo. **Antes de generar un CV hay que reemplazarlo
 ### Requisitos
 
 - [Node.js](https://nodejs.org/) 20 o superior (`node -v`)
-- [npm](https://docs.npmjs.com/) (viene con Node)
+- [pnpm](https://pnpm.io/) 10 (`corepack enable`, o `npm i -g pnpm@10.34.9`)
 - **Python 3.11 o 3.12**. Python 3.9 también instala las dependencias. **Python 3.14 no**: `pydantic` no compila ahí. En macOS, `python3` de Homebrew puede ser 3.14; usa el del sistema o uno instalado aparte:
 
 ```bash
@@ -28,7 +28,7 @@ python3 --version
 ```bash
 git clone <url-del-repo>
 cd cv-generator
-npm install
+pnpm install
 ```
 
 ### 2. Entorno de Python del backend
@@ -108,7 +108,7 @@ Para arrancarlos por separado:
 cd backend && .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 # terminal 2, en la raíz
-npm run dev
+pnpm dev
 ```
 
 ### 5. Perfilar el CV a tu expertise
