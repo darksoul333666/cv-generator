@@ -6,6 +6,7 @@ import {
   getDiscoveryStatus,
   listDiscoveryRuns,
   runDiscovery,
+  retryDiscoveryErrors,
   listEmailLeads,
   listSavedSearches,
   deleteSavedSearch,
@@ -51,6 +52,7 @@ const SOURCE_NAMES: Record<string, string> = {
   ashby: "Ashby",
   jobicy: "Jobicy",
   himalayas: "Himalayas",
+  talenteca: "Talenteca",
 };
 
 const TRIGGER: Record<string, string> = {
@@ -63,7 +65,7 @@ const TRIGGER: Record<string, string> = {
 const FUNNEL: { key: string; label: (days: number) => string }[] = [
   { key: "titulo_fuera_de_perfil", label: () => "Puesto fuera de tu perfil (Java, .NET, datos, ventas…)" },
   { key: "ubicacion_sin_mexico", label: () => "Ubicación que no incluye México (USA Only, Chile…)" },
-  { key: "vieja", label: (d) => `Publicadas hace más de ${d} días (Himalayas: 30, sin las expiradas)` },
+  { key: "vieja", label: (d) => `Publicadas hace más de ${d} días (Himalayas y Talenteca: 30, sin las expiradas)` },
   { key: "empresa_bloqueada", label: () => "Empresas bloqueadas (BairesDev): se descartan sin abrir" },
   { key: "repetida", label: () => "Repetidas: mismo puesto y empresa con otro enlace (no se abrieron)" },
   { key: "ya_vista", label: () => "Ya vistas en búsquedas anteriores" },
@@ -291,7 +293,9 @@ function ItemRow({ item: initial }: { item: DiscoveryItem }) {
               </span>
             ) : null}
           </summary>
-          {item.rescored && typeof item.original_fit_score === "number" ? (
+          {item.retried ? (
+            <p className="mt-1 text-[11px] text-zinc-500">Reintentada: la primera evaluación falló.</p>
+          ) : item.rescored && typeof item.original_fit_score === "number" ? (
             <p className="mt-1 text-[11px] text-zinc-500">
               Re-evaluada con tu perfil actualizado (antes: {item.original_fit_score.toFixed(1)}).
             </p>
@@ -651,7 +655,56 @@ function EmailLeads() {
   );
 }
 
-function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
+function RetryErrors({ run, onDone }: { run: DiscoverySummary; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const failed = (run.items || []).filter((it) => it.decision === "ERROR").length;
+  if (!failed && !msg) return null;
+  const retry = async () => {
+    if (!run.started) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await retryDiscoveryErrors(run.started);
+      const parts = Object.entries(r.decisions)
+        .filter(([d]) => d !== "ERROR")
+        .map(([d, n]) => `${n} ${(DECISION[d] || { label: d }).label.toLowerCase()}`);
+      let text = r.retried ? `Reintenté ${r.retried}.` : "No quedaba nada que reintentar.";
+      if (parts.length) text += ` Resultado: ${parts.join(", ")}.`;
+      if (r.queued) text += ` ${r.queued} pasaron a la cola de CVs.`;
+      if (r.still_failing) text += ` ${r.still_failing} siguen fallando: revisa la API key del LLM o tus créditos.`;
+      setMsg({ ok: !r.still_failing, text });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {failed ? (
+        <button
+          type="button"
+          onClick={() => void retry()}
+          disabled={busy}
+          className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100 disabled:opacity-60"
+        >
+          {busy
+            ? `Reevaluando ${failed}… (~${Math.max(1, Math.ceil(failed / 4))} min)`
+            : `Reintentar ${failed} con error`}
+        </button>
+      ) : null}
+      {msg ? (
+        <span className={`text-xs ${msg.ok ? "text-teal-800" : "text-red-800"}`} role="status">
+          {msg.text}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function RunCard({ run, open, onChanged }: { run: DiscoverySummary; open: boolean; onChanged: () => void }) {
   const fetched = totalFetched(run);
   const days = run.max_age_days ?? 14;
   const detailed = Boolean(run.searched);
@@ -772,6 +825,7 @@ function RunCard({ run, open }: { run: DiscoverySummary; open: boolean }) {
           <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500">
             Vacantes evaluadas ({run.evaluated})
           </h3>
+          <RetryErrors run={run} onDone={onChanged} />
           {run.items?.length ? (
             <ul>
               {[...run.items]
@@ -854,7 +908,7 @@ export function DiscoveryRuns() {
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Búsquedas</h1>
           <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
-            Tus búsquedas guardadas corren solas de lunes a viernes (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Himalayas,
+            Tus búsquedas guardadas corren solas de lunes a viernes (8, 10, 12, 15 y 17 h) en la extensión; las de APIs (Talenteca,
             Jobicy, Get on Board…) solo con «Buscar en APIs». Cada botón lanza solo lo suyo. Cada búsqueda: qué sitios consultó, con qué términos,
             cuántas vacantes descartó antes del evaluador y cómo evaluó las nuevas. Las aprobadas pasan solas a
             la cola de CVs (las ves en Historial); las de «Revisar» las decides tú. Nunca aplica por ti.
@@ -901,7 +955,7 @@ export function DiscoveryRuns() {
       ) : (
         <div className="space-y-3">
           {runs.map((run, i) => (
-            <RunCard key={`${run.started}-${i}`} run={run} open={page === 0 && i === 0} />
+            <RunCard key={`${run.started}-${i}`} run={run} open={page === 0 && i === 0} onChanged={() => void refresh()} />
           ))}
           {total > PAGE_SIZE ? (
             <nav className="flex items-center justify-between gap-3 pt-2 text-sm" aria-label="Páginas de búsquedas">

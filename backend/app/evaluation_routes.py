@@ -65,11 +65,13 @@ def evaluate_and_store_sync(
     use_cache: bool = True,
     extract=None,
     llm_meta: Optional[dict] = None,
+    retry_of: Optional[str] = None,
 ) -> dict[str, Any]:
+    """``retry_of``: id de una evaluación que falló. Siempre guarda una nueva que la reemplaza en la búsqueda."""
     h = content_hash(vacancy_text)
     result = None
     if use_cache:
-        cached = evaluation_store.find_cached(h, SCORING_VERSION)
+        cached = None if retry_of else evaluation_store.find_cached(h, SCORING_VERSION)
         if cached:
             return {**cached, "cached": True}
         # Mismo prompt de extracción, otra versión de puntaje: se re-puntúa sin llamar al LLM.
@@ -85,6 +87,8 @@ def evaluate_and_store_sync(
         if extract is None:
             extract, llm_meta = default_extractor()
         result = evaluate_text(vacancy_text, _master(), extract, llm_meta=llm_meta)
+    if retry_of:
+        result["rescored_from"] = retry_of
     saved = evaluation_store.save_evaluation(
         result,
         source=source,

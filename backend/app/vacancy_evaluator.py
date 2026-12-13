@@ -47,7 +47,14 @@ from pydantic import BaseModel, Field
 # entre lecturas y no son una decisión estable (decisión del usuario, 2026-11-13).
 # fit-v10: en «X (Y)» cuenta X o cualquiera de Y («Sass (SCSS)», «Frameworks (React, Vue)»).
 # fit-v11: fundamentos de Linux (Ubuntu, bash…), «AI-assisted coding» ≈ Cursor/Claude Code, Electron.
-SCORING_VERSION = "fit-v11"
+# fit-v14: seis carriles. Backend con Node o FastAPI; fuera Ionic, Vue sin React/Angular y Full Stack con
+# stack ajeno (.NET, Java, PHP…).
+# fit-v13: G6_carril también rechaza «Head de…», «Directora», «Jefa» (antes solo «Head of»).
+# fit-v12: G6_carril. Solo cuatro carriles: frontend, fullstack (Node o Python), móvil (React Native,
+# Ionic), IA de producto y backend Node (NestJS, AdonisJS; respaldado por UffPay). Liderazgo
+# (Staff, Principal, Manager), plataforma/infra, datos/ML/QA y otros stacks (Java, .NET,
+# PHP/Laravel, Go, backend puro en Python…) se rechazan (decisión del usuario, 2026-11-24).
+SCORING_VERSION = "fit-v14"
 # Versión del prompt de extracción. Cambiarla obliga a volver a llamar al LLM; cambiar solo
 # SCORING_VERSION permite re-puntuar con la extracción guardada, sin LLM.
 EXTRACTOR_VERSION = "ext-v2"
@@ -651,7 +658,97 @@ def apply_gates(facts: dict[str, Any], view: ProfileView) -> list[dict[str, str]
                           f"Obligatorio sin alternativa aceptable: {', '.join(req['any_of'])}", req["quote"])
         break
     gates.append(tech_gate or _gate("G5_tecnologia", "PASS", "Sin tecnología obligatoria no profesional"))
+    if load_policy(view.master).get("lanes", True):
+        gates.append(lane_gate(facts))
     return gates
+
+
+# --------------------------------------------------------------------------- carriles
+
+_LANE_LEAD = re.compile(r"\b(principal|staff|engineering manager|manager|head|director|directora|vp|vice president|"
+                        r"cto|gerente|jefe|jefa|coordinador de ingenieria)\b")
+_LANE_PLATFORM = re.compile(r"\b(platform|plataforma|sre|site reliability|devops|devsecops|infrastructure|"
+                            r"infraestructura|cloud engineer|cloud architect|network|redes|soporte|support|helpdesk)\b")
+_LANE_DATA = re.compile(r"\b(data scientist|cientifico de datos|data engineer|ingeniero de datos|data analyst|"
+                        r"analista de datos|machine learning|ml engineer|mlops|research|investigacion|qa|"
+                        r"quality assurance|tester|sdet|test automation|pruebas|bi developer|business intelligence)\b")
+_LANE_OTHER_STACK = re.compile(
+    r"(\bjava\b|\.net\b|\bdotnet\b|\bc#|\bphp\b|\blaravel\b|\bruby\b|\brails\b|\bgolang\b|"
+    r"\bgo (?:developer|engineer)\b|\belixir\b|\bscala\b|\bkotlin\b|\bswift\b|\bios (?:developer|engineer)\b|"
+    r"\bandroid (?:developer|engineer)\b|\bsalesforce\b|\bsap\b|\babap\b|\bwordpress\b|\bdrupal\b|"
+    r"\bmagento\b|\bshopify\b|\bunity\b|c\+\+|\brust\b|\bcobol\b|\bpower bi\b|\brpa\b|\bservicenow\b|"
+    r"\bodoo\b|\bdelphi\b|\bflutter\b)"
+)
+_LANE_FRONT_OTHER = re.compile(r"\b(vue(?:\.?js)?|nuxt|svelte|ember)\b")
+_LANE_ARCHITECT = re.compile(r"\b(architect|arquitect[oa])\b")
+_LANE_WORDS = re.compile(r"\b(front ?end|front-end|react|angular|next\.?js|full[ -]?stack|mobile|movil|"
+                         r"react native|ionic|javascript|typescript|node)\b")
+_LANE_AI = re.compile(r"(\bai\b|\bia\b|\bllm|genai|generative|inteligencia artificial|\bagent)")
+_LANE_PYTHON = re.compile(r"\b(python|django|flask|fastapi)\b")
+_LANE_BACKEND = re.compile(r"\b(back ?end|back-end)\b")
+_LANE_FULLSTACK = re.compile(r"full[ -]?stack")
+_LANE_MOBILE = re.compile(r"react native|mobile|movil")
+_LANE_NODE = ("node", "nest", "typescript", "javascript", "express", "adonis")
+
+
+def lane_gate(facts: dict[str, Any]) -> dict[str, str]:
+    """G6_carril: la vacante cae en uno de tus carriles o no se gasta un CV en ella.
+
+    Carriles (2026-12-02): frontend Angular, frontend React, React Native, full stack TypeScript, IA de
+    producto y líder técnico, más backend con NestJS, Express, AdonisJS o FastAPI.
+    """
+    title = facts.get("title") or {}
+    t = _fold(title.get("value") or "") if title.get("status") == "verified" else ""
+    quote = title.get("quote", "") if t else ""
+    family = (facts.get("role_family") or {}).get("value")
+    if not t:
+        return _gate("G6_carril", "PASS", "Sin título verificado: lo decide el puntaje")
+    m = _LANE_LEAD.search(t)
+    if m:
+        return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: liderazgo o gestión («{m.group(0)}»)", quote)
+    m = _LANE_PLATFORM.search(t)
+    # «Coordinador de Plataforma del Cliente (Full Stack - NestJS & Next.js)»: «plataforma» es el producto, no el rol.
+    if m and not (m.group(0) in {"plataforma", "platform"} and re.search(r"full[ -]?stack|nest|next|react|angular", t)):
+        return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: plataforma o infraestructura («{m.group(0)}»)",
+                     quote)
+    m = _LANE_DATA.search(t)
+    if m and not _LANE_AI.search(t):
+        return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: datos, ML o QA («{m.group(0)}»)", quote)
+    m = _LANE_OTHER_STACK.search(t)
+    # «Full Stack (.NET / C#)» también queda fuera: el stack ajeno es el principal. Solo se salva un
+    # título móvil que acepta React Native («Flutter / React Native»).
+    if m and not re.search(r"react native", t):
+        return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: otro stack («{m.group(0)}»)", quote)
+    m = _LANE_FRONT_OTHER.search(t)
+    if m and not re.search(r"\b(react|angular|next)", t):
+        return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: framework sin experiencia («{m.group(0)}»)", quote)
+    if re.search(r"\bionic\b", t) and not re.search(r"react native|full[ -]?stack", t):
+        return _gate("G6_carril", "REJECT", "Fuera de tus carriles: Ionic", quote)
+    if _LANE_ARCHITECT.search(t) and not _LANE_WORDS.search(t):
+        return _gate("G6_carril", "REJECT", "Fuera de tus carriles: arquitectura", quote)
+    if _LANE_AI.search(t):
+        return _gate("G6_carril", "PASS", "Carril IA de producto", quote)
+    fullstack = bool(_LANE_FULLSTACK.search(t)) or family == "fullstack"
+    mandatory = " ".join(
+        _fold(a) for r in facts.get("tech_requirements") or [] if r.get("requirement") == "mandatory"
+        for a in r.get("any_of") or []
+    )
+    if _LANE_PYTHON.search(t) and not fullstack:
+        # Backend Python: solo con FastAPI (lo usaste en Steren y en el KYC de UffPay); Django o Flask no.
+        if "fastapi" in t or ("fastapi" in mandatory and not re.search(r"django|flask", mandatory + " " + t)):
+            return _gate("G6_carril", "PASS", "Carril backend Python (FastAPI)", quote)
+        return _gate("G6_carril", "REJECT", "Fuera de tus carriles: backend Python sin FastAPI", quote)
+    if (_LANE_BACKEND.search(t) and not fullstack) or (family == "backend" and not _LANE_WORDS.search(t)):
+        if any(n in mandatory for n in _LANE_NODE):
+            return _gate("G6_carril", "PASS", "Carril backend Node", quote)
+        if "fastapi" in mandatory:
+            return _gate("G6_carril", "PASS", "Carril backend Python (FastAPI)", quote)
+        return _gate("G6_carril", "REJECT", "Fuera de tus carriles: backend en otro stack", quote)
+    if _LANE_MOBILE.search(t):
+        return _gate("G6_carril", "PASS", "Carril móvil", quote)
+    if fullstack:
+        return _gate("G6_carril", "PASS", "Carril fullstack", quote)
+    return _gate("G6_carril", "PASS", "Carril frontend" if family == "frontend" else "Título genérico: lo decide el puntaje", quote)
 
 
 # --------------------------------------------------------------------------- puntaje
@@ -1056,6 +1153,7 @@ _GATE_PLAIN = {
     "G0_vacante_activa": "no es una vacante abierta (listado de talento)",
     "G1_modalidad": "la modalidad", "G2_alcance_remoto": "el país del remoto",
     "G3_hibrido": "la ubicación del híbrido", "G4_ingles": "el inglés", "G5_tecnologia": "la tecnología",
+    "G6_carril": "el tipo de puesto (carril)",
 }
 
 
@@ -1119,6 +1217,22 @@ def _losses(result: dict[str, Any]) -> list[tuple[float, str]]:
     return sorted(out, key=lambda x: -x[0])
 
 
+def _error_cause(error: str) -> str:
+    """El motivo en palabras, sin copiar el mensaje del proveedor (puede traer datos de la cuenta)."""
+    e = error.lower()
+    if "expired" in e or "401" in e or "invalid_api_key" in e or "incorrect api key" in e:
+        return ": la API key venció o no es válida"
+    if "insufficient_quota" in e or "billing" in e or "credit" in e:
+        return ": sin créditos en la cuenta del LLM"
+    if "429" in e or "rate" in e:
+        return ": límite de peticiones; reintenta en unos minutos"
+    if "timeout" in e or "timed out" in e:
+        return ": no respondió a tiempo"
+    if any(c in e for c in (" 500", " 502", " 503", " 529", "overloaded")):
+        return ": el proveedor estaba caído"
+    return ""
+
+
 def explain(result: dict[str, Any]) -> str:
     """Por qué se aprueba o se rechaza, en lenguaje claro. Solo lee el resultado guardado."""
     decision = result.get("decision")
@@ -1135,7 +1249,7 @@ def explain(result: dict[str, Any]) -> str:
     if decision == DECISION_INSUFFICIENT:
         return "No se evaluó: el texto de la vacante es demasiado corto."
     if decision == DECISION_ERROR:
-        return "No se pudo evaluar (error del LLM)."
+        return "No se pudo evaluar (error del LLM" + _error_cause(str(result.get("error") or "")) + ")."
     if decision == DECISION_REJECTED_GATE:
         return "Se rechaza por un requisito que no cumples, sin importar el puntaje. " + " · ".join(cite(g) for g in rejects)
     if decision == DECISION_REJECTED_SCORE:

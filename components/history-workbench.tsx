@@ -656,7 +656,7 @@ export function HistoryWorkbench() {
               type="button"
               onClick={() => void onSearch()}
               disabled={searching}
-              title="Busca en Himalayas, Jobicy, Get on Board y demás APIs, y evalúa las nuevas. Nunca aplica por ti."
+              title="Busca en Talenteca, Jobicy, Get on Board y demás APIs, y evalúa las nuevas. Nunca aplica por ti."
               className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-60"
             >
               {searching ? "Buscando en APIs…" : "Buscar en APIs"}

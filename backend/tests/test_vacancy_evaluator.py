@@ -891,3 +891,47 @@ def test_fit_v11_fundamentals(master, name, base):
     without = {**master, "skills": {"frontend": ["React"]}, "experience": [], "projects": []}
     assert _credit(name, build_profile_view(with_base))[0] == 1.0
     assert _credit(name, build_profile_view(without))[0] < 1.0
+
+
+# --- G6_carril: solo tus cuatro carriles -------------------------------------------------------
+
+def _lane(title, family="unspecified", mandatory=()):
+    from app.vacancy_evaluator import lane_gate
+
+    facts = {
+        "title": {"value": title, "quote": title, "status": "verified"},
+        "role_family": {"value": family},
+        "tech_requirements": [{"requirement": "mandatory", "any_of": list(mandatory)}] if mandatory else [],
+    }
+    return lane_gate(facts)["result"]
+
+
+def test_lane_rejects_out_of_lane_titles():
+    for title in ("Staff Software Engineer", "Senior Principal Platform Engineer", "Engineering Manager - FDE MX",
+                  "Senior Laravel developer", "Developer Java", "Senior Automation Tester in JavaScript",
+                  "Desarrollador Python", "Senior Software Engineer .NET / C#",
+                  "Head de Ingeniería de Soluciones", "Head of Engineering", "Directora de Tecnología",
+                  "Full Stack Developer (.NET / C#)", "Senior Vue Developer", "Desarrollador Ionic",
+                  "Senior Python Developer (Django)"):
+        assert _lane(title) == "REJECT", title
+
+
+def test_lane_keeps_your_lanes():
+    for title in ("Senior Frontend Engineer", "Senior Python Full-Stack Developer (Next.js, React, AWS)",
+                  "Desarrollador React Native Senior", "AI Engineer (LLM, RAG)", "Angular Developer",
+                  "Full-Stack Software Engineer (React + Python)", "Mobile App Developer (Flutter / React Native)",
+                  "Senior Backend Engineer (FastAPI)", "Tech Lead Fullstack Engineer"):
+        assert _lane(title) == "PASS", title
+
+
+def test_lane_node_backend_is_a_lane():
+    assert _lane("Backend NestJs Developer (LATAM)", "backend", ["Node.js", "NestJS"]) == "PASS"
+    assert _lane("Backend Developer (Senior)", "backend", ["Go"]) == "REJECT"
+
+
+def test_error_explains_the_cause():
+    from app.vacancy_evaluator import explain
+
+    expired = {"decision": "ERROR", "error": 'HTTPStatusError: 401 {"code": "expired_secret_key"}'}
+    assert explain(expired) == "No se pudo evaluar (error del LLM: la API key venció o no es válida)."
+    assert explain({"decision": "ERROR"}) == "No se pudo evaluar (error del LLM)."

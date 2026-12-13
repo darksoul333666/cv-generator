@@ -509,6 +509,8 @@ export type DiscoveryItem = {
   gaps?: SkillGap[];
   /** Se volvió a puntuar después (p. ej. agregaste tecnologías a tu perfil). */
   rescored?: boolean;
+  /** Falló la primera evaluación (p. ej. el LLM no respondió) y se reintentó. */
+  retried?: boolean;
   original_decision?: string;
   original_fit_score?: number | null;
 };
@@ -589,6 +591,24 @@ export async function listDiscoveryRuns(
 ): Promise<{ running: boolean; runs: DiscoverySummary[]; total: number }> {
   const res = await fetch(`${apiBase()}/v1/discovery/runs?limit=${limit}&offset=${offset}`, { method: "GET" });
   if (!res.ok) throw new Error("No se pudieron cargar las búsquedas");
+  return res.json();
+}
+
+export type RetryErrorsResult = {
+  retried: number;
+  decisions: Record<string, number>;
+  still_failing: number;
+  queued: number;
+};
+
+/** Vuelve a evaluar las vacantes de una búsqueda que quedaron en «Error». Tarda ~1 minuto por cada 4. */
+export async function retryDiscoveryErrors(started: string): Promise<RetryErrorsResult> {
+  const res = await fetch(`${apiBase()}/v1/discovery/runs/retry-errors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ started }),
+  });
+  if (!res.ok) throw new Error("No se pudo reintentar la evaluación");
   return res.json();
 }
 

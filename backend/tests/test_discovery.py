@@ -363,3 +363,101 @@ def test_disabled_sources_are_not_queried():
     _, stats = D.collect(get, cfg)
     assert "himalayas" not in stats and not any("himalayas" in u for u in asked)
     assert "himalayas" in D.DEFAULT_CONFIG["disabled_sources"]
+    assert "wwr" in D.DEFAULT_CONFIG["disabled_sources"]
+
+
+def test_wwr_is_not_queried_by_default():
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        return {"jobs": []}
+
+    cfg = {**D.DEFAULT_CONFIG, "jobicy_geos": [], "jobicy_tags": []}
+    for name in ("getonbrd_queries", "remotive_categories", "greenhouse", "lever", "ashby"):
+        cfg[name] = []
+    cfg["remoteok"] = False
+    _, stats = D.collect(get, cfg)
+    assert "wwr" not in stats and not any("weworkremotely" in u for u in asked)
+
+
+def test_retry_errors_replaces_failed_evaluations():
+    from app import evaluation_store
+
+    started = "2026-11-30T14:05:02+00:00"
+    evaluation_store._append({"type": "evaluation", "id": "bad", "content_hash": "h1", "source": "sweep",
+                              "decision": "ERROR", "vacancy_url": "https://x/1", "vacancy_text": "Frontend React",
+                              "created_at": started})
+    evaluation_store._append({"type": "evaluation", "id": "ok", "content_hash": "h2", "source": "sweep",
+                              "decision": "REVIEW", "vacancy_url": "https://x/2", "vacancy_text": "Otra",
+                              "created_at": started})
+    items = [{"title": "", "source": "linkedin", "url": "https://x/1", "decision": "ERROR", "evaluation_id": "bad"},
+             {"title": "Otra", "source": "linkedin", "url": "https://x/2", "decision": "REVIEW", "evaluation_id": "ok"}]
+    D.RUNS_PATH.write_text(json.dumps({"started": started, "finished": started, "evaluated": 2,
+                                       "decisions": {"ERROR": 1, "REVIEW": 1}, "items": items}) + "\n")
+    calls = []
+
+    def evaluate(text, **kw):
+        calls.append((text, kw["retry_of"]))
+        ev = {"type": "evaluation", "id": "new", "content_hash": "h1", "source": "sweep", "decision": "ADMITTED",
+              "fit_score": 88.0, "title": "Frontend Developer", "rescored_from": kw["retry_of"],
+              "vacancy_url": kw["vacancy_url"], "vacancy_text": text, "created_at": started}
+        evaluation_store._append(ev)
+        return ev
+
+    res = D.retry_errors(started, evaluate=evaluate)
+    assert calls == [("Frontend React", "bad")]  # solo la que falló
+    assert res["retried"] == 1 and res["decisions"] == {"ADMITTED": 1} and len(res["admitted"]) == 1
+    run = D.recent_runs(1)[0]
+    fixed = next(it for it in run["items"] if it["url"] == "https://x/1")
+    assert fixed["decision"] == "ADMITTED" and fixed["retried"] and fixed["title"] == "Frontend Developer"
+    assert run["decisions"] == {"ADMITTED": 1, "REVIEW": 1}
+    assert D.retry_errors(started, evaluate=evaluate)["retried"] == 0  # ya no queda nada que reintentar
+    with pytest.raises(KeyError):
+        D.retry_errors("no-existe", evaluate=evaluate)
+
+
+def _talenteca_page(results, total_pages=0):
+    payload = {"status": "ok", "payload": {"search_response": {"job_ads_results": {
+        "total": len(results), "total_pages": total_pages, "results": results}}}}
+    return ("<html><script class=\"tk\">window._tk_tamarin_job_ad_search_initial_payload = "
+            + json.dumps(payload, ensure_ascii=False) + ";</script></html>")
+
+
+def _talenteca_ad(i, **kw):
+    ad = {"id": f"ad{i}", "title": "Fullstack Developer (React Native)", "company_name": "Direx",
+          "location": "Remoto (Home Office)", "country": "México", "salary_as_text": "50000",
+          "skills": ["React Native", "Node.js"], "published_at": str(int(NOW.timestamp() * 1000)),
+          "job_ad_url": f"https://www.talenteca.com/anuncio?j_id=ad{i}&from_search=true",
+          "description_html_safe": "<p>Buscamos dev con <strong>React Native</strong></p><ul><li>TypeScript</li></ul>",
+          "is_active": True}
+    ad.update(kw)
+    return ad
+
+
+def test_talenteca_reads_the_embedded_results_and_pages(monkeypatch):
+    monkeypatch.setattr(D.time, "sleep", lambda s: None)
+    base = "https://www.talenteca.com/empleos-de-tecnologia-internet?wt=Remoto"
+    pages = {base + "&page=2": _talenteca_page([_talenteca_ad(3)], 2),
+             base: _talenteca_page([_talenteca_ad(1), _talenteca_ad(2, is_active=False)], 2)}
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        return pages[url]
+
+    jobs = D.fetch_talenteca(get, {"talenteca_pages": [base], "talenteca_max_pages": 5})
+    assert asked == [base, base + "&page=2"]
+    assert [j.url for j in jobs] == ["https://www.talenteca.com/anuncio?j_id=ad1",
+                                     "https://www.talenteca.com/anuncio?j_id=ad3"]
+    j = jobs[0]
+    assert (j.source, j.title, j.company) == ("talenteca", "Fullstack Developer (React Native)", "Direx")
+    assert j.location == "Remoto (Home Office), México" and not D.location_excluded(j)
+    assert "Modalidad: 100% remoto" in j.text and "Habilidades: React Native, Node.js" in j.text
+    assert "- TypeScript" in j.text
+    assert j.published.startswith(NOW.date().isoformat())
+
+
+def test_talenteca_without_payload_returns_nothing():
+    assert D.talenteca_results("<html>sin resultados</html>") == ([], 0)
+    assert D.fetch_talenteca(lambda url: "<html></html>", {"talenteca_pages": ["https://www.talenteca.com/x"]}) == []

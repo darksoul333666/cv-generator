@@ -1,7 +1,7 @@
 """Búsqueda de vacantes en modo sombra.
 
 Solo fuentes que publican sus vacantes para consumo automático (API o RSS públicos):
-Get on Board, Remotive, RemoteOK, We Work Remotely y los tableros públicos de Greenhouse,
+Get on Board, Remotive, RemoteOK, Jobicy y los tableros públicos de Greenhouse,
 Lever y Ashby de las empresas listadas en ``discovery_sources.json``. Nada de scraping de
 páginas, evasión de CAPTCHAs ni sitios que lo prohíben (LinkedIn, OCC, Indeed).
 
@@ -63,16 +63,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "jobicy_geos": ["mexico", "latam"],
     # Himalayas desactivada: para postular desde su sitio pide suscripción de pago y su API no da el
     # enlace directo de la empresa (decisión del usuario, 2026-11-16). El código se conserva.
-    "disabled_sources": ["himalayas"],
+    # We Work Remotely desactivada: cobra por postularse (decisión del usuario, 2026-11-25).
+    "disabled_sources": ["himalayas", "wwr"],
     "himalayas_queries": ["react", "angular", "frontend", "full stack", "node", "typescript", "react native", "next.js",
                           "javascript", "vue", "nestjs", "software engineer"],
     # Himalayas ordena por fecha (sort=recent): se pagina hasta llegar a vacantes más viejas que max_age_days.
     "himalayas_max_pages": 6,
     "himalayas_pause_seconds": 2.0,
     # Fuentes que dicen cuándo expira la vacante: se aceptan más viejas porque las expiradas ya se descartan.
-    "max_age_days_by_source": {"himalayas": 30},
+    "max_age_days_by_source": {"himalayas": 30, "talenteca": 30},
     "jobicy_tags": ["react", "typescript", "node", "javascript", "frontend"],
     "himalayas_country": "Mexico",
+    # Talenteca (bolsa mexicana): la página de resultados trae cada vacante completa en un JSON embebido.
+    # Tecnología / Internet + Remoto es lo que te queda; las búsquedas por palabra traen casi nada.
+    "talenteca_pages": ["https://www.talenteca.com/empleos-de-tecnologia-internet?wt=Remoto"],
+    "talenteca_max_pages": 5,
     # Red de seguridad: un LLM revisa los TÍTULOS que las reglas descartan (1 llamada por búsqueda).
     "llm_title_triage": True,
     # Las ADMITTED pasan solas a la cola de CVs del backend (como «Generar CV»). Nunca se aplica a nada.
@@ -380,10 +385,66 @@ def fetch_himalayas(get: Getter, cfg: dict) -> list[Job]:
     return list(jobs.values())
 
 
+_TALENTECA_PAYLOAD = re.compile(r"window\._tk_tamarin_job_ad_search_initial_payload\s*=\s*")
+
+
+def talenteca_results(html: str) -> tuple[list[dict[str, Any]], int]:
+    """Las vacantes y el total de páginas del JSON que Talenteca embebe en su página de resultados."""
+    m = _TALENTECA_PAYLOAD.search(html or "")
+    if not m:
+        return [], 0
+    data, _ = json.JSONDecoder().raw_decode(html[m.end():])
+    res = (((data.get("payload") or {}).get("search_response") or {}).get("job_ads_results") or {})
+    return [r for r in res.get("results") or [] if isinstance(r, dict)], int(res.get("total_pages") or 0)
+
+
+def _talenteca_job(r: dict[str, Any]) -> Optional[Job]:
+    if r.get("is_active") is False or not r.get("job_ad_url"):
+        return None
+    title = (r.get("title") or r.get("position") or "").strip()
+    company = (r.get("official_company_name_or_default") or r.get("company_name") or "").strip()
+    raw_loc = (r.get("location") or "").strip()
+    remote = bool(re.search(r"remoto|home office", raw_loc, re.IGNORECASE))
+    country = r.get("country") or "México"
+    loc = f"{raw_loc}, {country}" if raw_loc and country.lower() not in raw_loc.lower() else (raw_loc or country)
+    extra = ["Modalidad: 100% remoto" if remote else
+             ("Modalidad: Híbrido" if re.search(r"h[ií]brido", raw_loc, re.IGNORECASE) else "Modalidad: Presencial")]
+    if r.get("salary_as_text"):
+        extra.append(f"Sueldo publicado: {r['salary_as_text']}")
+    if r.get("desired_experience_level"):
+        extra.append(f"Experiencia: {r['desired_experience_level']}")
+    skills = [x for x in r.get("skills") or [] if isinstance(x, str)]
+    if skills:
+        extra.append("Habilidades: " + ", ".join(skills))
+    body = html_to_text(r.get("description_html_safe") or "") or (r.get("description_plain_text") or "")
+    pub = r.get("published_at")
+    published = _iso(int(pub) / 1000) if str(pub or "").isdigit() else _iso(pub)
+    url = r["job_ad_url"].split("&")[0]
+    return Job("talenteca", str(r.get("id") or url), url, title, company, loc, published,
+               compose(title, company, loc, body, extra))
+
+
+def fetch_talenteca(get: Getter, cfg: dict) -> list[Job]:
+    jobs: dict[str, Job] = {}
+    for base in cfg.get("talenteca_pages", []):
+        page, pages = 1, 1
+        while page <= min(pages, int(cfg.get("talenteca_max_pages", 5))):
+            url = base if page == 1 else f"{base}{'&' if '?' in base else '?'}page={page}"
+            results, total_pages = talenteca_results(get(url))
+            for r in results:
+                j = _talenteca_job(r)
+                if j:
+                    jobs[j.url] = j
+            pages = max(total_pages, 1)
+            page += 1
+            time.sleep(1)
+    return list(jobs.values())
+
+
 FETCHERS: dict[str, Callable[[Getter, dict], list[Job]]] = {
     "getonbrd": fetch_getonbrd, "remotive": fetch_remotive, "remoteok": fetch_remoteok, "wwr": fetch_wwr,
     "greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
-    "jobicy": fetch_jobicy, "himalayas": fetch_himalayas,
+    "jobicy": fetch_jobicy, "himalayas": fetch_himalayas, "talenteca": fetch_talenteca,
 }
 
 
@@ -399,6 +460,7 @@ SOURCE_INFO: dict[str, dict[str, str]] = {
     "ashby": {"name": "Ashby", "site": "https://jobs.ashbyhq.com", "kind": "Tablero público por empresa"},
     "jobicy": {"name": "Jobicy", "site": "https://jobicy.com", "kind": "API pública (región, desarrollo)"},
     "himalayas": {"name": "Himalayas", "site": "https://himalayas.app", "kind": "API pública (búsqueda + país)"},
+    "talenteca": {"name": "Talenteca", "site": "https://www.talenteca.com", "kind": "Página de resultados (categoría + remoto)"},
 }
 
 
@@ -415,6 +477,7 @@ def search_keys(cfg: dict) -> dict[str, list[str]]:
         "jobicy": [f"región: {g}" for g in cfg.get("jobicy_geos", [])]
                   + [f"tag: {t}" for t in cfg.get("jobicy_tags", [])],
         "himalayas": [f"{q} · {cfg.get('himalayas_country', 'Mexico')}" for q in cfg.get("himalayas_queries", [])],
+        "talenteca": list(cfg.get("talenteca_pages", [])),
     }
 
 
@@ -455,7 +518,9 @@ def http_getter(client: httpx.Client) -> Getter:
     def get(url: str) -> Any:
         r = client.get(url)
         r.raise_for_status()
-        return r.text if url.endswith(".rss") else r.json()
+        if url.endswith(".rss") or "talenteca.com" in url:
+            return r.text  # RSS y la página HTML de Talenteca
+        return r.json()
     return get
 
 
@@ -799,13 +864,63 @@ def _with_details(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 it.update(original_decision=it.get("decision"), original_fit_score=it.get("fit_score"),
                           decision=ev.get("decision"), fit_score=ev.get("fit_score"), evaluation_id=eid,
                           rescored=True)
+                if it["original_decision"] == "ERROR":
+                    it["retried"] = True
+                if not it.get("title"):
+                    it["title"] = ev.get("title") or ""
                 it.pop("why", None)
             try:
                 it.setdefault("why", explain(ev))
                 it["gaps"] = gaps(ev)
             except Exception:  # noqa: BLE001
                 it.setdefault("why", "")
+        if any(it.get("rescored") for it in r.get("items") or []):
+            counts: dict[str, int] = {}
+            for it in r["items"]:
+                counts[it.get("decision") or "ERROR"] = counts.get(it.get("decision") or "ERROR", 0) + 1
+            r["decisions"] = counts
     return runs
+
+
+def retry_errors(started: str, *, evaluate: Optional[Callable[..., dict]] = None, workers: int = 4) -> dict[str, Any]:
+    """Vuelve a evaluar las vacantes de una búsqueda que fallaron (p. ej. el LLM no respondió).
+
+    Las vacantes ya vistas no se vuelven a traer en búsquedas futuras, así que sin esto se quedaban en «Error»
+    para siempre. La nueva evaluación queda ligada a la fallida (``rescored_from``) y la reemplaza en la lista.
+    """
+    from . import evaluation_store
+
+    if evaluate is None:
+        from .evaluation_routes import evaluate_and_store_sync as evaluate
+    run = next((r for r in all_runs() if r.get("started") == started), None)
+    if run is None:
+        raise KeyError(started)
+    run = _with_details([run])[0]
+    evals = {e["id"]: e for e in evaluation_store._events()  # noqa: SLF001
+             if e.get("type") == "evaluation" and e.get("id")}
+    todo = [(it, evals[it["evaluation_id"]]) for it in run.get("items") or []
+            if it.get("decision") == "ERROR" and it.get("evaluation_id") in evals
+            and (evals[it["evaluation_id"]].get("vacancy_text") or "").strip()]
+
+    def one(pair: tuple[dict, dict]) -> str:
+        it, ev = pair
+        try:
+            r = evaluate(ev["vacancy_text"], source=ev.get("source") or SOURCE, vacancy_url=ev.get("vacancy_url"),
+                         company_name=ev.get("company_name"), retry_of=ev["id"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[discovery] reintento falló para %s: %s", it.get("url"), exc)
+            return "ERROR"
+        return r.get("decision") or "ERROR"
+
+    with ThreadPoolExecutor(max(1, workers)) as pool:
+        decisions = list(pool.map(one, todo))
+    counts: dict[str, int] = {}
+    for d in decisions:
+        counts[d] = counts.get(d, 0) + 1
+    # Las aprobadas se encolan en quien llama (el encolado avisa al worker y debe ir en el event loop).
+    admitted = [{"text": ev["vacancy_text"], "url": ev.get("vacancy_url"), "company": ev.get("company_name")}
+                for (_, ev), d in zip(todo, decisions) if d == "ADMITTED"]
+    return {"retried": len(todo), "decisions": counts, "still_failing": counts.get("ERROR", 0), "admitted": admitted}
 
 
 def recent_runs(limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:

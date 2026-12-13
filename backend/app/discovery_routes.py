@@ -64,6 +64,36 @@ async def discovery_runs(limit: int = 10, offset: int = 0) -> dict[str, Any]:
     return {"running": _state["running"], "runs": runs, "total": total, "limit": limit, "offset": offset}
 
 
+class RetryIn(BaseModel):
+    started: str
+
+
+@router.post("/runs/retry-errors")
+async def retry_run_errors(body: RetryIn) -> dict[str, Any]:
+    """Re-evalúa las vacantes de esa búsqueda que quedaron en «Error» (LLM caído, API key vencida…)."""
+    try:
+        res = await asyncio.to_thread(discovery.retry_errors, body.started)
+    except KeyError as exc:
+        raise HTTPException(404, "No encontré esa búsqueda") from exc
+    admitted = res.pop("admitted", [])
+    res["queued"] = 0
+    if admitted and discovery.load_config().get("auto_queue_admitted"):
+        from .cv_queue import enqueue_optimize, flush_batch
+
+        for a in admitted:
+            try:
+                enqueue_optimize(a["text"], vacancy_url=a["url"], company_name=a["company"])
+                res["queued"] += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[discovery] no se pudo encolar %s: %s", a["url"], exc)
+        if res["queued"]:
+            try:
+                flush_batch()  # que no esperen a juntar 5
+            except Exception:  # noqa: BLE001
+                pass
+    return res
+
+
 @router.get("/page", response_class=HTMLResponse)
 async def labeling_page() -> HTMLResponse:
     try:
