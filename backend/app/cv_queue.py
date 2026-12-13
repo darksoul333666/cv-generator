@@ -716,7 +716,7 @@ async def _process_batch(force: bool) -> None:
     logger.info("[queue] lote de %s · 1 HTTP Gemini · %s", len(jobs), titles)
     quota_hit = False
     try:
-        from .vacancy_pipeline import run_full_optimize_batch
+        from .vacancy_pipeline import gate_blocked, run_full_optimize_batch
 
         payloads = [
             (job.id, job.vacancy_text, job.vacancy_url, job.company_name or "")
@@ -728,6 +728,11 @@ async def _process_batch(force: bool) -> None:
             tailored = by_id.get(job.id)
             if tailored is None:
                 _fail_jobs([job], "El lote no trajo este CV. Reinténtalo.")
+                continue
+            blocked = gate_blocked(tailored.raw_meta)
+            if blocked:
+                _fail_jobs([job], f"No se generó el CV: {blocked}. Se intentó arreglar una vez; reinténtalo.")
+                logger.warning("[queue] bloqueado %s: %s", job.id[:8], blocked[:200])
                 continue
             _finish_job(job, tailored)
             logger.info("[queue] listo %s", job.id[:8])

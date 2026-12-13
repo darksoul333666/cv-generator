@@ -294,4 +294,11 @@ class GeminiCvLlmBackend:
             raise RuntimeError("GEMINI_API_KEY no configurada")
         if not items:
             return []
-        return await asyncio.to_thread(self._tailor_cv_batch_sync, items)
+        # Un CV por petición, en paralelo: el prompt por vacante (solo empleos visibles, viñetas por
+        # empleo, vacante completa) es el que se mide en scripts/cv_audit. El lote mandaba el perfil
+        # completo y cortaba la vacante a 2,800 caracteres.
+        return list(
+            await asyncio.gather(
+                *(asyncio.to_thread(self._tailor_cv_sync, vacancy, cv) for vacancy, cv in items)
+            )
+        )

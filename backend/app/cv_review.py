@@ -114,8 +114,16 @@ def build_review(report: dict) -> dict[str, Any]:
         f"{item.get('message')}: «{str(item.get('text') or '')[:120]}»"
         for item in quality.get("issues") or []
     ]
+    gate = report.get("gate") or {}
+    score = quality.get("score")
+    if gate.get("blocked") and score is not None:
+        # Un CV bloqueado no puede verse como 10/10: cada problema que quedó pesa como un error.
+        score = round(max(0.0, score - 2.0 * len(gate.get("problems") or [])), 1)
     return {
-        "quality_score": quality.get("score"),
+        "blocked": bool(gate.get("blocked")),
+        "blocked_reasons": [p.get("message") for p in gate.get("problems") or []],
+        "gate_fixed": [f.get("action") for f in gate.get("fixed") or []],
+        "quality_score": score,
         "quality_errors": quality.get("errors", 0),
         "quality_warnings": quality.get("warnings", 0),
         "quality_issues": issues[:12],

@@ -174,6 +174,7 @@ def audit(record: dict, master: dict) -> dict:
         "n_skills": len(skills),
         "n_padding": len(padding),
         "internal_score": review,
+        "gate": ((record["result"].get("raw_meta") or {}).get("verification") or {}).get("gate") or {},
         "tokens_in": record.get("tokens_in"),
         "tokens_out": record.get("tokens_out"),
         "calls": len(record.get("calls") or []),
@@ -195,6 +196,11 @@ def main() -> None:
         print(f"  {kind}: {count} CVs ({round(100 * count / n)}%)")
     print(f"  habilidades por CV: {round(sum(r['n_skills'] for r in rows) / n, 1)}, "
           f"de relleno: {round(sum(r['n_padding'] for r in rows) / n, 1)}")
+    gated = [r for r in rows if (r.get("gate") or {}).get("blocked")]
+    fixed = [r for r in rows if (r.get("gate") or {}).get("fixed")]
+    print(f"  compuerta: {len(gated)} bloqueados, {len(fixed)} arreglados en el reintento")
+    for r in gated:
+        print(f"    bloqueado {r['id']}: " + "; ".join(p["message"] for p in r["gate"].get("problems") or [])[:200])
     print(f"  calificación interna promedio: {round(sum(r['internal_score'] or 0 for r in rows) / n, 2)}")
     print(f"  tokens por CV: in={round(sum(r['tokens_in'] or 0 for r in rows) / n)} "
           f"out={round(sum(r['tokens_out'] or 0 for r in rows) / n)} · llamadas={round(sum(r['calls'] for r in rows) / n, 1)}")

@@ -203,3 +203,15 @@ Las 3 restantes son el revisor: CloudWatch está en la infraestructura de UffPay
 ## Paso 6 — plantilla para ATS (13 dic 2026)
 
 Empresa y fechas en un renglón; el puesto, en cursiva, en el siguiente (PDF: `lib/cv-template-html.ts`; Word: `lib/cv-docx.ts`, dos párrafos). Verificado: el texto que extrae el PDF impreso por Chrome queda «UffPay Ago 2024 – Actualidad» / «Desarrollador Full Stack (React / Node.js)», y el Word trae empresa y puesto en párrafos distintos.
+
+## Paso 5 — compuerta (13 dic 2026)
+
+**Hallazgo previo:** la cola de la app (lotes de 5) usaba otro prompt: perfil completo, sin empleos visibles ni viñetas por empleo, y la vacante cortada a 2,800 caracteres. Todo lo medido arriba era el camino de una vacante. Ahora `tailor_cv_batch` manda un CV por petición, en paralelo, con el prompt medido.
+
+**Compuerta (`app/cv_gate.py`):** al final de `_build_cv` revisa resumen en 3.ª persona o con arranque forzado, resumen que habla de un empleo que no sale, resumen en lista, errores de redacción, viñetas repetidas, la misma mejora en dos empleos y textos que quedaron enteros en el otro idioma. Un intento de arreglo: las repetidas se quitan en código; el resumen y las viñetas con error vuelven al editor solo con ese problema. Si sigue mal, el CV no entra al historial y la cola marca el error con el motivo. La nota interna baja 2 puntos por problema que quede. «Reducí/Conducí» se corrige en código.
+
+**Falsos positivos corregidos con la medición:**
+- «Mismas 5 primeras palabras» quitaba logros distintos («Reduje el tiempo de carga de vuelos de 10 s a 3 s» vs «…del carrusel de 28 s a 2 s»): en v7 quitó viñetas buenas en 18 de 30 CVs. La regla de la compuerta exige ≥4 palabras en común, ≥60 % y las mismas cifras. Sobre v0 encuentra las 15 repetidas reales; sobre v6/v7, ninguna.
+- Idioma «mixed» (una viñeta en inglés que nombra «Doña Tota» o «Tec de Monterrey») ya no bloquea; solo un texto entero en el otro idioma.
+
+**Medición incompleta:** la corrida v8 se cortó a los 6 CVs: OpenAI respondió 429 `credit_balance_exhausted`. En esos 6, la compuerta bloqueó el único CV que quedó con viñetas en español dentro de un CV en inglés (el traductor también recibió 429). Falta medir las 30 con crédito.

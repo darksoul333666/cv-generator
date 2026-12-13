@@ -95,8 +95,8 @@ def optimizer_es() -> dict:
         "match_score": 8,
         "summary": (
             "Desarrollador Frontend Senior con más de 7 años construyendo productos web y móviles con "
-            "Angular, React y TypeScript. En Grainchain Inc desarrolló dashboards financieros con NgRx "
-            "y RxJS y redujo la carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación."
+            "Angular, React y TypeScript. En Grainchain Inc desarrollé dashboards financieros con NgRx "
+            "y RxJS y reduje la carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación."
         ),
         "skills": ["Angular", "NgRx", "RxJS", "TypeScript"],
         "keywords": ["Angular", "NgRx"],

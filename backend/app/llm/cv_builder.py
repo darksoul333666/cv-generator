@@ -56,6 +56,30 @@ from .cv_passes import (
 )
 
 
+def _gate_fixer(proofreader: Optional[Proofreader], locale: str, protected: list[str]):
+    """El editor, para la compuerta: solo los textos con error y el problema concreto.
+
+    Se valida igual que la pasada normal (mismas cifras, nombres protegidos), salvo los empleos que
+    no salen en el CV: esos sí se pueden quitar del resumen.
+    """
+    if proofreader is None:
+        return None
+    from .cv_passes import _proofread_problem
+
+    def fix(texts: list[str], hints: list[list[str]], parts: list[str], removable: list[str]) -> list[str]:
+        contexts = ["summary" if part == "summary" else "bullet" for part in parts]
+        drop = {r.lower() for r in removable} | {r.lower().replace(" inc", "") for r in removable}
+        allowed = [t for t in protected if str(t).lower() not in drop]
+        revised = proofreader(texts, locale, hints, contexts)
+        out = []
+        for before, after in zip(texts, revised):
+            after = localize_cv_wording(str(after or "").strip(), locale) if locale == "es" else str(after or "").strip()
+            out.append(before if _proofread_problem(before, after, allowed) else after)
+        return out
+
+    return fix
+
+
 def _confirmed_distinct(master: dict) -> set[str]:
     """Mejoras «8 s → 3 s» que el usuario confirmó como mediciones distintas en cada empleo."""
     from ..compact_master import metric_text
@@ -406,6 +430,22 @@ def _build_cv(
         languages=language_lines(master, locale) or base.languages,
         locale=locale,
     )
+    # Compuerta: errores que un reclutador nota. Se arregla una vez solo la parte mala; si sigue
+    # mal, el CV queda bloqueado y la cola explica por qué (no llega al historial).
+    from ..cv_gate import run_gate
+
+    cv, gate = run_gate(
+        cv,
+        master,
+        _gate_fixer(proofreader, locale, protected),
+        repeated_metrics=report["repeated_metrics"],
+        # Sin traductor (pruebas, modo sin red) el idioma no se puede arreglar: solo se avisa.
+        language_unresolved=((language_report or {}).get("unresolved") or []) if translator else [],
+    )
+    report["gate"] = gate.as_dict()
+    if gate.blocked:
+        report["notes"].append(f"CV bloqueado por la compuerta: {gate.reason()}")
+
     # Revisión para la app: nota de redacción y palabras clave de la vacante que quedaron (o no).
     from ..cv_review import build_review, keyword_coverage
 

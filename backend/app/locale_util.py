@@ -405,6 +405,12 @@ def polish_spanish_wording(text: str) -> str:
         out = _replace_keep_cap(out, pattern, replacement)
     # Pretérito de los verbos en -zar: «Automaticé», «Optimicé», «Organicé» (el modelo escribe «Automatizé»).
     out = re.sub(r"\b(\w{3,})zé\b", r"\1cé", out)
+    # Pretérito de -ducir: «Reduje», «Introduje» (el modelo escribe «Reducí», que no existe).
+    out = re.sub(
+        r"\b([Rr]ed|[Ii]ntrod|[Pp]rod|[Tt]rad|[Cc]ond)uc[ií]\b",
+        lambda m: m.group(1) + "uje",
+        out,
+    )
     return out
 
 

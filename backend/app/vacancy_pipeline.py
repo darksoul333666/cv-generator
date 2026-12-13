@@ -100,6 +100,15 @@ async def run_full_optimize_pipeline(
     return match_resp, tailored
 
 
+def gate_blocked(meta: Optional[dict]) -> Optional[str]:
+    """Motivo del bloqueo de la compuerta, o None si el CV puede salir."""
+    gate = ((meta or {}).get("verification") or {}).get("gate") or {}
+    if not gate.get("blocked"):
+        return None
+    reasons = [str(p.get("message") or "") for p in gate.get("problems") or []]
+    return "; ".join(r for r in reasons if r) or "la revisión encontró errores"
+
+
 async def run_full_optimize_batch(
     jobs: list[tuple[str, str, Optional[str], str]],
 ) -> list[tuple[str, TailorResponse]]:
@@ -156,6 +165,10 @@ async def run_full_optimize_batch(
             reinforcement_plan=reinforcement_plan,
             raw_meta=meta,
         )
+        if gate_blocked(meta):
+            # La compuerta lo bloqueó: no va al historial; la cola marca el error con el motivo.
+            out.append((item_id, tailored))
+            continue
         record = append_generated_cv(
             vacancy_title=vacancy_title_from_text(blob),
             vacancy_text=blob,
