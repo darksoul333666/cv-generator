@@ -10,6 +10,20 @@ from .models import StackBlock, TechSkills
 _PER_ROW = 10
 _OVERLAY_PER_ROW = 6
 
+# Fila «IA»: lo que construyes con IA. Las etiquetas genéricas («AI», «LLM») y los chats no dicen nada.
+_AI_NOISE = {"ai", "ia", "inteligencia artificial", "llm", "chatgpt", "claude"}
+# Bases vectoriales (se usan para RAG) y SageMaker: van con la IA, no con PostgreSQL ni con la nube.
+_AI_DATABASES = {"pinecone", "vector databases", "bases de datos vectoriales", "pgvector", "chroma", "weaviate",
+                 "qdrant", "faiss", "milvus", "amazon sagemaker", "sagemaker"}
+_DB_NOISE = {"experiencia sql", "mongo driver"}
+_AI_ORDER = ["openai", "langchain", "rag", "embeddings", "pinecone", "vector databases", "function calling",
+             "ai agents", "llms", "amazon sagemaker", "gemini"]
+_AI_OVERLAY_RE = re.compile(
+    r"\b(?:openai|gpt|llms?|langchain|llamaindex|rag|embeddings?|vector|pinecone|agent(?:e)?s?|function calling|"
+    r"prompt|gemini|anthropic|claude|hugging ?face|sagemaker|machine learning|ml|nlp|inteligencia artificial)\b"
+)
+_DB_OVERLAY_RE = re.compile(r"postgres|\bsql\b|mysql|mongo|redis|dynamo|sqlite|oracle|mariadb|cassandra|firestore")
+
 _STYLING = {
     "css3",
     "css",
@@ -383,7 +397,13 @@ def _category_for(name: str, source_cat: str) -> str:
         return "frontend"
     if source_cat in {"frontend"}:
         return "frontend"
-    if source_cat in {"backend", "databases", "payments"}:
+    if key in _AI_DATABASES:
+        return "ai"
+    if source_cat == "databases":
+        return "" if key in _DB_NOISE else "databases"
+    if source_cat == "ai":
+        return "" if key in _AI_NOISE else "ai"
+    if source_cat in {"backend", "payments"}:
         return "backend"
     if source_cat == "mobile":
         return "mobile"
@@ -395,7 +415,7 @@ def _category_for(name: str, source_cat: str) -> str:
         return "architecture"
     if source_cat == "testing":
         return "testing"
-    if source_cat in {"softSkills", "security", "ai"}:
+    if source_cat in {"softSkills", "security"}:
         return ""
     return "frontend"
 
@@ -406,6 +426,8 @@ def _collect_by_row(master: dict) -> dict[str, list[str]]:
         "frontend": [],
         "styling": [],
         "backend": [],
+        "ai": [],
+        "databases": [],
         "state": [],
         "cloud": [],
         "mobile": [],
@@ -440,6 +462,7 @@ def _sort_row(
     aliases: dict[str, list[str]],
     cap: bool = True,
     original: str = "",
+    trim_rest: bool = True,
 ) -> list[str]:
     matched: list[str] = []
     rest: list[str] = []
@@ -453,7 +476,7 @@ def _sort_row(
         else:
             rest.append(name)
     # Con varias coincidencias, el resto del stack no relacionado no debe llenar la fila.
-    if len(matched) >= 3:
+    if trim_rest and len(matched) >= 3:
         rest = rest[:2]
     picked = matched + rest
     if cap and len(picked) > _PER_ROW:
@@ -461,7 +484,12 @@ def _sort_row(
     return picked
 
 
-def _fold_aws(names: list[str], vacancy: str) -> list[str]:
+def _fold_aws(names: list[str], vacancy: str, shown: Optional[str] = None) -> list[str]:
+    """Junta los servicios de AWS en «AWS (S3, SQS…)».
+
+    Con ``shown`` (lo que sale en el CV): los servicios que pide la vacante o que aparecen ahí.
+    Sin ``shown``: los que pide la vacante más un núcleo fijo (S3, EC2, Cognito, IAM, CodePipeline).
+    """
     services: list[str] = []
     rest: list[str] = []
     saw_aws = False
@@ -491,7 +519,10 @@ def _fold_aws(names: list[str], vacancy: str) -> list[str]:
     picked: list[str] = []
     seen_svc: set[str] = set()
     for svc in uniq:
-        if _appears(svc, vacancy) or _norm(svc) in {_norm(c) for c in core}:
+        wanted = _appears(svc, vacancy) or (
+            _appears(svc, shown) if shown is not None else _norm(svc) in {_norm(c) for c in core}
+        )
+        if wanted:
             key = _norm(svc)
             if key in seen_svc:
                 continue
@@ -577,9 +608,13 @@ def _guess_overlay_row(name: str) -> str:
         return "state"
     if key in _QUALITY:
         return "quality"
+    if key in _AI_DATABASES or _AI_OVERLAY_RE.search(key):
+        return "ai"
+    if _DB_OVERLAY_RE.search(key):
+        return "databases"
     if any(w in key for w in ("react", "angular", "vue", "next", "typescript", "javascript", "html")):
         return "frontend"
-    if any(w in key for w in ("node", "nest", "express", "adonis", "postgres", "sql", "prisma", "mongo", "api")):
+    if any(w in key for w in ("node", "nest", "express", "adonis", "prisma", "api")):
         return "backend"
     return "backend"
 
@@ -611,6 +646,8 @@ def _overlay_rows(extras: Optional[Iterable[str]]) -> dict[str, list[str]]:
         "frontend": [],
         "styling": [],
         "backend": [],
+        "ai": [],
+        "databases": [],
         "state": [],
         "cloud": [],
         "mobile": [],
@@ -628,6 +665,8 @@ def _overlay_rows(extras: Optional[Iterable[str]]) -> dict[str, list[str]]:
             continue
         seen.add(key)
         row = _guess_overlay_row(name)
+        if row == "ai" and key in _AI_NOISE:  # «Inteligencia Artificial» no es una skill, es el tema
+            continue
         if row in buckets:
             buckets[row].append(name)
     return buckets
@@ -753,6 +792,7 @@ def _spelling_key(name: str) -> str:
     """«React», «React.js» y «ReactJS» son la misma skill; «Node.js» y «Node» también."""
     base = _norm(re.sub(r"\s*\([^)]*\)\s*", " ", name))
     compact = re.sub(r"[\s.\-]", "", base)
+    compact = re.sub(r"(?<=javascript)es\d+\+?$", "", compact)  # «JavaScript ES6+» = «JavaScript (ES6+)»
     return compact[:-2] if compact.endswith("js") and len(compact) > 4 else compact
 
 
@@ -825,11 +865,47 @@ def missing_vacancy_skills(master: dict, overlay: Optional[Iterable[str]]) -> li
     return out
 
 
+# «Mobile first» es diseño responsive, no apps móviles.
+_MOBILE_RE = re.compile(r"\b(mobile(?![\s-]*first)|m[oó]vil(es)?(?![\s-]*first)|ios|android|react[\s-]*native|flutter|swift|kotlin|app store|"
+                        r"play store|apps? nativas?|native apps?)\b", re.IGNORECASE)
+
+
+def _vacancy_wants_mobile(vacancy_text: str, mobile_skills: list[str], aliases: dict[str, list[str]]) -> bool:
+    """¿La vacante pide algo de móvil? Por palabras de móvil o por alguna habilidad móvil del perfil."""
+    if _MOBILE_RE.search(vacancy_text):
+        return True
+    vacancy = _norm(vacancy_text)
+    return any(_in_vacancy(name, vacancy, aliases, vacancy_text) for name in mobile_skills)
+
+
+def _keep_shown_or_asked(
+    rows: dict[str, list[str]], vacancy: str, shown: str, aliases: dict[str, list[str]], original: str
+) -> None:
+    """Deja solo lo que pide la vacante o lo que aparece en los empleos y proyectos del CV.
+
+    Decisión del usuario (2026-12-10): el resto del perfil es relleno (SAP, Kotlin, SageMaker en
+    una vacante de React). Una fila que se queda vacía no sale en el CV.
+    """
+    for row, names in rows.items():
+        rows[row] = [
+            name for name in names
+            if _in_vacancy(name, vacancy, aliases, original)
+            or any(_appears(n, shown) for n in _needles(name, aliases))
+            or any(_appears(n, shown) for n in _needles(_base_label(name), aliases))
+        ]
+
+
 def build_stack_from_master(
     master: dict,
     vacancy_text: str = "",
     overlay: Optional[Iterable[str]] = None,
+    shown_text: Optional[str] = None,
 ) -> StackBlock:
+    """Bloque de skills del CV.
+
+    ``shown_text``: tecnologías, viñetas y stacks de los empleos y proyectos que salen en el CV.
+    Si se da, solo entra lo que pide la vacante o lo que aparece ahí.
+    """
     vacancy = _norm(vacancy_text)
     original = vacancy_text or ""
     aliases = _alias_index(master)
@@ -841,6 +917,10 @@ def build_stack_from_master(
     if not _vacancy_wants_payments(vacancy_text or ""):
         for row, names in extra.items():
             extra[row] = [name for name in names if _norm(name) not in _PAYMENTS]
+    if shown_text is not None:
+        shown = _norm(shown_text)
+        _keep_shown_or_asked(rows, vacancy, shown, aliases, original)
+        _keep_shown_or_asked(extra, vacancy, shown, aliases, original)
     inventory = {_norm(n) for n in (master.get("skill_inventory") or [])}
     for names in (master.get("skills") or {}).values() if isinstance(master.get("skills"), dict) else []:
         if isinstance(names, list):
@@ -853,16 +933,30 @@ def build_stack_from_master(
 
     frontend, styling, backend, state = row("frontend"), row("styling"), row("backend"), row("state")
     cloud_ranked = _sort_row(rows["cloud"], vacancy, aliases, cap=False, original=original)
-    cloud = _merge_row(_fold_aws(cloud_ranked, vacancy)[:_PER_ROW], extra["cloud"], vacancy, aliases, original)
+    shown_norm = _norm(shown_text) if shown_text is not None else None
+    cloud = _merge_row(_fold_aws(cloud_ranked, vacancy, shown_norm)[:_PER_ROW], extra["cloud"], vacancy, aliases,
+                       original)
     mobile, architecture = row("mobile"), row("architecture")
+    # Decisión del usuario (2026-12-10): la fila de Móvil solo sale si la vacante pide móvil.
+    if shown_text is not None and not _vacancy_wants_mobile(vacancy_text or "", rows["mobile"], aliases):
+        mobile = []
     testing, quality = row("testing"), row("quality")
-    (frontend, mobile, styling, backend, state, cloud, architecture, testing, quality) = _dedupe_spellings(
-        [frontend, mobile, styling, backend, state, cloud, architecture, testing, quality]
+    # La fila de IA junta skills de tres categorías del perfil; se ordena por lo que más pesa al construir con IA.
+    rows["ai"].sort(key=lambda n: _AI_ORDER.index(_norm(n)) if _norm(n) in _AI_ORDER else len(_AI_ORDER))
+    # En la fila de IA todo es del mismo tema: que la vacante nombre Copilot no debe tirar RAG ni Pinecone.
+    ai = _merge_row(_sort_row(rows["ai"], vacancy, aliases, original=original, trim_rest=False), extra["ai"],
+                    vacancy, aliases, original)
+    databases = row("databases")
+    (frontend, mobile, styling, backend, ai, databases, state, cloud, architecture, testing, quality) = (
+        _dedupe_spellings([frontend, mobile, styling, backend, ai, databases, state, cloud, architecture, testing,
+                           quality])
     )
     return StackBlock(
         frontend=_join(frontend, vacancy, aliases, original),
         styling=_join(styling, vacancy, aliases, original),
         backend=_join(backend, vacancy, aliases, original),
+        ai=_join(ai, vacancy, aliases, original),
+        databases=_join(databases, vacancy, aliases, original),
         state=_join(state, vacancy, aliases, original),
         cloud=_join(cloud, vacancy, aliases, original),
         mobile=_join(mobile, vacancy, aliases, original),
@@ -878,7 +972,7 @@ def stack_to_tech_skills(stack: StackBlock) -> TechSkills:
 
     return TechSkills(
         front=parts(stack.frontend) + parts(stack.styling) + parts(stack.state),
-        back=parts(stack.backend),
+        back=parts(stack.backend) + parts(stack.databases) + parts(stack.ai),
         ux=[],
         test=parts(stack.testing) + parts(stack.quality),
     )

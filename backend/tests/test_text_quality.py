@@ -137,7 +137,7 @@ def test_proofreader_fixes_are_applied_and_validated(master):
     }
     seen: list[list[str]] = []
 
-    def proofreader(texts, locale, hints):
+    def proofreader(texts, locale, hints, contexts):
         seen.append(hints)
         out = []
         for text in texts:
@@ -161,7 +161,7 @@ def test_proofreader_fixes_are_applied_and_validated(master):
 
 
 def test_proofreader_failure_never_breaks_the_cv(master):
-    def broken(texts, locale, hints):
+    def broken(texts, locale, hints, contexts):
         raise RuntimeError("timeout")
 
     data = {"target_role": "Developer", "summary": "Full Stack Developer with React.", "experience": []}
@@ -235,3 +235,57 @@ def test_fullstack_is_spelled_one_way():
 def test_irregular_spanish_past_verbs_count_as_verbs():
     for text in ("Fui el responsable principal del frontend.", "Di mentoría a 3 desarrolladores.", "Hice code reviews."):
         assert find_issues("experience[0].bullets[0]", text, "bullet", "es") == []
+
+
+# --- Resumen: voz y editor de CV completo ------------------------------------------------------
+
+
+def test_summary_third_person_is_an_error():
+    from app.text_quality import find_issues
+
+    text = "Desarrollador Full Stack con más de 7 años. Ha construido backoffices y redujo tiempos de carga."
+    codes = {i.code for i in find_issues("summary", text, "summary", "es")}
+    assert "third_person" in codes
+    ok = "Desarrollador Full Stack con más de 7 años. Construí backoffices y reduje tiempos de carga."
+    assert "third_person" not in {i.code for i in find_issues("summary", ok, "summary", "es")}
+
+
+def test_summary_forced_years_opening_is_an_error():
+    from app.text_quality import find_issues
+
+    for text, locale in [("Accumulated 7+ years building web apps.", "en"), ("Acumulé 7 años en React.", "es")]:
+        assert "forced_opening" in {i.code for i in find_issues("summary", text, "summary", locale)}
+
+
+def test_editor_sees_what_each_text_is(master):
+    data = {
+        "target_role": "Senior Full Stack Developer",
+        "summary": "Full Stack engineer with React and Node.js.",
+        "experience": [
+            {"company": "UffPay", "position": "Full Stack Developer", "bullets": ["Built the operations backoffice with NestJS."]}
+        ],
+    }
+    seen: list[list[str]] = []
+
+    def editor(texts, locale, hints, contexts):
+        seen.append(contexts)
+        return texts
+
+    _build(master, data, proofreader=editor)
+    assert seen and seen[0][0] == "summary"
+    assert any(c.startswith("bullet 1 · UffPay") for c in seen[0])
+
+
+def test_editor_prompt_has_separate_summary_rule():
+    from app.llm.prompts import build_proofread_prompt
+
+    prompt = build_proofread_prompt(["Ha construido X."], "es", [], [[]], ["summary"])
+    assert "Ha construido' → 'Construí'" in prompt
+    assert '"where": "summary"' in prompt
+
+
+def test_summary_sent_as_list_becomes_one_paragraph():
+    from app.llm.schemas import OptimizerOut
+
+    out = OptimizerOut.model_validate({"summary": ["Desarrollador Full Stack con 7 años.", "Construí backoffices."]})
+    assert out.summary == "Desarrollador Full Stack con 7 años. Construí backoffices."

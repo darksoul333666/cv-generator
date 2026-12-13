@@ -61,3 +61,34 @@ def test_projects_reach_the_cv_and_are_translated(master):
     assert "Angular" in fatimas.stack
     # Nunca como empleo.
     assert all(job.company not in FREELANCE for job in cv.experience)
+
+
+def test_freelance_client_is_not_an_employer():
+    """Steren fue freelance: no sale en experiencia aunque el modelo la escriba; Stebot va en proyectos."""
+    raw = {
+        "experience": [
+            {"id": "u", "company": "UffPay", "roles": ["Full Stack Developer"], "startDate": "2024-08",
+             "current": True, "responsibilities": ["Desarrollé el backend en FastAPI."]},
+            {"id": "s", "company": "Steren", "roles": ["Full Stack Developer"], "startDate": "2022",
+             "endDate": "2023", "showInCv": False, "responsibilities": ["Desarrollé Stebot."]},
+        ],
+        "projects": [
+            {"id": "p", "name": "Stebot", "engagement": "freelance", "experienceId": "s",
+             "description": "Asistente conversacional para el catálogo de productos.",
+             "cvLine": "Asistente de IA en producción para el catálogo de productos de Steren.",
+             "technologies": ["Python", "FastAPI", "LangChain", "Pinecone"]},
+        ],
+        "positioningProfiles": {"Senior AI Engineer": {"priorityExperienceLabels": ["Steren", "UffPay"]}},
+        "skills": {"backend": ["Python", "FastAPI", "LangChain", "Pinecone"]},
+    }
+    master = build_compact_profile(raw)
+    assert master["allowed_companies"] == ["UffPay"]
+    assert master["positioning"]["Senior AI Engineer"]["priority_companies"] == ["UffPay"]
+    data = {"summary": "Desarrollador.", "experience": [
+        {"company": "UffPay", "position": "Full Stack Developer", "bullets": ["Desarrollé el backend en FastAPI."]},
+        {"company": "Steren", "position": "Full Stack Developer", "bullets": ["Desarrollé Stebot."]},
+    ]}
+    cv, _ = _build_cv(data, CvDocument(id="b", name="x", email=""), master, "es",
+                      "Senior AI Engineer\nPython, FastAPI, LangChain y Pinecone.")
+    assert [job.company for job in cv.experience] == ["UffPay"]
+    assert [p.name for p in cv.projects] == ["Stebot"]

@@ -176,6 +176,22 @@ def _starts_with_past_verb(text: str, locale: str) -> bool:
     return first in _EN_IRREGULAR or (first.endswith("ed") and len(first) > 3)
 
 
+# Resumen en 3.ª persona: «Ha construido…», «Destaca por…», «redujo…». El CV habla de ti sin sujeto,
+# pero en primera persona («Construí», «Reduje»), igual que las viñetas.
+_ES_THIRD_PERSON = re.compile(
+    r"\b(?:ha|han)\s+(?:construido|desarrollado|liderado|modernizado|trabajado|integrado|implementado|"
+    r"entregado|creado|diseñado|participado|colaborado|automatizado|reducido|mejorado|optimizado|llevado)\b"
+    r"|\bdestaca\s+por\b"
+    r"|\b(?:redujo|lideró|desarrolló|construyó|implementó|entregó|integró|diseñó|creó|automatizó|mejoró|optimizó|llevó|migró)\b",
+    re.IGNORECASE,
+)
+_FORCED_OPENING = re.compile(r"^\s*(?:accumulated|acumul[eé]|desarroll[eé]\s+\d|sum[eé]\s+\d)", re.IGNORECASE)
+
+
+def _forced_years_opening(text: str) -> bool:
+    return bool(_FORCED_OPENING.search(text or ""))
+
+
 @dataclass
 class Issue:
     path: str
@@ -217,6 +233,10 @@ def find_issues(path: str, text: str, kind: str, locale: str) -> list[Issue]:
         if words > 30:
             add("too_long", WARNING, f"bullet de {words} palabras (máximo recomendado 30)")
     if kind == "summary":
+        if _forced_years_opening(value):
+            add("forced_opening", ERROR, "empieza con un verbo forzado («Accumulated / Acumulé N años»)")
+        if locale == "es" and _ES_THIRD_PERSON.search(value):
+            add("third_person", ERROR, "resumen en 3.ª persona («Ha construido», «redujo»); usa «Construí», «Reduje» o frases sin verbo conjugado")
         words = len(value.split())
         if words > 90:
             add("too_long", WARNING, f"resumen de {words} palabras (máximo recomendado 90)")

@@ -28,6 +28,12 @@ def tailor_writing_rules() -> str:
         "The master profile facts are mostly in Spanish. Translate every summary, target_role and bullet "
         "into the language requested for that CV. A sentence in the wrong language makes the CV invalid. "
         "Company names stay exactly as in the master profile.\n"
+        "summary is ONE string (a short paragraph), never a list. "
+        "summary voice: no subject and no pronoun, never third person. The first sentence is a noun phrase "
+        "('Full Stack engineer with 7+ years…' / 'Desarrollador Full Stack con más de 7 años…'); the next ones start "
+        "with a first-person past verb, like the bullets ('Built…', 'Reduced…' / 'Construí…', 'Reduje…'). In Spanish "
+        "never 'Ha construido', 'Ha trabajado', 'Destaca por', 'redujo', 'lideró'. Never open with "
+        "'Accumulated', 'Acumulé' or 'Desarrollé N años'.\n"
         "summary: 3 or 4 lines, 50 to 70 words, plain and readable. First sentence: years_experience as a whole "
         "number plus (7.2 is 7+ years) and what the candidate really is, taken from the positions they held "
         "(e.g. 'Full Stack engineer focused on React and Node.js'). Do not copy the job title into the summary "
@@ -37,10 +43,16 @@ def tailor_writing_rules() -> str:
         "(say iOS and Android when the job is mobile). Include one real result: the achievement most related "
         "to this job, not the same headline metric every time. No lists of concepts in parentheses, no buzzword chains "
         "(resilient, regulated, DLQ, idempotency…): those belong in skills.\n"
+        "lane_variants (when an experience has them) holds the real work of that job per lane: react_native, react, angular, fullstack, ai, lead. Pick the lane that matches the vacancy and build that job's bullets mostly from that lane's responsibilities (they are as real as the main list). Use 'lead' facts when the vacancy asks for leadership. Never mix in facts from another job.\n"
+    "company_context says what the company is (e.g. a fintech in production): use it to frame that "
+        "job's bullets or the summary, never as a bullet of its own, and never add scale it does not state.\n"
         "experience: most recent job first. Include every employer from the last 6 years. "
         "Omit an employer that ended more than 6 years ago unless that job's technologies match the vacancy.\n"
-        "Jobs whose technologies match the vacancy: 3 or 4 bullets, written with the vacancy's words. "
-        "Every other job that stays on the CV: 2 or 3 bullets. "
+        "Each experience has bullets_required: write exactly that many bullets for it, written with the "
+        "vacancy's words. Every fact in the profile has an id in brackets, like [uffpay.r2] or "
+        "{\"id\": \"uffpay.a0\"}. End every bullet with the ids of the facts it uses, in brackets: "
+        "'Built the operations backoffice with NestJS. [uffpay.r0]'. Use each fact id in only one bullet "
+        "of the whole CV, and never write two bullets about the same thing. "
         "Each bullet is one distinct fact from that job's responsibilities or achievements: what was built, "
         "the stack used, or the metric. Do not collapse several responsibilities into one short sentence, "
         "and do not leave a job with a single line when the profile lists more than one responsibility. "
@@ -65,7 +77,8 @@ def tailor_writing_rules() -> str:
         "Each bullet is one sentence of at most 22 words (one printed line when possible). Mention each metric "
         "once. Do not repeat the same phrase twice in a bullet. Short and concrete beats complete.\n"
         "Writing quality weighs as much as content: recruiters and screening tools discard a CV for one "
-        "typo. Never use first person (I, my, we / yo, mi, nosotros): a CV omits the subject. Never repeat "
+        "typo. Never write the pronoun (I, my, we / yo, mi, nosotros): a CV omits the subject, but the verbs stay in "
+        "first person (Built / Construí), never third person (Builds / Construyó / Ha construido). Never repeat "
         "a word (\"as as\") or a list item (\"SonarQube, standards and SonarQube\"). Every bullet is a "
         "complete sentence that starts with a past-tense verb; no noun fragments such as 'Inventory "
         "management…' or 'Design, planning, coding…'. Re-read every sentence before answering.\n"
@@ -112,8 +125,16 @@ def _profile_for_vacancy(vacancy_text: str, master_profile: dict) -> tuple[dict,
     """Proyectos más cercanos al stack de la vacante primero (directo o por equivalencia)."""
     from ..tech_equivalence import equivalents_for_vacancy, project_relevance
 
+    from .cv_facts import _matches_vacancy
+
     equivalents = equivalents_for_vacancy(vacancy_text, master_profile)
     profile = dict(master_profile)
+    # El código decide cuántas viñetas lleva cada empleo, con la misma regla con la que arma el CV;
+    # si el modelo decidía por su cuenta, escribía 2 donde el código pedía 3 y rellenaba con el perfil.
+    profile["experience"] = [
+        {**job, "bullets_required": 3 if _matches_vacancy(job, vacancy_text) else 2}
+        for job in master_profile.get("experience") or []
+    ]
     projects = list(master_profile.get("projects") or [])
     projects.sort(key=lambda p: -project_relevance(p, vacancy_text, equivalents))
     profile["projects"] = projects
@@ -224,30 +245,54 @@ def build_translation_prompt(texts: list[str], locale: str, protected: list[str]
 
 
 def build_proofread_prompt(
-    texts: list[str], locale: str, protected: list[str], hints: list[list[str]] | None = None
+    texts: list[str],
+    locale: str,
+    protected: list[str],
+    hints: list[list[str]] | None = None,
+    contexts: list[str] | None = None,
 ) -> str:
-    """Corrección de estilo y gramática de fragmentos de un CV. Se valida después (cv_builder)."""
+    """Editor del CV completo: ve resumen, viñetas y proyectos juntos, cada uno con su tipo y empleo.
+
+    Antes revisaba frases sueltas con la regla de viñeta («empieza con verbo») y la aplicaba al
+    resumen («Accumulated 7 years»). Se valida después (cv_passes): mismas cifras y nombres.
+    """
     lang = "Spanish" if locale == "es" else "English"
     keep = ", ".join(protected[:150])
     items = [
-        {"text": text, "problems": (hints[i] if hints and i < len(hints) else [])}
+        {
+            "where": (contexts[i] if contexts and i < len(contexts) else ""),
+            "text": text,
+            "problems": (hints[i] if hints and i < len(hints) else []),
+        }
         for i, text in enumerate(texts)
     ]
-    verb_rule = (
-        "start with a past-tense verb in first person singular without the pronoun (Desarrollé, Reduje, Lideré)"
-        if locale == "es"
-        else "start with a strong past-tense verb (Built, Reduced, Led)"
-    )
+    if locale == "es":
+        bullet_rule = "start with a first-person past verb without the pronoun (Desarrollé, Reduje, Lideré)"
+        summary_rule = (
+            "First sentence is a noun phrase (Desarrollador Full Stack con más de 7 años de experiencia en…); "
+            "later sentences start with a first-person past verb (Construí…, Reduje…). Never third person: "
+            "rewrite 'Ha construido' → 'Construí', 'Destaca por liderar' → 'Lideré', 'redujo' → 'reduje'. "
+            "Never open with 'Acumulé' or 'Desarrollé N años'."
+        )
+    else:
+        bullet_rule = "start with a strong past-tense verb (Built, Reduced, Led)"
+        summary_rule = (
+            "First sentence is a noun phrase (Full Stack engineer with 7+ years of experience in…); later "
+            "sentences start with a past verb (Built…, Reduced…). Never open with 'Accumulated'."
+        )
     return (
-        f"You are a professional CV editor. Proofread each item in ITEMS, written in {lang}. "
-        "Recruiters reject CVs for small writing mistakes, so fix every one of them.\n"
-        "Fix: grammar, spelling, repeated words (\"as as\"), repeated phrases or list items, awkward or "
-        "unnatural wording, wrong prepositions, missing articles, inconsistent tense, first person "
-        "(remove I/my/we; a CV omits the subject), and fragments without a verb.\n"
-        f"Bullets (items whose text does not look like a multi-sentence summary) must {verb_rule}.\n"
-        "Each item may list detected problems; fix those first, but also fix anything else you notice.\n"
+        f"You are a recruiter editing a whole CV written in {lang}. ITEMS are every text of the CV, in order; "
+        "'where' says what each one is (summary, a bullet of a job, a project). Read them all first, then fix "
+        "each one. Recruiters reject CVs for small writing mistakes.\n"
+        "Fix: grammar, spelling, repeated words, awkward or unnatural wording, wrong prepositions, missing "
+        "articles, inconsistent tense, pronouns (a CV omits the subject), fragments without a verb, and the "
+        "same verb or phrase opening several bullets in a row.\n"
+        f"summary: {summary_rule} Do not apply the bullet rule to the summary.\n"
+        f"Bullets and projects: {bullet_rule}.\n"
+        "Each item may list detected problems; fix those first.\n"
         "Never change the facts: keep every number, percentage, time (8 s, 3 s), team size and year exactly; "
-        "do not add technologies, clients, results or claims; do not remove a metric or a technology. "
+        "do not add technologies, clients, results or claims; do not remove a metric or a technology; do not "
+        "move a fact from one item to another. "
         f"These names must stay exactly as written when present: {keep}.\n"
         "Keep the same language and roughly the same length. If an item is already correct, return it unchanged.\n"
         'Return only JSON: {"items": ["...", "..."]} with exactly the same number of strings, in the same order.\n\n'

@@ -15,8 +15,8 @@ from .cv_claims import _job_metric_values, _labels, _mentions, _metric_values, _
 logger = logging.getLogger(__name__)
 
 
-# (textos, locale, problemas detectados por texto) → textos corregidos, mismo orden.
-Proofreader = Callable[[list[str], str, list[list[str]]], list[str]]
+# (textos, locale, problemas detectados por texto, qué es cada texto) → textos corregidos, mismo orden.
+Proofreader = Callable[[list[str], str, list[list[str]], list[str]], list[str]]
 
 
 def _contact(master: dict) -> dict[str, str]:
@@ -186,6 +186,7 @@ def _quality_pass(
     locale: str,
     protected: list[str],
     proofreader: Optional[Proofreader],
+    labels: Optional[dict[str, str]] = None,
 ) -> tuple[dict[str, str], dict]:
     """Redacción: arreglos seguros, revisión del LLM validada y puntaje final.
 
@@ -214,8 +215,9 @@ def _quality_pass(
                 if not batch:
                     break
             hints = [_hints(p, out[p], locale) for p in batch]
+            contexts = [(labels or {}).get(p) or kind_for_path(p) or p for p in batch]
             try:
-                revised = proofreader([out[p] for p in batch], locale, hints)
+                revised = proofreader([out[p] for p in batch], locale, hints, contexts)
             except Exception as exc:  # noqa: BLE001 - la revisión es opcional; nunca rompe el CV
                 proof["error"] = str(exc)[:300]
                 logger.warning("[quality] revisión de redacción falló: %s", exc)

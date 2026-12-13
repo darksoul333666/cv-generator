@@ -30,6 +30,9 @@ class StackBlock(BaseModel):
     frontend: str = ""
     styling: str = ""
     backend: str = ""
+    # IA (LLMs, RAG, agentes, bases vectoriales) y bases de datos: antes se perdían o caían en «backend».
+    ai: str = ""
+    databases: str = ""
     state: str = ""
     cloud: str = ""
     mobile: str = ""

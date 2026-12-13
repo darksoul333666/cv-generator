@@ -280,7 +280,7 @@ def test_e2e_english_generation(monkeypatch):
     # La plantilla base sale del maestro (ya no hay cv_*.json).
     assert match.chosen_cv_id == "master_profile"
     assert cv.locale == "en"
-    assert cv.title == "Senior Frontend Developer"
+    assert cv.title == "Senior Frontend Developer (Angular)"  # el título de la vacante, tal cual
 
     # Todo lo visible está en inglés (o es neutral: nombres, tecnologías).
     protected = protected_terms(load_compact_profile())
@@ -333,7 +333,7 @@ def test_e2e_spanish_generation(monkeypatch):
     match, tailored = _run_pipeline(monkeypatch, ES_VACANCY, fake)
     cv = tailored.cv
     assert cv.locale == "es"
-    assert cv.title == "Desarrollador Frontend Senior"
+    assert cv.title == "Desarrollador Frontend Senior (Angular)"  # el título de la vacante, tal cual
 
     protected = protected_terms(load_compact_profile())
     wrong = [t for t in _visible_text(cv) if detect_language(t, protected) not in {"es", "unknown"}]

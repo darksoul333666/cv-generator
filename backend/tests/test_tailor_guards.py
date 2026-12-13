@@ -181,7 +181,7 @@ def test_english_vacancy_keeps_and_reports_spanish_prose_without_translator():
     assert "aligned to this role" not in cv.summary
     assert cv.experience[0].bullets[0] == "Desarrollé la app de pagos con React Native para iOS y Android."
     unresolved = {item["path"] for item in report["language"]["unresolved"]}
-    assert {"title", "summary", "experience[0].bullets[0]"} <= unresolved
+    assert {"summary", "experience[0].bullets[0]"} <= unresolved  # el titular no se traduce
     assert any("Idioma: summary" in note for note in report["notes"])
 
 
@@ -202,6 +202,7 @@ def test_spanish_vacancy_keeps_and_reports_english_prose_without_translator():
     cv, report = _build_cv(data, _base(), _master(), "es", VACANCY)
     assert cv.summary == "Senior developer with experience shipping iOS and Android apps."
     assert "Built a React Native payments app for iOS and Android." in cv.experience[0].bullets
-    assert "App fintech en React Native para pagos." in cv.experience[0].bullets
+    # «App fintech en React Native para pagos.» es el mismo hecho en otro idioma: no se rellena con él.
+    assert "App fintech en React Native para pagos." not in cv.experience[0].bullets
     unresolved = {item["path"] for item in report["language"]["unresolved"]}
     assert {"summary", "experience[0].bullets[0]"} <= unresolved

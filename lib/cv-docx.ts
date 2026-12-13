@@ -118,6 +118,8 @@ export function buildCvDocument(data: CVData): Document {
     [copy.frontend, data.stack.frontend],
     [copy.styling, data.stack.styling],
     [copy.backend, data.stack.backend],
+    [copy.ai, data.stack.ai ?? ""],
+    [copy.databases, data.stack.databases ?? ""],
     [copy.state, data.stack.state],
     [copy.cloud, data.stack.cloud],
     [copy.mobile, data.stack.mobile],

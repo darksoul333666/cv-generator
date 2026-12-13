@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Optional
 
 from ..compact_master import protected_terms
 from ..language_guard import protected_in
 from .cv_roles import _norm
-from .cv_facts import _focus_line, _matches_vacancy, _real_bullets, _scope_lines, _shows_scope
+from .cv_facts import _focus_line, _matches_vacancy, _real_bullets_with_ids, _scope_lines, _shows_scope
+from .fact_ids import job_slug
 from .cv_claims import (
     _claim_problem,
     _fix_how,
@@ -43,6 +46,32 @@ def _covered_by(fact: str, chosen: list[str], master: dict) -> bool:
     return any(all(t.lower() in bullet.lower() for t in terms) for bullet in chosen)
 
 
+_STOP = set("""a al and con de del el en for from in la las los of on para por the to un una using usando with y que
+se sus su its their into e o or as como mediante via""".split())
+
+
+def _content_words(text: str) -> set[str]:
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+    return {w for w in re.findall(r"[a-z0-9]+", plain) if w not in _STOP and len(w) > 2}
+
+
+def _near_duplicate(text: str, chosen: list[str]) -> bool:
+    """Misma idea con otras palabras: una viñeta contenida en otra (≥60 %) o mismas 5 primeras palabras.
+
+    Segunda defensa del relleno; la primera son los ids de los hechos.
+    """
+    words = _content_words(text)
+    first = re.findall(r"\w+", text.lower())[:5]
+    for other in chosen:
+        other_words = _content_words(other)
+        small = min(len(words), len(other_words))
+        if small >= 4 and len(words & other_words) / small >= 0.6:
+            return True
+        if len(first) == 5 and first == re.findall(r"\w+", other.lower())[:5]:
+            return True
+    return False
+
+
 def _bullets_for_job(
     source: dict,
     model_bullets: list[str],
@@ -54,8 +83,12 @@ def _bullets_for_job(
     vacancy_only: Optional[list[str]] = None,
     rejected: Optional[list[dict]] = None,
     weak: Optional[list[dict]] = None,
+    model_ids: Optional[list[set[str]]] = None,
 ) -> list[str]:
     """Bullets del modelo que pasan la verificación de hechos; si faltan, hechos del perfil.
+
+    ``model_ids``: ids de los hechos que usa cada bullet del modelo (``fact_ids``). Un bullet cuyos
+    hechos ya están en otro no entra, y el relleno nunca usa un hecho que el modelo ya contó.
 
     Además: si el empleo tiene alcance declarado (equipo, liderazgo, responsabilidad) y ningún
     bullet lo muestra, agrega el hecho de alcance del perfil cuando hay lugar. Un bullet con
@@ -112,17 +145,34 @@ def _bullets_for_job(
         metrics_used.update(values)
         chosen.append(cleaned)
 
-    for bullet in model_bullets:
+    cited: set[str] = set()
+    ids_per_bullet = list(model_ids or [])
+    for index, bullet in enumerate(model_bullets):
+        ids = ids_per_bullet[index] if index < len(ids_per_bullet) else set()
+        if ids and ids <= cited:
+            continue  # el modelo repitió un hecho que ya está en otro bullet
+        if _near_duplicate(bullet, chosen):
+            continue  # dos hechos del perfil que dicen lo mismo (p. ej. alcance y responsabilidad)
+        before = len(chosen)
         add(bullet)
+        if len(chosen) > before:
+            cited |= ids
         if len(chosen) >= cap:
             break
     if len(chosen) < floor:
-        for fact in _real_bullets(source, role, locale, cap + 2):
+        for fact_id, fact in _real_bullets_with_ids(source, role, locale, cap + 6):
+            if fact_id in cited or _near_duplicate(fact, chosen):
+                continue
+            before = len(chosen)
             add(fact, from_master=True)
+            if len(chosen) > before:
+                cited.add(fact_id)
             if len(chosen) >= floor:
                 break
     scope = _scope_lines(source)
-    if scope and not any(_shows_scope(b) for b in chosen):
+    # Con ids, el modelo ya vio el alcance como un hecho más y eligió: no se fuerza otro bullet.
+    scope_cited = bool(cited) or f"{job_slug(source.get('company') or '')}.s0" in cited
+    if scope and not scope_cited and not any(_shows_scope(b) for b in chosen) and not _near_duplicate(scope[0], chosen):
         if len(chosen) < cap:
             add(scope[0], from_master=True)
         elif weak is not None:

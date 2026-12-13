@@ -85,6 +85,8 @@ export function cvTemplateToBodyHtml(data: CVData): string {
     [copy.frontend, s.frontend],
     [copy.styling, s.styling],
     [copy.backend, s.backend],
+    [copy.ai, s.ai ?? ""],
+    [copy.databases, s.databases ?? ""],
     [copy.state, s.state],
     [copy.cloud, s.cloud],
     [copy.mobile, s.mobile],

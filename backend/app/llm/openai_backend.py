@@ -19,7 +19,7 @@ from .schemas import OptimizerBatchOut, OptimizerOut
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_MODEL = "gpt-5-mini"
+_DEFAULT_MODEL = "gpt-5.4-mini"
 _DEFAULT_BASE = "https://api.openai.com/v1"
 _HTTP_CALLS = 0
 
@@ -161,7 +161,7 @@ class OpenAICvLlmBackend:
         master = load_compact_profile()
         locale = detect_vacancy_locale(vacancy_text)
         prompt = build_optimizer_prompt(
-            vacancy_text, profile_for_prompt(master), locale
+            vacancy_text, profile_for_prompt(master, vacancy_text), locale
         )
         raw = self._chat_json(prompt, max_tokens=16384, n=1, kind="tailor")
         data = OptimizerOut.model_validate(parse_json_object(raw, context="openai")).model_dump()

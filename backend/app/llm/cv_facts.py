@@ -53,6 +53,50 @@ def _is_stale(source: dict, cutoff: str) -> bool:
     return bool(end) and end < cutoff
 
 
+def vacancy_heading(vacancy_text: str) -> str:
+    """El título de la vacante: su primera línea, si parece un título (corta y sin punto final)."""
+    for line in (vacancy_text or "").splitlines():
+        line = line.strip()
+        if not line or re.match(r"^(url|empresa|company|ubicaci[oó]n|location)\s*:", line, re.I):
+            continue
+        if len(line) <= 120 and not line.endswith(".") and len(line.split()) <= 14:
+            return line
+        return ""
+    return ""
+
+
+def visible_companies(master: dict, vacancy_text: str, lane: str) -> set[str]:
+    """Empresas (normalizadas) que salen en el CV de esta vacante. Se decide ANTES de llamar al modelo.
+
+    El prompt solo lleva estos empleos y el armado del CV solo muestra estos: si el modelo veía un
+    empleo que luego se escondía (Grainchain fuera del carril Angular), lo citaba en el resumen o
+    repetía su métrica en otro empleo.
+    """
+    from .cv_roles import _company_index
+
+    companies = _company_index(master)
+    allowed = {_norm(c) for c in (master.get("allowed_companies") or companies.keys())}
+    personal = {_norm(n) for n in (master.get("personal_products_not_employment") or [])}
+    cutoff = _years_before(_anchor_ym(companies), 6)
+    visible: set[str] = set()
+    for key, source in companies.items():
+        if key in personal or key not in allowed:
+            continue
+        only = source.get("show_only_for_lanes") or []
+        if only and lane not in only:
+            continue
+        if _is_stale(source, cutoff) and not _matches_vacancy(source, vacancy_text):
+            continue
+        visible.add(key)
+    return visible
+
+
+def vacancy_lane_for(vacancy_text: str, target_role: str = "") -> str:
+    from ..title_policy import vacancy_lane
+
+    return vacancy_lane(vacancy_heading(vacancy_text) or target_role, vacancy_text)
+
+
 def _metric_label(source: dict) -> str:
     for ach in source.get("achievements") or []:
         if not isinstance(ach, dict):
@@ -118,13 +162,20 @@ def _lower_first(text: str) -> str:
 
 
 def _fact_sentences(source: dict) -> list[str]:
-    """Hechos del perfil: logros con su cómo y su cifra, un hecho de alcance y responsabilidades.
+    return [text for _id, text in _fact_entries(source)]
+
+
+def _fact_entries(source: dict) -> list[tuple[str, str]]:
+    """Hechos del perfil con su id: logros con su cómo y su cifra, un hecho de alcance y responsabilidades.
 
     Cada logro lleva solo su propia cifra (antes se le pegaba la primera cifra del empleo a
-    cualquier logro sin cifra).
+    cualquier logro sin cifra). Los ids son los mismos que ve el modelo en el prompt (``fact_ids``).
     """
-    sentences: list[str] = []
-    for ach in source.get("achievements") or []:
+    from .fact_ids import job_slug
+
+    slug = job_slug(source.get("company") or "")
+    sentences: list[tuple[str, str]] = []
+    for index, ach in enumerate(source.get("achievements") or []):
         if isinstance(ach, dict):
             desc = _clean_fact(str(ach.get("description") or ""))
             own_metric = _achievement_metric(ach)
@@ -143,15 +194,15 @@ def _fact_sentences(source: dict) -> list[str]:
             number and not own_metric.endswith("%") and number in re.sub(r"[,.\s]", "", desc)
         ):
             desc = f"{desc} ({own_metric})"
-        sentences.append(desc)
+        sentences.append((f"{slug}.a{index}", desc))
     scope = _scope_lines(source)
     if scope:
-        sentences.append(scope[0])
-    for resp in source.get("responsibilities") or []:
+        sentences.append((f"{slug}.s0", scope[0]))
+    for index, resp in enumerate(source.get("responsibilities") or []):
         desc = _clean_fact(str(resp))
         if len(desc) >= 25:
-            sentences.append(desc)
-    sentences.extend(scope[1:])
+            sentences.append((f"{slug}.r{index}", desc))
+    sentences.extend((f"{slug}.s{i}", line) for i, line in enumerate(scope[1:], start=1))
     return sentences
 
 
@@ -178,6 +229,13 @@ def _role_names_single_tech(source: dict, role: str) -> str:
     if len(techs) == 1 and _norm(techs[0]) in _norm(role):
         return techs[0]
     return ""
+
+
+def _real_bullets_with_ids(source: dict, role: str, locale: str, limit: int) -> list[tuple[str, str]]:
+    """Como ``_real_bullets``, con el id de cada hecho."""
+    texts = _real_bullets(source, role, locale, limit)
+    ids = [fact_id for fact_id, _text in _fact_entries(source)][: len(texts)]
+    return list(zip(ids, texts))
 
 
 def _real_bullets(source: dict, role: str, locale: str, limit: int) -> list[str]:

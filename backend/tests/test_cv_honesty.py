@@ -67,3 +67,61 @@ def test_confirmed_distinct_metric_is_not_reported():
         {"detail": {"before": {"value": 10, "unit": "s"}, "after": {"value": 3, "unit": "s"}}},
     ]}]}
     assert _confirmed_distinct(master) == {"8 s → 3 s"}
+
+
+def test_stack_has_ai_and_databases_rows():
+    from app.skill_stack import _guess_overlay_row, _spelling_key, build_stack_from_master
+
+    master = {"skills": {
+        "backend": ["Node.js", "FastAPI"],
+        "databases": ["PostgreSQL", "Pinecone", "Experiencia SQL"],
+        "cloud": ["AWS Lambda", "Amazon SageMaker"],
+        "ai": ["Claude Code", "AI", "LLM", "OpenAI", "LangChain", "RAG"],
+    }}
+    stack = build_stack_from_master(master, "Desarrollador de IA con bases de datos")
+    assert stack.ai.split(", ")[:4] == ["OpenAI", "LangChain", "RAG", "Pinecone"]
+    assert "Amazon SageMaker" in stack.ai and "Claude Code" in stack.ai
+    assert "AI" not in stack.ai.split(", ") and "LLM" not in stack.ai.split(", ")  # etiquetas genéricas fuera
+    assert stack.databases == "PostgreSQL"  # sin Pinecone (va en IA) ni «Experiencia SQL»
+    assert "PostgreSQL" not in stack.backend and "SageMaker" not in stack.cloud
+    assert _guess_overlay_row("LlamaIndex") == "ai" and _guess_overlay_row("MySQL") == "databases"
+    assert _spelling_key("JavaScript ES6+") == _spelling_key("JavaScript (ES6+)")
+
+
+def test_spanish_zar_verbs_are_spelled_right():
+    from app.locale_util import polish_spanish_wording
+
+    assert polish_spanish_wording("Automatizé la conciliación y optimizé tablas.") == (
+        "Automaticé la conciliación y optimicé tablas."
+    )
+
+
+def test_generic_ai_label_from_the_vacancy_stays_out_of_the_stack():
+    from app.skill_stack import build_stack_from_master
+
+    master = {"skills": {"ai": ["OpenAI"]}}
+    stack = build_stack_from_master(master, "Inteligencia Artificial", overlay=["Inteligencia Artificial", "LlamaIndex"])
+    assert "Inteligencia Artificial" not in stack.ai and "OpenAI" in stack.ai
+
+
+def test_ai_row_keeps_rag_when_vacancy_names_coding_assistants():
+    from app.skill_stack import build_stack_from_master
+
+    master = {"skills": {"ai": ["OpenAI", "LangChain", "RAG", "embeddings", "Claude Code", "GitHub Copilot"],
+                         "databases": ["Pinecone"]}}
+    stack = build_stack_from_master(master, "Uso de GitHub Copilot, Claude Code y OpenAI Codex")
+    for name in ("RAG", "embeddings", "Pinecone", "LangChain"):
+        assert name in stack.ai
+
+
+def test_personal_ai_project_shows_when_vacancy_values_it():
+    from app.llm.cv_projects import _freelance_projects
+
+    master = {"projects": [
+        {"name": "CV Generator", "engagement": "personal", "cv_line": "Plataforma propia de IA.",
+         "technologies": ["Python", "FastAPI", "OpenAI"], "relevant_when": ["Claude Code", "agentes de IA"]},
+        {"name": "Interno", "engagement": "employment", "cv_line": "x", "technologies": ["OpenAI", "Claude Code"]},
+    ]}
+    shown = _freelance_projects(master, "Desarrolla agentes de IA con Claude Code o GitHub Copilot")
+    assert [p.name for p in shown] == ["CV Generator"]  # los proyectos de un empleo no salen aquí
+    assert _freelance_projects(master, "Senior Angular developer") == []

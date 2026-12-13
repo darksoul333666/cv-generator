@@ -13,6 +13,8 @@ Aquí vive todo lo que no depende del proveedor. ``_build_cv`` orquesta los paso
 
 from __future__ import annotations
 
+import re
+
 from typing import Optional
 
 from ..compact_master import protected_terms
@@ -36,11 +38,13 @@ from ..skill_stack import (
     vacancy_skill_keywords,
 )
 from .cv_roles import _company_index, _norm, _ordered_keys, _pick_position, role_families, target_family
-from .cv_facts import _anchor_ym, _is_stale, _matches_vacancy, _years_before
+from .cv_facts import vacancy_heading as _vacancy_heading, vacancy_lane_for, visible_companies
 from .cv_claims import repeated_before_after, _drop_terms, _looks_like_tech, _strip_equivalence, _strip_methodology, _trim_unbacked_how, _unbacked_tokens, _vacancy_only_terms
 from .cv_years import _title_case_level, _years_phrase, shown_years
+from ..title_policy import cv_title, fix_summary_role, lane_title, vacancy_lane
 from .cv_bullets import _all_tools, _bullets_for_job
 from .cv_projects import _freelance_projects
+from .fact_ids import split_fact_ids, strip_ids_except_bullets
 from .cv_passes import (
     Proofreader,
     _apply_language,
@@ -65,6 +69,12 @@ def _confirmed_distinct(master: dict) -> set[str]:
     return out
 
 
+def _lane_position(source: dict, lane: str) -> str:
+    """El puesto de este empleo para el carril de la vacante («Full Stack Developer (React Native)»), si existe."""
+    variant = (source.get("lane_variants") or {}).get(lane) or {}
+    return str(variant.get("position") or "").strip()
+
+
 def _build_cv(
     data: dict,
     base: CvDocument,
@@ -75,6 +85,7 @@ def _build_cv(
     proofreader: Optional[Proofreader] = None,
 ) -> tuple[CvDocument, dict]:
     """JSON del optimizer → CvDocument + reporte de verificación (fechas, hechos, idioma, redacción)."""
+    data = strip_ids_except_bullets(data)
     companies = _company_index(master)
     allowed = {_norm(c) for c in (master.get("allowed_companies") or companies.keys())}
     personal = {_norm(n) for n in (master.get("personal_products_not_employment") or [])}
@@ -102,6 +113,8 @@ def _build_cv(
     weak: list[dict] = []
     unverified_dates: list[dict] = []
     target_role = str(data.get("target_role") or base.title or "").strip()
+    # Carril de la vacante: elige la variante de cada empleo (puesto y hechos de ese tipo de trabajo).
+    lane = vacancy_lane(_vacancy_heading(vacancy_text) or target_role, vacancy_text)
 
     def period_for(source: dict) -> str:
         if source.get("dates_verified") is False:
@@ -110,8 +123,9 @@ def _build_cv(
             )
             return ""
         # Solo fechas del maestro. Las «dates» que escriba el modelo nunca se usan.
+        lane_start = ((source.get("lane_dates") or {}).get(lane) or {}).get("startDate")
         main = format_period(
-            source.get("start_date"),
+            lane_start or source.get("start_date"),
             source.get("end_date"),
             bool(source.get("current")),
             locale,
@@ -155,11 +169,16 @@ def _build_cv(
             vacancy_text,
             source.get("title_qualifiers"),
         )
-        bullets = [
-            localize_cv_wording(str(b).strip(), locale)
+        position = _lane_position(source, lane) or position
+        # Cada bullet trae al final los ids de los hechos que usa («… [uffpay.r2]»): se quitan del texto.
+        tagged = [
+            split_fact_ids(str(b).strip())
             for b in (raw.get("bullets") or raw.get("achievements") or raw.get("responsibilities") or [])
             if not isinstance(b, dict) and str(b).strip()
         ]
+        tagged = [(text, ids) for text, ids in tagged if text]
+        bullets = [localize_cv_wording(text, locale) for text, _ids in tagged]
+        bullet_ids = [ids for _text, ids in tagged]
         role = localize_cv_wording(position, locale)
         built[key] = ExperienceItem(
             company=source.get("company") or company,
@@ -175,14 +194,15 @@ def _build_cv(
                 vacancy_only=vacancy_only,
                 rejected=rejected,
                 weak=weak,
+                model_ids=bullet_ids,
             ),
         )
 
-    cutoff = _years_before(_anchor_ym(companies), 6)
+    # Los mismos empleos que vio el modelo (visible_companies): ni más ni menos.
+    # Carril solo con el título de la vacante (sin el del modelo): así lo calculó el prompt.
+    visible = visible_companies(master, vacancy_text, vacancy_lane_for(vacancy_text))
     for key, source in companies.items():
-        if key in personal or key in built or key not in allowed:
-            continue
-        if _is_stale(source, cutoff) and not _matches_vacancy(source, vacancy_text):
+        if key in built or key not in visible:
             continue
         known = [str(role).strip() for role in (source.get("positions") or []) if str(role).strip()]
         position = polish_experience_title(
@@ -191,6 +211,7 @@ def _build_cv(
             vacancy_text,
             source.get("title_qualifiers"),
         )
+        position = _lane_position(source, lane) or position
         role = localize_cv_wording(position, locale)
         built[key] = ExperienceItem(
             company=source.get("company") or key,
@@ -201,11 +222,9 @@ def _build_cv(
             ),
         )
 
-    for key, source in list(built.items()):
-        origin = companies.get(key) or {}
-        if _is_stale(origin, cutoff) and not _matches_vacancy(origin, vacancy_text):
+    for key in list(built):
+        if key not in visible:
             del built[key]
-
     experience = [built[key] for key in _ordered_keys(list(built), companies)]
 
     # Cargos sin variante validada de la familia del titular: se dejan los reales y se avisa.
@@ -217,14 +236,25 @@ def _build_cv(
     ]
 
     contact = _contact(master)
-    title = localize_cv_wording(
-        str(data.get("target_role") or base.title or "").strip(),
-        locale,
-    )
+    # Titular: el título de la vacante si tu experiencia lo respalda; si no, el de tu carril.
+    # Lo decide el código, no el modelo (el modelo copiaba «Head de Ingeniería…»).
+    model_title = str(data.get("target_role") or base.title or "").strip()
+    title_decision = cv_title(_vacancy_heading(vacancy_text) or model_title, vacancy_text, master)
+    if title_decision.action == "reject" or not title_decision.title:
+        title_decision.title = lane_title(title_decision.original, vacancy_text)[1]
+    title = title_decision.title
     summary = localize_cv_wording(str(data.get("summary") or "").strip(), locale) or base.summary
     summary = _strip_methodology(summary, _all_tools(master))
-    shown = shown_years([companies.get(_norm(job.company)) or {} for job in experience])
+    def _visible_dates(job_source: dict) -> dict:
+        lane_start = ((job_source.get("lane_dates") or {}).get(lane) or {}).get("startDate")
+        return {**job_source, "start_date": lane_start} if lane_start else job_source
+
+    shown = shown_years([_visible_dates(companies.get(_norm(job.company)) or {}) for job in experience])
     summary = _years_phrase(summary, master, locale, shown)
+    # «7+ años como Head de Ingeniería…»: el resumen solo dice puestos que tuviste.
+    real_role = next((str((job.get("positions") or [""])[0]) for job in master.get("experience") or []
+                      if job.get("positions")), "")
+    summary, summary_role_fixed = fix_summary_role(summary, real_role)
     all_unbacked: set[str] = set()
     for source in companies.values():
         all_unbacked |= _unbacked_tokens(source)
@@ -234,7 +264,17 @@ def _build_cv(
         summary = trimmed_summary
     summary, summary_dropped = _drop_terms(summary, [t for t in missing_skills if _looks_like_tech(t)])
     summary, equivalence_removed = _strip_equivalence(summary)
-    stack = build_stack_from_master(master, vacancy_text, overlay=backed_overlay)
+    projects = _freelance_projects(master, vacancy_text)
+    # Habilidades: solo lo que pide la vacante o lo que aparece en los empleos y proyectos del CV.
+    shown_parts: list[str] = []
+    for job in experience:
+        source = companies.get(_norm(job.company)) or {}
+        shown_parts += list(source.get("technologies") or [])
+        shown_parts += list(((source.get("lane_variants") or {}).get(lane) or {}).get("technologies") or [])
+        shown_parts += list(job.bullets)
+    for project in projects:
+        shown_parts += [project.stack, project.line]
+    stack = build_stack_from_master(master, vacancy_text, overlay=backed_overlay, shown_text=" | ".join(shown_parts))
     stack_labels = _stack_labels(stack, locale)
     keywords = [
         str(item)
@@ -243,12 +283,12 @@ def _build_cv(
     ]
 
     # Un solo paso de idioma para todo lo visible: título, summary, cargos, bullets, skills.
-    fields: dict[str, str] = {"title": title, "summary": summary}
+    # El titular no pasa por traducción ni corrector: tiene que coincidir con la vacante para el ATS.
+    fields: dict[str, str] = {"summary": summary}
     for i, job in enumerate(experience):
         fields[f"experience[{i}].role"] = job.role
         for j, bullet in enumerate(job.bullets):
             fields[f"experience[{i}].bullets[{j}]"] = bullet
-    projects = _freelance_projects(master, vacancy_text)
     for i, project in enumerate(projects):
         fields[f"projects[{i}].line"] = project.line
     for name, labels in stack_labels.items():
@@ -285,7 +325,7 @@ def _build_cv(
     )
     keywords = [fixed[f"keywords[{k}]"] for k in range(len(keywords))]
     projects = [p.model_copy(update={"line": fixed[f"projects[{i}].line"]}) for i, p in enumerate(projects)]
-    title = _title_case_level(fixed["title"])
+    title = _title_case_level(title)
     percents = percent_metric_values(master)
     summary = attach_percent_signs(localize_cv_wording(fixed["summary"], locale), percents)
     experience = [
@@ -298,14 +338,21 @@ def _build_cv(
     ]
 
     # Redacción: lo último antes de armar el CV, sobre el texto final ya traducido.
-    polish: dict[str, str] = {"title": title, "summary": summary}
+    polish: dict[str, str] = {"summary": summary}
     for i, job in enumerate(experience):
         for j, bullet in enumerate(job.bullets):
             polish[f"experience[{i}].bullets[{j}]"] = bullet
     for i, project in enumerate(projects):
         polish[f"projects[{i}].line"] = project.line
-    polished, quality = _quality_pass(polish, locale, protected, proofreader)
-    title = polished["title"]
+    labels = {"summary": "summary"}
+    for i, job in enumerate(experience):
+        for j in range(len(job.bullets)):
+            labels[f"experience[{i}].bullets[{j}]"] = f"bullet {j + 1} · {job.company} ({job.role})"
+    for i, project in enumerate(projects):
+        labels[f"projects[{i}].line"] = f"project · {project.name}"
+    polished, quality = _quality_pass(polish, locale, protected, proofreader, labels)
+    # El corrector (LLM) a veces regresa faltas que ya se habían arreglado («Automatizé»).
+    polished = {key: localize_cv_wording(text, locale) if locale == "es" else text for key, text in polished.items()}
     summary = polished["summary"]
     experience = [
         job.model_copy(
@@ -317,6 +364,10 @@ def _build_cv(
 
     report = {
         "title_family": family,
+        "summary_role_fixed": summary_role_fixed,
+        "title_decision": {"vacancy": title_decision.original, "title": title, "action": title_decision.action,
+                           "changes": [c for c in title_decision.changes if c != "ruido"],
+                           "reason": title_decision.reason},
         "off_family_titles": off_family,
         "unverified_dates": unverified_dates,
         "rejected_claims": rejected,

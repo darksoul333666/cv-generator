@@ -362,6 +362,8 @@ def build_compact_profile(raw: dict) -> dict:
                 # Etiquetas que el título puede llevar si la vacante las pide (p. ej. «Fintech»).
                 "title_qualifiers": item.get("titleQualifiers") or [],
                 "employment_type": item.get("employmentType"),
+                # Qué es la empresa y en qué etapa está: contexto, no un bullet.
+                "company_context": str(item.get("companyContext") or "").strip(),
                 # Fechas en conflicto no salen: ni al modelo ni al CV.
                 "dates": dates_text,
                 "start_date": None if unverified else item.get("startDate"),
@@ -374,6 +376,17 @@ def build_compact_profile(raw: dict) -> dict:
                 "sort_order": item.get("sortOrder"),
                 "domain": item.get("domain") or [],
                 "responsibilities": item.get("responsibilities") or [],
+                # Por carril (react_native, react, angular, fullstack, ai, lead): puesto, hechos y stack
+                # de ese tipo de trabajo en este empleo, validados por el usuario.
+                # Solo en CVs de estos carriles (vacío = siempre). Grainchain: solo Angular.
+                "show_only_for_lanes": list(item.get("showOnlyForLanes") or []),
+                # Inicio distinto según el carril (UffPay desde abr 2026 cuando sale Grainchain).
+                "lane_dates": {lane: dict(v) for lane, v in (item.get("laneDates") or {}).items() if isinstance(v, dict)},
+                "lane_variants": {
+                    lane: {"position": v.get("role") or "", "responsibilities": v.get("responsibilities") or [],
+                           "technologies": v.get("technologies") or []}
+                    for lane, v in (item.get("laneVariants") or {}).items() if isinstance(v, dict)
+                },
                 "technologies": _canonical_list(item.get("technologies"), known),
                 "achievements": achievements,
                 "scope": _role_scope(item),
@@ -495,7 +508,10 @@ def build_compact_profile(raw: dict) -> dict:
         positioning[title] = {
             "preferred_title": pos.get("preferredTitle") or title,
             "priority_skills": pos.get("prioritySkills") or [],
-            "priority_companies": pos.get("priorityExperienceLabels") or [],
+            # Solo empleos que salen en el CV (Steren fue freelance: no es empleador).
+            "priority_companies": [
+                label for label in pos.get("priorityExperienceLabels") or [] if label in allowed_companies
+            ],
             "avoid_unless_relevant": pos.get("avoidUnlessRelevant") or [],
         }
 
@@ -680,22 +696,40 @@ def _prompt_achievement(ach: dict) -> dict:
     return out
 
 
-def profile_for_prompt(compact: dict) -> dict:
-    """Mínimo de hechos para el modelo. El JSON maestro completo no entra al prompt."""
+def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dict:
+    """Mínimo de hechos para el modelo. El JSON maestro completo no entra al prompt.
+
+    Con ``vacancy_text`` solo van los empleos que saldrán en el CV de esa vacante, y sus métricas:
+    el modelo no puede citar en el resumen un empleo que el CV no muestra.
+    """
+    from .llm.cv_facts import vacancy_lane_for, visible_companies
+    from .llm.cv_roles import _norm
+    from .llm.fact_ids import tag_job_facts
+
+    visible = (
+        visible_companies(compact, vacancy_text, vacancy_lane_for(vacancy_text))
+        if vacancy_text is not None
+        else None
+    )
     experience = []
     for item in compact.get("experience") or []:
-        achievements = [a for a in (_prompt_achievement(ach) for ach in item.get("achievements") or []) if a]
-        experience.append(
+        if visible is not None and _norm(item.get("company") or "") not in visible:
+            continue
+        # Sin filtrar aquí: el índice de cada logro es su id (tag_job_facts quita los vacíos).
+        achievements = [_prompt_achievement(ach) for ach in item.get("achievements") or []]
+        experience.append(tag_job_facts(
             {
                 "company": item.get("company"),
+                "company_context": item.get("company_context") or "",
                 "positions": item.get("positions") or [],
                 "dates": item.get("dates") if item.get("dates_verified", True) else "",
                 "responsibilities": item.get("responsibilities") or [],
+                "lane_variants": item.get("lane_variants") or {},
                 "technologies": item.get("technologies") or [],
                 "achievements": achievements,
                 "scope": item.get("scope") or {},
             }
-        )
+        ))
 
     projects = []
     for item in compact.get("projects") or []:
@@ -717,6 +751,8 @@ def profile_for_prompt(compact: dict) -> dict:
 
     metrics = []
     for item in compact.get("metrics") or []:
+        if visible is not None and item.get("company") and _norm(item.get("company")) not in visible:
+            continue
         metrics.append(
             {
                 "text": item.get("description"),

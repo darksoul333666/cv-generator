@@ -36,6 +36,9 @@ export type CVStack = {
   frontend: string;
   styling: string;
   backend: string;
+  /** IA (LLMs, RAG, agentes) y bases de datos. Los CVs viejos no las traen. */
+  ai?: string;
+  databases?: string;
   state: string;
   cloud: string;
   mobile: string;
@@ -168,6 +171,8 @@ export const emptyStack = (): CVStack => ({
   frontend: "",
   styling: "",
   backend: "",
+  ai: "",
+  databases: "",
   state: "",
   cloud: "",
   mobile: "",

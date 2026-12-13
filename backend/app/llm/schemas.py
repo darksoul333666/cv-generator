@@ -123,6 +123,13 @@ def normalize_experience_item(raw: Any) -> dict[str, Any]:
     }
 
 
+def _summary_text(value: Any) -> str:
+    """El modelo a veces manda el resumen como lista de frases; str() lo dejaba como «['…', '…']»."""
+    if isinstance(value, (list, tuple)):
+        return " ".join(str(part).strip() for part in value if str(part).strip())
+    return str(value or "").strip()
+
+
 def normalize_optimizer_item(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return {}
@@ -140,7 +147,7 @@ def normalize_optimizer_item(raw: Any) -> dict[str, Any]:
         "slot": slot,
         "target_role": _first_text(raw.get("target_role"), raw.get("title")),
         "match_score": score,
-        "summary": str(raw.get("summary") or "").strip(),
+        "summary": _summary_text(raw.get("summary")),
         "skills": _as_str_list(raw.get("skills")),
         "keywords": _as_str_list(raw.get("keywords")),
         "experience": [

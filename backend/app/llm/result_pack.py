@@ -90,8 +90,10 @@ def make_proofreader(call_json: Callable[[str], Any], master: dict) -> Optional[
         return None
     protected = protected_terms(master)
 
-    def proofread(texts: list[str], locale: str, hints: list[list[str]]) -> list[str]:
-        raw = call_json(build_proofread_prompt(texts, locale, protected, hints))
+    def proofread(
+        texts: list[str], locale: str, hints: list[list[str]], contexts: Optional[list[str]] = None
+    ) -> list[str]:
+        raw = call_json(build_proofread_prompt(texts, locale, protected, hints, contexts))
         data = raw if isinstance(raw, dict) else parse_json_object(str(raw), context="proofread")
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list) or len(items) != len(texts):

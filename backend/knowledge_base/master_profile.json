@@ -8,7 +8,8 @@
       "Senior Full Stack Engineer",
       "Senior React Native Developer",
       "Technical Leader",
-      "Full Stack Developer"
+      "Full Stack Developer",
+      "Senior AI Engineer"
     ],
     "contact": {
       "email": {
@@ -66,11 +67,18 @@
         ]
       },
       "linkedin": {
-        "value": "linkedin.com/in/jairo-camarillo-218aaa216",
+        "value": "linkedin.com/in/jairo-antonio-camarillo-tinoco-218aaa216",
         "status": "user_validated",
         "evidenceLevel": "verified",
         "userValidated": true,
         "candidates": [
+          {
+            "value": "linkedin.com/in/jairo-antonio-camarillo-tinoco-218aaa216",
+            "evidenceLevel": "verified",
+            "sourceRefs": [],
+            "note": "Actualizado por el usuario el 2026-11-27",
+            "userValidated": true
+          },
           {
             "value": "linkedin.com/in/jairo-camarillo-218aaa216",
             "evidenceLevel": "documented",
@@ -151,20 +159,50 @@
       "React Query",
       "Storybook",
       "Sass",
-      "Electron"
+      "Electron",
+      "npm",
+      "Redux-Saga",
+      "SVG",
+      "D3.js",
+      "pdfmake",
+      "shadcn/ui",
+      "React Hook Form",
+      "Redux Toolkit",
+      "Vite",
+      "Babel",
+      "browser extensions",
+      "Context",
+      "MeteorJS"
     ],
     "backend": [
       "Node.js",
+      "NestJS",
       "Express.js",
       "AdonisJS",
-      "NestJS",
+      "FastAPI",
       "REST APIs",
-      "Laravel",
+      "GraphQL",
       "Prisma",
-      "Mongoose",
       "WebSockets",
+      "Laravel",
+      "Mongoose",
       "WebRTC",
-      "Zod"
+      "Zod",
+      "web scraping",
+      "API Tokens",
+      "Zapier",
+      "webhooks",
+      "Pydantic",
+      "Sequelize",
+      "TypeORM",
+      "SOAP",
+      "Spring Boot",
+      "Apollo",
+      "caching",
+      "queues",
+      "ETL",
+      "Swagger",
+      "Postman"
     ],
     "mobile": [
       "React Native",
@@ -175,7 +213,10 @@
       "Firebase",
       "React Navigation",
       "Google Maps",
-      "Capacitor"
+      "Capacitor",
+      "Firebase Analytics",
+      "Firebase Crashlytics",
+      "Kotlin"
     ],
     "databases": [
       "PostgreSQL",
@@ -186,7 +227,15 @@
       "Database Design",
       "Indexing",
       "Transactions",
-      "MongoDB Atlas"
+      "MongoDB Atlas",
+      "SQL Server",
+      "Stored Procedures",
+      "Pinecone",
+      "Redis",
+      "DynamoDB",
+      "vector databases",
+      "MongoDB aggregation pipelines",
+      "Mongo Driver"
     ],
     "cloud": [
       "AWS S3",
@@ -206,7 +255,18 @@
       "Cloudinary",
       "Firebase Cloud Messaging",
       "AWS Amplify",
-      "Amazon SageMaker"
+      "Amazon SageMaker",
+      "GCP",
+      "AWS CDK",
+      "Vercel",
+      "AWS SQS",
+      "AWS Secrets Manager",
+      "Azure",
+      "AWS Services",
+      "cloud deployment",
+      "AWS SNS",
+      "Amazon ECS",
+      "OpenSearch"
     ],
     "devops": [
       "Docker",
@@ -221,7 +281,10 @@
       "AWS CodeCommit",
       "Git",
       "GitHub",
-      "Linux"
+      "Linux",
+      "Jira",
+      "observabilidad",
+      "Nginx"
     ],
     "testing": [
       "Jest",
@@ -242,14 +305,16 @@
       "SOLID",
       "Design Patterns",
       "Agile",
-      "Scrum"
+      "Scrum",
+      "Ecosistema SAP"
     ],
     "payments": [
       "Stripe",
       "Cybersource",
       "Neonet",
       "Mercado Pago",
-      "PayPal"
+      "PayPal",
+      "payments"
     ],
     "security": [
       "JWT",
@@ -259,11 +324,26 @@
       "OWASP"
     ],
     "ai": [
+      "OpenAI",
+      "LangChain",
+      "RAG",
+      "embeddings",
+      "function calling",
+      "AI agents",
+      "LLMs",
+      "Gemini",
+      "machine learning",
       "Claude Code",
       "Cursor",
       "GitHub Copilot",
       "LLM",
-      "Codeium"
+      "Codeium",
+      "AI",
+      "Inteligencia Artificial",
+      "Claude",
+      "ChatGPT",
+      "InsightFace",
+      "Anthropic"
     ],
     "softSkills": [
       "Liderazgo técnico",
@@ -274,7 +354,10 @@
       "Adaptabilidad",
       "Innovación",
       "Incident management / RCA",
-      "Production support"
+      "Production support",
+      "ClickUp",
+      "Google Workspace",
+      "Slack"
     ]
   },
   "skillAliases": {
@@ -283,7 +366,9 @@
     ],
     "JavaScript (ES6+)": [
       "JS",
-      "JavaScript"
+      "JavaScript",
+      "JavaScript ES6+",
+      "JavaScript moderno"
     ],
     "React": [
       "React JS"
@@ -301,11 +386,11 @@
       "Node Js",
       "NodeJS"
     ],
-    "Express.js": [
-      "Express"
-    ],
     "NestJS": [
       "Nest"
+    ],
+    "Express.js": [
+      "Express"
     ],
     "React Native": [
       "RN",
@@ -320,6 +405,24 @@
     ],
     "Stripe": [
       "Strip"
+    ],
+    "function calling": [
+      "tool calling",
+      "tool use"
+    ],
+    "AI agents": [
+      "agentes de IA",
+      "agentes IA",
+      "AI agent",
+      "agentes de inteligencia artificial"
+    ],
+    "LLMs": [
+      "LLM",
+      "modelos de lenguaje",
+      "large language models"
+    ],
+    "SQL": [
+      "Experiencia SQL"
     ]
   },
   "experience": [
@@ -327,12 +430,10 @@
       "id": "exp_uffpay",
       "company": "UffPay",
       "roles": [
-        "Frontend",
-        "React Native Developer",
-        "Full Stack (React Native + Backend)"
+        "Full Stack Developer"
       ],
       "employmentType": "freelance",
-      "startDate": "2026-04",
+      "startDate": "2024-08",
       "endDate": null,
       "dateStatus": "verified",
       "userValidated": true,
@@ -340,23 +441,53 @@
       "domain": [
         "fintech",
         "payments",
-        "mobile"
+        "mobile",
+        "card issuing",
+        "accounting",
+        "KYC"
       ],
       "responsibilities": [
-        "Desarrollé la app fintech en React Native para pagos, transferencias y recargas",
-        "Integré Cybersource para el procesamiento de pagos",
-        "Integré Neonet para el procesamiento de pagos",
-        "Desarrollé el backend con AdonisJS",
-        "Implementé validaciones y mejoras de UX en los flujos de pago"
+        "Lideré de punta a punta el backoffice de operaciones (NestJS + TypeORM, Next.js), usado por los equipos de contabilidad, operaciones y cumplimiento",
+        "Digitalicé la contabilidad que los contadores llevaban a mano en Excel: libro mayor, operaciones de tesorería, lotes de transferencias SWIFT, comisiones y reportes exportables de ingresos y egresos",
+        "Automaticé la conciliación diaria de compensaciones con el procesador de tarjetas con un pipeline de S3 a SQS procesado en NestJS",
+        "Implementé límites semanales de transacciones para prevenir fraude y lavado de dinero (AML), con excepciones por usuario, validados en la API (AdonisJS + PostgreSQL) y en el motor de transacciones (Lambdas en Python)",
+        "Eliminé falsos positivos en la verificación de identidad (KYC, Python/FastAPI): simplifiqué el pipeline de reconocimiento facial y agregué coincidencia de nombres por tokens para conciliar diferencias con el registro civil",
+        "Implementé el ciclo de vida completo de tarjetas físicas y virtuales en la app móvil (React Native) y en el backoffice: emisión, activación cifrada, reemisión, cancelación y envío",
+        "Definí infraestructura en AWS con CDK: colas SQS, pipelines de S3 y alarmas de CloudWatch, incluida una que avisa antes de que venzan los certificados mTLS de los webhooks del procesador",
+        "Uso Claude Code desde abril de 2026 para diseño de sistemas y arquitectura, revisión de código y consulta de librerías, y delego en agentes las tareas repetitivas: commits, pull requests y automatización de pruebas"
       ],
       "technologies": [
         "React Native",
+        "Next.js",
+        "TypeScript",
+        "NestJS",
+        "TypeORM",
         "AdonisJS",
-        "Cybersource",
-        "Neonet",
+        "PostgreSQL",
+        "Python",
+        "FastAPI",
+        "AWS CDK",
+        "AWS Lambda",
+        "AWS SQS",
+        "AWS S3",
+        "AWS Cognito",
+        "AWS CloudWatch",
+        "AWS Secrets Manager",
+        "TailwindCSS",
         "Redux",
         "Sentry",
-        "AWS CloudWatch"
+        "Claude Code",
+        "Redux Toolkit",
+        "React Navigation",
+        "Firebase Crashlytics",
+        "Firebase Analytics",
+        "Bitrise",
+        "shadcn/ui",
+        "React Hook Form",
+        "Zod",
+        "InsightFace",
+        "Gemini",
+        "Angular"
       ],
       "achievements": [
         {
@@ -382,7 +513,7 @@
           }
         },
         {
-          "description": "Optimicé los tiempos de respuesta de las APIs",
+          "description": "Reduje de 8 s a 3 s el tiempo de carga de las pantallas de transacciones con paginación, virtualización, índices en base de datos y caché",
           "metric": {
             "value": 62.0,
             "unit": "percent",
@@ -396,7 +527,7 @@
             "context": "Por medio de React Dev tools se analizaron los tiempos de renderizado de cada componente, en Sentry se analizaron los reportes de crasheos y como estos se redujeron",
             "action": "Paginación de peticiones, virtualización, indexación en la base de datos y caché en consultas concurrentes",
             "measurement": "React DevTools, tiempo en segundos antes y después",
-            "source": "Confirmado por el usuario el 2026-10-31: de 8 s a 3 s.",
+            "source": "Confirmado por el usuario el 2026-10-31: de 8 s a 3 s. Descripción corregida el 2026-11-24: la medición fue de render/carga, no de APIs.",
             "before": {
               "value": 8,
               "unit": "s"
@@ -404,7 +535,9 @@
             "after": {
               "value": 3,
               "unit": "s"
-            }
+            },
+            "distinctMeasurement": true,
+            "distinctNote": "Confirmado por el usuario el 2026-11-24: la mejora de 8 s a 3 s en UffPay y en Grainchain son dos mediciones distintas."
           }
         }
       ],
@@ -413,37 +546,132 @@
         "src_cv_fullstack_en",
         "src_cv_rn_en",
         "src_kb_cv1",
-        "src_uffpay_app"
+        "src_uffpay_app",
+        "src_uffpay_repos",
+        "src_user_ai_tools_2026_12_02",
+        "src_uffpay_repos_lanes_2026_12_03"
       ],
       "evidenceLevel": "verified",
       "current": true,
       "sortOrder": 0,
-      "additionalPeriods": [
-        {
-          "startDate": "2024-01",
-          "endDate": "2024-07",
-          "note": "Primera etapa, en paralelo con Lumston."
-        }
-      ],
+      "additionalPeriods": [],
       "roleScope": {
         "teamSize": 4,
         "highlights": [
-          "Desarrollé de punta a punta la app móvil en React Native",
-          "Desarrollé el backend con AdonisJS además de la app",
-          "Integré los pagos con Cybersource y Neonet",
-          "Monitoreé producción con Sentry y AWS CloudWatch"
+          "Lideré de punta a punta el backoffice de operaciones",
+          "Digitalicé la contabilidad y automaticé la conciliación con el procesador de tarjetas",
+          "Definí infraestructura en AWS con CDK (SQS, S3, CloudWatch)",
+          "Eliminé falsos positivos en el servicio KYC en Python/FastAPI"
         ],
-        "source": "Declarado por el usuario el 2026-10-30"
+        "source": "Validado por el usuario el 2026-11-24 (evidencia en los repositorios de UffPay)"
       },
       "titleQualifiers": [
         "Fintech"
+      ],
+      "pendingValidation": [
+        "Cybersource/Neonet retirados hasta confirmar dónde está ese trabajo"
+      ],
+      "companyContext": "Fintech de pagos y tarjetas en producción, con lanzamiento controlado por invitación",
+      "officialTitle": "Desarrollador Full Stack",
+      "officialTitleSource": "Constancia laboral de UffPay Tech Inc., 2026-10-07",
+      "laneVariants": {
+        "react_native": {
+          "role": "Full Stack Developer (React Native)",
+          "technologies": [
+            "React Native",
+            "TypeScript",
+            "Redux Toolkit",
+            "React Navigation",
+            "Firebase Crashlytics",
+            "Firebase Analytics",
+            "Bitrise"
+          ],
+          "responsibilities": [
+            "Desarrollé módulos de la app móvil de UffPay en React Native (TypeScript, Redux Toolkit, React Navigation): ciclo de vida de tarjetas físicas (solicitud, activación cifrada, reposición, cancelación y cambio de dirección), historial de transacciones con paginación y filtros, referidos, retiros y métodos de pago",
+            "Integré Firebase Crashlytics (interceptores HTTP y error boundary de navegación) y Analytics en login, registro, transacciones, tarjetas y KYC",
+            "Gestiono las publicaciones en App Store y Google Play: valido cada versión y resuelvo los rechazos y lineamientos que piden las tiendas",
+            "Integré deep links en la app para que las notificaciones push lleven a la pantalla correspondiente, y envío esas notificaciones desde el servicio central de notificaciones de la empresa",
+            "Implementé controles de seguridad en la app: bloqueo de cuentas suspendidas, política de contraseñas, ajustes de biometría"
+          ]
+        },
+        "react": {
+          "role": "Full Stack Developer (React / Node.js)",
+          "technologies": [
+            "Next.js",
+            "React",
+            "TypeScript",
+            "TailwindCSS",
+            "shadcn/ui",
+            "React Hook Form",
+            "Zod",
+            "AWS Cognito",
+            "NestJS"
+          ],
+          "responsibilities": [
+            "Desarrollé en Next.js 15 y React 19 módulos del backoffice de operaciones: contabilidad (libro mayor, reportes de ingresos y egresos, lotes SWIFT), conciliación con el procesador de tarjetas, gestión de tarjetas físicas (PDF de envíos, anulación por QR) y revisión de usuarios y documentos con verificación masiva",
+            "Agregué un mapa de ubicación de transacciones, sesiones con cierre automático e internacionalización al backoffice"
+          ]
+        },
+        "angular": {
+          "role": "Full Stack Developer (Angular)",
+          "technologies": [
+            "Angular"
+          ],
+          "responsibilities": [
+            "Desarrollé la landing page de UffPay en Angular"
+          ],
+          "note": "Declarado por el usuario el 2026-12-03; no está en los repos de la organización."
+        },
+        "fullstack": {
+          "role": "Full Stack Developer",
+          "technologies": [
+            "NestJS",
+            "TypeORM",
+            "AdonisJS",
+            "PostgreSQL",
+            "Python",
+            "AWS CDK",
+            "AWS SQS",
+            "AWS S3"
+          ],
+          "responsibilities": [
+            "Desarrollé plantillas de correo transaccional y alertas operativas en el servicio de notificaciones: compras revertidas, envío de tarjetas físicas, alarmas del sistema y reportes contables y de KYC"
+          ]
+        },
+        "ai": {
+          "role": "Full Stack Developer (IA)",
+          "technologies": [
+            "Python",
+            "InsightFace",
+            "Gemini",
+            "Claude Code"
+          ],
+          "responsibilities": [
+            "Mejoré el servicio de verificación de identidad en Python (InsightFace para comparar rostros y OCR con Gemini): agregué comparación de nombres por tokens contra el registro civil, con casos como apellidos compuestos, nombres en dos líneas y personas sin registro"
+          ]
+        },
+        "lead": {
+          "role": "Full Stack Developer",
+          "responsibilities": [
+            "Reviso código en la app móvil, el backoffice y el servicio de verificación de identidad, y valido cada publicación en las tiendas"
+          ]
+        }
+      },
+      "laneDates": {
+        "angular": {
+          "startDate": "2026-04",
+          "note": "En CVs de Angular se muestra Grainchain (jun 2025 – abr 2026); UffPay desde abr 2026."
+        }
+      },
+      "notes": [
+        "Decisión del usuario 2026-12-03: fecha de inicio real según sus commits (primer commit 2024-08-20). Trabajo continuo hasta hoy; en paralelo con Lumston (medio tiempo) y con Grainchain."
       ]
     },
     {
       "id": "exp_grainchain",
       "company": "Grainchain Inc",
       "roles": [
-        "Senior Frontend Developer"
+        "Senior Angular Developer"
       ],
       "employmentType": "full-time",
       "startDate": "2025-06",
@@ -453,26 +681,32 @@
       "conflicts": [],
       "domain": [
         "fintech",
-        "financial dashboards",
-        "enterprise"
+        "agtech",
+        "banca",
+        "crédito agrícola",
+        "dashboards financieros"
       ],
       "responsibilities": [
-        "Desarrollé dashboards financieros con Angular y Angular Material",
-        "Manejé el estado con NgRx en aplicaciones escalables",
-        "Optimicé tablas complejas con virtualización de datos e integré charts en los dashboards",
-        "Construí interfaces responsive para su uso en móvil",
-        "Implementé la internacionalización (i18n) con ngx-translate",
-        "Mejoré el performance con lazy loading y change detection",
-        "Usé Signals y RxJS de forma avanzada",
-        "Colaboré con los equipos de backend y cloud en los despliegues"
+        "Desarrollé en Angular 18 el frontend de una plataforma de solicitudes de crédito agrícola para Safra Bank (Brasil), con flujos y permisos por rol para productores, backoffice y notarios",
+        "Construí el flujo del productor: solicitar un crédito con su cosecha como garantía y subir sus documentos",
+        "Construí los flujos de revisión del backoffice y los notarios: validar documentos y aprobar o rechazar solicitudes",
+        "Implementé la gestión de archivos subidos y el historial de documentos de cada solicitud",
+        "Implementé la autenticación con multifactor (MFA) y la recuperación de cuenta",
+        "Integré notificaciones en tiempo real de los cambios de estado de cada solicitud",
+        "Construí dashboards con métricas de préstamos aprobados, montos y pagos recuperados, con NgRx, Signals y RxJS",
+        "Internacionalicé la aplicación en inglés, español y portugués con ngx-translate",
+        "Mejoré el rendimiento con lazy loading y change detection, y construí interfaces responsive para móvil",
+        "Usé Cursor para construir componentes, lógica y servicios a partir de épicas y casos de uso, revisar código y auditar decisiones de arquitectura"
       ],
       "technologies": [
         "Angular",
+        "TypeScript",
         "Angular Material",
         "NgRx",
         "RxJS",
         "Signals",
-        "ngx-translate"
+        "ngx-translate",
+        "Cursor"
       ],
       "achievements": [
         {
@@ -499,7 +733,9 @@
               "unit": "s"
             },
             "note": "El perfil decía 35%; el usuario lo reemplazó por la medición 8 s → 3 s (62%, redondeado hacia abajo de 62.5%).",
-            "source": "Declarado por el usuario el 2026-10-30"
+            "source": "Declarado por el usuario el 2026-10-30",
+            "distinctMeasurement": true,
+            "distinctNote": "Confirmado por el usuario el 2026-11-24: la mejora de 8 s a 3 s en UffPay y en Grainchain son dos mediciones distintas."
           }
         }
       ],
@@ -509,7 +745,8 @@
         "src_cv_rn_en",
         "src_kb_cv1",
         "src_kb_cv2",
-        "src_kb_cv3"
+        "src_kb_cv3",
+        "src_user_ai_tools_2026_12_02"
       ],
       "evidenceLevel": "verified",
       "current": false,
@@ -521,8 +758,17 @@
           "Tomé las decisiones de arquitectura del frontend: estructura, manejo de estado y patrones",
           "Hice code reviews y di mentoría a otros desarrolladores"
         ],
-        "source": "Declarado por el usuario el 2026-10-30"
-      }
+        "source": "Declarado por el usuario el 2026-10-30; producto y flujos el 2026-11-24"
+      },
+      "companyContext": "Plataforma de solicitudes de crédito agrícola para Safra Bank (Brasil), con usuarios productores, backoffice y notarios",
+      "officialTitle": "Angular Developer",
+      "officialTitleSource": "Contrato, declarado por el usuario el 2026-12-03",
+      "showOnlyForLanes": [
+        "angular"
+      ],
+      "notes": [
+        "Decisión del usuario 2026-12-03: Grainchain solo aparece en CVs de Angular. En los demás carriles esos 10 meses se cubren con UffPay (trabajo simultáneo real). «Senior» porque así lo consideraban por nivel y sueldo; el contrato dice «Angular Developer»."
+      ]
     },
     {
       "id": "exp_corus",
@@ -559,8 +805,7 @@
       "id": "exp_lumston",
       "company": "Lumston",
       "roles": [
-        "Frontend Developer",
-        "Full Stack / Frontend Developer"
+        "Senior Full Stack Developer"
       ],
       "employmentType": "full-time",
       "startDate": "2023-05",
@@ -576,18 +821,30 @@
         "food service"
       ],
       "responsibilities": [
-        "Desarrollé aplicaciones para clientes enterprise: Volaris, Doña Tota, Golden Corral y Viva Aerobús",
-        "Entregué funcionalidades escalables en entornos productivos",
+        "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
+        "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+        "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
+        "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+        "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+        "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
         "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)",
-        "Integré APIs y mejoré la UX en flujos críticos",
-        "Definí y di seguimiento a métricas de calidad (deuda técnica, retrabajo, mantenibilidad)",
-        "Integré Stripe Payments en aplicaciones fintech"
+        "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)",
+        "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización"
       ],
       "technologies": [
         "Angular",
+        "TypeScript",
         "React",
         "Next.js",
-        "Stripe"
+        "Redux",
+        "NestJS",
+        "AWS Lambda",
+        "AWS Amplify",
+        "Amazon SageMaker",
+        "TailwindCSS",
+        "Stripe",
+        "pdfmake",
+        "Codeium"
       ],
       "achievements": [
         {
@@ -645,7 +902,8 @@
         "src_cv_rn_en",
         "src_kb_cv1",
         "src_kb_cv2",
-        "src_kb_cv3"
+        "src_kb_cv3",
+        "src_user_ai_tools_2026_12_02"
       ],
       "evidenceLevel": "verified",
       "current": false,
@@ -654,12 +912,147 @@
         "teamSize": "6–8",
         "highlights": [
           "Fui el desarrollador frontend principal de Volaris Manifest",
-          "Trabajé en paralelo en proyectos de varios clientes: Volaris, Doña Tota, Tecnológico de Monterrey y Baker Tilly",
+          "Trabajé en paralelo en proyectos de varios clientes: Volaris, Doña Tota, Tec de Monterrey, Baker Tilly, Acolyte, Golden Corral y Viva Aerobús",
           "Definí las métricas de calidad del equipo con DORA y story points",
           "Hice code reviews y di mentoría a otros desarrolladores"
         ],
-        "source": "Declarado por el usuario el 2026-10-30"
-      }
+        "source": "Declarado por el usuario el 2026-10-30; clientes y Stripe confirmados el 2026-11-25"
+      },
+      "companyContext": "Consultora de software: proyectos en paralelo para clientes enterprise de aviación, restaurantes, educación, legal y salud",
+      "officialTitle": "Fullstack Developer (Semi Senior, promovido a Senior)",
+      "officialTitleSource": "Declarado por el usuario el 2026-12-03",
+      "laneVariants": {
+        "angular": {
+          "role": "Senior Full Stack Developer (Angular)",
+          "technologies": [
+            "Angular",
+            "TypeScript",
+            "Redux",
+            "RxJS",
+            "pdfmake",
+            "TailwindCSS"
+          ],
+          "responsibilities": [
+            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
+            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+            "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
+            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3"
+          ]
+        },
+        "react": {
+          "role": "Senior Full Stack Developer (React / Next.js)",
+          "technologies": [
+            "React",
+            "Next.js",
+            "TypeScript",
+            "Stripe"
+          ],
+          "responsibilities": [
+            "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+            "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
+            "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)"
+          ]
+        },
+        "fullstack": {
+          "role": "Senior Full Stack Developer",
+          "technologies": [
+            "Angular",
+            "NestJS",
+            "AWS Lambda",
+            "AWS Amplify",
+            "Redux"
+          ],
+          "responsibilities": [
+            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+            "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
+            "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer"
+          ]
+        },
+        "ai": {
+          "role": "Senior Full Stack Developer (IA)",
+          "technologies": [
+            "Amazon SageMaker",
+            "AWS S3",
+            "Codeium"
+          ],
+          "responsibilities": [
+            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+            "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+            "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización"
+          ]
+        },
+        "lead": {
+          "role": "Senior Full Stack Developer",
+          "responsibilities": [
+            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
+            "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)"
+          ]
+        }
+      },
+      "notes": [
+        "2026-12-03: puesto oficial Fullstack Developer, entró Semi Senior y terminó Senior. En CVs: «Senior Full Stack Developer» con el carril entre paréntesis."
+      ]
+    },
+    {
+      "id": "exp_steren",
+      "company": "Steren",
+      "roles": [
+        "Full Stack Developer"
+      ],
+      "employmentType": "freelance",
+      "startDate": "2022",
+      "endDate": "2023",
+      "dateStatus": "verified",
+      "userValidated": true,
+      "conflicts": [],
+      "domain": [
+        "retail",
+        "electronics",
+        "AI",
+        "conversational AI"
+      ],
+      "companyContext": "Asistente de IA en producción para consultar el catálogo de productos de Steren",
+      "responsibilities": [
+        "Desarrollé de punta a punta Stebot, el asistente conversacional de Steren para consultar su catálogo de productos: app web en React y backend en Python con FastAPI, en producción",
+        "Construí el pipeline de RAG: procesé el catálogo oficial en PDF, generé embeddings y los indexé en Pinecone para buscar productos por significado y no solo por palabra exacta",
+        "Implementé un agente con LangChain y function calling de OpenAI que consulta PostgreSQL para calcular cantidades de productos y listar las categorías disponibles"
+      ],
+      "technologies": [
+        "Python",
+        "FastAPI",
+        "LangChain",
+        "OpenAI",
+        "Pinecone",
+        "embeddings",
+        "RAG",
+        "function calling",
+        "AI agents",
+        "PostgreSQL",
+        "React"
+      ],
+      "achievements": [],
+      "sourceRefs": [
+        "src_user_ai_update_2026_11_30"
+      ],
+      "evidenceLevel": "claimed",
+      "current": false,
+      "sortOrder": 4,
+      "roleScope": {
+        "highlights": [
+          "Desarrollé Stebot de punta a punta: frontend, backend, RAG y agente"
+        ],
+        "source": "Declarado por el usuario el 2026-11-30"
+      },
+      "titleQualifiers": [
+        "AI"
+      ],
+      "notes": [
+        "Freelance 2022–2023, en paralelo con Monkey Cave. Meses exactos no confirmados.",
+        "Modelo de OpenAI no confirmado: no nombrarlo.",
+        "El usuario dijo «Yo fui fullstack» (2026-11-30): el puesto es Full Stack Developer, no AI Engineer."
+      ],
+      "showInCv": false,
+      "showInCvNote": "Decisión del usuario 2026-12-10: Steren fue un proyecto freelance, no un empleo directo. No sale como experiencia laboral; Stebot sale en «Proyectos freelance»."
     },
     {
       "id": "exp_monkey_cave",
@@ -798,7 +1191,7 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 4,
+      "sortOrder": 5,
       "roleScope": {
         "teamSize": 5,
         "highlights": [
@@ -847,7 +1240,7 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 5
+      "sortOrder": 6
     },
     {
       "id": "exp_multiplica",
@@ -899,7 +1292,7 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 6
+      "sortOrder": 7
     },
     {
       "id": "exp_nano_degree",
@@ -965,7 +1358,7 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 7,
+      "sortOrder": 8,
       "roleScope": {
         "teamSize": 5,
         "highlights": [
@@ -1037,7 +1430,7 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 8,
+      "sortOrder": 9,
       "roleScope": {
         "teamSize": 3,
         "highlights": [],
@@ -1740,22 +2133,32 @@
       "id": "project_grainchain_safra",
       "name": "Safra Bank",
       "type": "web-application",
-      "description": "Grainchain, cliente Safra Bank. Plataforma web en Angular 19 con Signals, interceptores e i18n, y backend en NestJS.",
+      "description": "Grainchain, cliente Safra Bank (Brasil). Frontend en Angular 18 de una plataforma de solicitudes de crédito agrícola con flujos por rol para productores, backoffice y notarios.",
       "domain": [
-        "financial_technology"
+        "financial_technology",
+        "agtech",
+        "banking"
       ],
       "platforms": [
         "Web"
       ],
       "features": [
-        "Interceptores HTTP",
-        "Internacionalización (i18n)"
+        "Solicitud de crédito del productor con su cosecha como garantía y carga de documentos",
+        "Revisión del backoffice y los notarios: validar documentos, aprobar o rechazar solicitudes",
+        "Gestión de archivos subidos e historial de documentos",
+        "Autenticación con multifactor y recuperación de cuenta",
+        "Notificaciones en tiempo real de cambios de estado",
+        "Dashboards de préstamos aprobados, montos y pagos recuperados",
+        "Internacionalización en inglés, español y portugués",
+        "Interceptores HTTP"
       ],
       "technologies": [
-        "Angular 19",
+        "Angular 18",
         "TypeScript",
         "Signals",
-        "NestJS",
+        "NgRx",
+        "RxJS",
+        "ngx-translate",
         "AWS CodeCommit",
         "AWS CodePipeline"
       ],
@@ -1767,20 +2170,29 @@
         "src_user_project_update_2026_10_27"
       ],
       "isEmployment": false,
-      "relevantForRoles": [],
-      "relevantWhenVacancyNeeds": [],
-      "contribution": "full",
+      "relevantForRoles": [
+        "Senior Angular Developer",
+        "Senior Frontend Developer"
+      ],
+      "relevantWhenVacancyNeeds": [
+        "Angular",
+        "NgRx",
+        "Signals",
+        "RxJS",
+        "i18n",
+        "fintech",
+        "dashboards"
+      ],
+      "contribution": "frontend",
       "experienceId": "exp_grainchain",
       "engagement": "employment",
       "cvLine": "",
-      "openQuestions": [
-        "alcance de Safra Bank",
-        "si la mejora de tablas (8 s → 3 s) pertenece a este proyecto. Hoy projectId de metric_exp_grainchain_0 es null",
-        "la mejora de tablas (8 s → 3 s) es de Grainchain; no atribuirla a Safra Bank"
-      ],
+      "openQuestions": [],
       "notes": [
-        "Confirmado por el usuario el 2026-10-27: desarrollo completo. La mejora de tablas sigue solo en Grainchain.",
-        "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo."
+        "Confirmado por el usuario el 2026-11-24: Angular 18 (no 19), sobre la plantilla Angular de Grainchain.",
+        "Confirmado por el usuario el 2026-11-24: hizo algo de backend pero poco; no se pone en el CV para que coincida con LinkedIn.",
+        "Confirmado por el usuario el 2026-11-24: se puede nombrar al banco.",
+        "La mejora de tablas (8 s → 3 s) es un logro de la experiencia en Grainchain."
       ]
     },
     {
@@ -1833,6 +2245,137 @@
         "Confirmado por el usuario el 2026-10-27: desarrollo completo.",
         "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo.",
         "Confirmado por el usuario el 2026-10-31: Blackeagle es un proyecto de UffPay."
+      ]
+    },
+    {
+      "status": "claimed",
+      "evidenceLevel": "claimed",
+      "userValidated": true,
+      "isEmployment": false,
+      "openQuestions": [],
+      "scale": null,
+      "id": "project_stebot",
+      "name": "Stebot",
+      "type": "web-application",
+      "description": "Steren (freelance). Asistente conversacional en producción para consultar el catálogo de productos: React, FastAPI, RAG con Pinecone y un agente con LangChain y function calling sobre PostgreSQL.",
+      "domain": [
+        "retail",
+        "conversational AI"
+      ],
+      "platforms": [
+        "Web"
+      ],
+      "features": [
+        "Chat web para consultar productos del catálogo",
+        "Catálogo oficial en PDF convertido en embeddings e indexado en Pinecone",
+        "Agente con LangChain y function calling de OpenAI",
+        "Consultas a PostgreSQL para cantidades de productos y categorías disponibles"
+      ],
+      "technologies": [
+        "Python",
+        "FastAPI",
+        "LangChain",
+        "OpenAI",
+        "Pinecone",
+        "PostgreSQL",
+        "React"
+      ],
+      "sourceRefs": [
+        "src_user_ai_update_2026_11_30"
+      ],
+      "relevantForRoles": [
+        "Senior AI Engineer",
+        "Senior Full Stack Engineer"
+      ],
+      "relevantWhenVacancyNeeds": [
+        "LLM",
+        "RAG",
+        "LangChain",
+        "OpenAI",
+        "vector databases",
+        "Pinecone",
+        "AI agents",
+        "function calling",
+        "Python",
+        "FastAPI"
+      ],
+      "contribution": "full",
+      "experienceId": "exp_steren",
+      "engagement": "freelance",
+      "cvLine": "Asistente de IA en producción para el catálogo de productos de Steren: app en React, backend en FastAPI, RAG con Pinecone y agente con LangChain y function calling sobre PostgreSQL.",
+      "notes": [
+        "Confirmado por el usuario el 2026-11-30: desarrollo full stack completo y en producción."
+      ]
+    },
+    {
+      "status": "verified",
+      "evidenceLevel": "verified",
+      "userValidated": true,
+      "isEmployment": false,
+      "openQuestions": [],
+      "scale": null,
+      "id": "project_cv_generator",
+      "name": "CV Generator",
+      "type": "personal-product",
+      "description": "Plataforma de IA propia, construida sobre todo con Claude Code (empezó con Cursor), que evalúa vacantes y genera CVs a la medida: extracción estructurada con LLMs (OpenAI y Gemini), pipeline de varias pasadas con validación automática de lo que genera el modelo y más de 400 pruebas automatizadas.",
+      "domain": [
+        "AI",
+        "HR tech"
+      ],
+      "platforms": [
+        "Web",
+        "Chrome extension"
+      ],
+      "features": [
+        "Extracción estructurada de vacantes con LLMs (OpenAI y Gemini) y JSON schema",
+        "Evaluación con filtros y puntaje deterministas sobre lo extraído",
+        "Generación de CVs en varias pasadas con verificación contra el perfil (sin inventar tecnologías ni métricas)",
+        "Búsqueda diaria de vacantes y extensión de Chrome que asiste la postulación"
+      ],
+      "technologies": [
+        "Python",
+        "FastAPI",
+        "OpenAI",
+        "Gemini",
+        "Next.js",
+        "TypeScript",
+        "React",
+        "Claude Code",
+        "Cursor",
+        "LLM",
+        "AI agents"
+      ],
+      "sourceRefs": [
+        "src_user_ai_tools_2026_12_02",
+        "src_user_ai_update_2026_11_30"
+      ],
+      "relevantForRoles": [
+        "Senior AI Engineer",
+        "Senior Full Stack Engineer"
+      ],
+      "relevantWhenVacancyNeeds": [
+        "AI agents",
+        "AI-assisted development",
+        "Claude Code",
+        "Cursor",
+        "FastAPI",
+        "GitHub Copilot",
+        "LLM",
+        "Next.js",
+        "OpenAI",
+        "Python",
+        "agentes de IA",
+        "automated testing",
+        "prompt engineering",
+        "structured outputs"
+      ],
+      "contribution": "full",
+      "experienceId": null,
+      "engagement": "personal",
+      "cvLine": "Plataforma propia de IA, construida con Claude Code, que evalúa vacantes y genera CVs a la medida: extracción estructurada con LLMs (OpenAI y Gemini), validación automática de lo que genera el modelo (bloquea tecnologías, métricas y títulos que el perfil no respalda) y más de 400 pruebas automatizadas.",
+      "notes": [
+        "Proyecto propio del usuario, 2026. Evidencia: este repositorio.",
+        "Confirmado por el usuario el 2026-12-02: lo empezó con Cursor y la gran mayoría la hizo con Claude Code. 406 pruebas al 2026-12-02."
       ]
     }
   ],
@@ -2348,6 +2891,87 @@
         "microservices",
         "Docker"
       ]
+    },
+    "Senior AI Engineer": {
+      "id": "pos_senior_ai_engineer",
+      "preferredTitle": "Senior AI Engineer",
+      "prioritySkills": [
+        "Python",
+        "FastAPI",
+        "OpenAI",
+        "LangChain",
+        "RAG",
+        "Pinecone",
+        "embeddings",
+        "function calling",
+        "AI agents",
+        "Amazon SageMaker",
+        "TypeScript",
+        "React",
+        "Node.js",
+        "PostgreSQL"
+      ],
+      "priorityExperience": [
+        "exp_steren",
+        "exp_uffpay",
+        "exp_lumston",
+        "exp_grainchain"
+      ],
+      "priorityExperienceLabels": [
+        "Steren",
+        "UffPay",
+        "Lumston",
+        "Grainchain Inc"
+      ],
+      "priorityProjects": [
+        "project_stebot",
+        "project_cv_generator",
+        "project_bakertilly_legal_chatbot",
+        "project_blackeagle"
+      ],
+      "priorityProjectLabels": [
+        "Stebot",
+        "CV Generator",
+        "Baker Tilly Legal Chatbot",
+        "Blackeagle"
+      ],
+      "secondarySkills": [
+        "Gemini",
+        "AWS Lambda",
+        "Docker",
+        "Next.js",
+        "NestJS"
+      ],
+      "sellingPoints": [
+        "Productos con LLMs en producción, de la interfaz al backend",
+        "RAG con Pinecone y agente con LangChain y function calling en Stebot (Steren)",
+        "Python desde 2022: FastAPI en Steren, KYC en UffPay y CV Generator",
+        "Chatbot legal sobre documentos vectorizados con SageMaker en Baker Tilly",
+        "Extracción estructurada con LLMs y guardas contra alucinaciones en CV Generator"
+      ],
+      "avoidUnlessRelevant": [
+        "Ionic",
+        "Java"
+      ],
+      "summaryFocus": [
+        "LLM apps in production",
+        "RAG",
+        "AI agents",
+        "Python/FastAPI",
+        "full stack"
+      ],
+      "keywordStrategy": [
+        "AI",
+        "LLM",
+        "OpenAI",
+        "LangChain",
+        "RAG",
+        "vector databases",
+        "AI agents",
+        "Python",
+        "FastAPI",
+        "TypeScript"
+      ]
     }
   },
   "conflicts": [],
@@ -2363,8 +2987,7 @@
     "pending": [
       "Confirmar base de datos y servicios AWS además de Lambda en Tecnológico de Monterrey.",
       "Baker Tilly: falta el nombre del modelo. El entrenamiento confirmado es SageMaker y buckets de S3.",
-      "Altos Aceros: la contribución es desarrollo completo. Faltan propósito, tipo de aplicación y tecnologías.",
-      "Safra Bank: la contribución es desarrollo completo. Faltan alcance y stack. La mejora de tablas (8 s → 3 s) no se atribuye a este proyecto."
+      "Altos Aceros: la contribución es desarrollo completo. Faltan propósito, tipo de aplicación y tecnologías."
     ]
   },
   "cvGenerationRules": {
@@ -2528,6 +3151,59 @@
       ],
       "status": "verified",
       "note": "Revisados el 2026-10-31."
+    },
+    {
+      "id": "src_uffpay_repos",
+      "name": "Repositorios de UffPay (app, backoffice, API, infraestructura, motor de transacciones, notificaciones, verificación de identidad)",
+      "type": "code-evidence",
+      "language": "es",
+      "scope": [
+        "experience",
+        "skills"
+      ]
+    },
+    {
+      "id": "src_user_ai_update_2026_11_30",
+      "name": "Declarado por el usuario el 2026-11-30: Steren/Stebot, Python desde 2022 y perfil de IA",
+      "type": "user-statement",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects",
+        "skills"
+      ]
+    },
+    {
+      "id": "src_user_ai_tools_2026_12_02",
+      "name": "Declarado por el usuario el 2026-12-02: uso de Claude Code, Cursor y Codeium por empleo",
+      "type": "user-statement",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects",
+        "skills"
+      ]
+    },
+    {
+      "id": "src_uffpay_repos_lanes_2026_12_03",
+      "name": "Commits del usuario en UffPagoApp, uffpay-blackeagle-app, uffpay-identity-verification y uffpay-notifications-service, más la constancia laboral (2026-10-07) y declaraciones del usuario (2026-12-03)",
+      "type": "code-evidence",
+      "language": "es",
+      "scope": [
+        "experience"
+      ]
     }
-  ]
+  ],
+  "skillYears": {
+    "Python": {
+      "since": "2022",
+      "years": 4,
+      "evidence": [
+        "exp_steren",
+        "exp_uffpay",
+        "project_cv_generator"
+      ],
+      "source": "Declarado por el usuario el 2026-11-30"
+    }
+  }
 }

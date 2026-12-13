@@ -14,6 +14,8 @@ export type CvCopy = {
   frontend: string;
   styling: string;
   backend: string;
+  ai: string;
+  databases: string;
   architecture: string;
   cloud: string;
   mobile: string;
@@ -26,7 +28,7 @@ const COPY: Record<CvLocale, CvCopy> = {
   en: {
     summary: "PROFESSIONAL SUMMARY",
     experience: "PROFESSIONAL EXPERIENCE",
-    projects: "FREELANCE PROJECTS",
+    projects: "PROJECTS",
     stack: "Stack",
     skills: "TECHNICAL SKILLS",
     education: "EDUCATION",
@@ -35,6 +37,8 @@ const COPY: Record<CvLocale, CvCopy> = {
     frontend: "Frontend",
     styling: "Styling",
     backend: "Backend & APIs",
+    ai: "AI & LLMs",
+    databases: "Databases",
     architecture: "Architecture",
     cloud: "Cloud & DevOps",
     mobile: "Mobile",
@@ -45,7 +49,7 @@ const COPY: Record<CvLocale, CvCopy> = {
   es: {
     summary: "RESUMEN PROFESIONAL",
     experience: "EXPERIENCIA PROFESIONAL",
-    projects: "PROYECTOS FREELANCE",
+    projects: "PROYECTOS",
     stack: "Stack",
     skills: "HABILIDADES TÉCNICAS",
     education: "FORMACIÓN ACADÉMICA",
@@ -54,6 +58,8 @@ const COPY: Record<CvLocale, CvCopy> = {
     frontend: "Frontend",
     styling: "Styling",
     backend: "Backend y APIs",
+    ai: "IA y LLMs",
+    databases: "Bases de datos",
     architecture: "Arquitectura",
     cloud: "Cloud y DevOps",
     mobile: "Móvil",

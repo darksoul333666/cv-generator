@@ -1,4 +1,4 @@
-"""Proyectos freelance que se muestran según la vacante."""
+"""Proyectos freelance y propios que se muestran según la vacante."""
 
 from __future__ import annotations
 
@@ -36,7 +36,8 @@ def _freelance_projects(master: dict, vacancy: str) -> list[ProjectItem]:
     """
     scored: list[tuple[int, int, ProjectItem]] = []
     for index, project in enumerate(master.get("projects") or []):
-        if project.get("engagement") != "freelance":
+        engagement = project.get("engagement")
+        if engagement not in {"freelance", "personal"}:
             continue
         line = str(project.get("cv_line") or "").strip()
         name = str(project.get("name") or "").strip()
@@ -48,11 +49,18 @@ def _freelance_projects(master: dict, vacancy: str) -> list[ProjectItem]:
             if clean and clean not in techs:
                 techs.append(clean)
         hits = [t for t in techs if _project_tech_hit(t, vacancy)]
+        # Un proyecto propio también cuenta por lo que demuestra (p. ej. «agentes de IA», «Claude Code»),
+        # aunque la vacante no nombre su stack: así entra cuando la vacante valora proyectos propios de IA.
+        if engagement == "personal":
+            for term in project.get("relevant_when") or []:
+                clean = str(term).strip()
+                if clean and clean not in hits and _project_tech_hit(clean, vacancy):
+                    hits.append(clean)
         if len(hits) < FREELANCE_MIN_HITS:
             continue
         context = [str(w) for w in (project.get("domain") or []) + (project.get("platforms") or [])]
         score = 2 * len(hits) + sum(1 for w in context if _tech_in_vacancy(w, vacancy))
-        stack = hits + [t for t in techs if t not in hits]
+        stack = [t for t in hits if t in techs] + [t for t in techs if t not in hits]
         scored.append((score, -index, ProjectItem(name=name, line=line, stack=", ".join(stack[:5]))))
     scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
     return [row[2] for row in scored[:FREELANCE_MAX]]
