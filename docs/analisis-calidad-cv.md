@@ -199,3 +199,7 @@ La diferencia 19 → 17 es ruido de una sola corrida; los errores que el cambio 
 | Tokens por CV | 12.5k / 3.1k | 13.0k / 3.4k |
 
 Las 3 restantes son el revisor: CloudWatch está en la infraestructura de UffPay. Queda pendiente que la calificación interna refleje errores reales (sigue en 10.0) y la plantilla para ATS.
+
+## Paso 6 — plantilla para ATS (13 dic 2026)
+
+Empresa y fechas en un renglón; el puesto, en cursiva, en el siguiente (PDF: `lib/cv-template-html.ts`; Word: `lib/cv-docx.ts`, dos párrafos). Verificado: el texto que extrae el PDF impreso por Chrome queda «UffPay Ago 2024 – Actualidad» / «Desarrollador Full Stack (React / Node.js)», y el Word trae empresa y puesto en párrafos distintos.

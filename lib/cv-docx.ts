@@ -24,6 +24,7 @@ function run(
   text: string,
   opts: {
     bold?: boolean;
+    italics?: boolean;
     size: number;
     color?: string;
     allCaps?: boolean;
@@ -33,6 +34,7 @@ function run(
     text,
     font: "Arial",
     bold: opts.bold,
+    italics: opts.italics,
     size: opts.size,
     color: opts.color || BODY,
     allCaps: opts.allCaps,
@@ -90,13 +92,18 @@ export function buildCvDocument(data: CVData): Document {
 
   for (const job of data.experience) {
     children.push(
+      // Empresa y puesto en párrafos separados: en una sola línea los ATS dejan vacía la empresa.
       new Paragraph({
-        spacing: { before: 80, after: 40 },
+        spacing: { before: 80, after: 0 },
         tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
         children: [
-          run(`${job.company} — ${job.role}`, { bold: true, size: 19, color: JOB }),
+          run(job.company, { bold: true, size: 19, color: JOB }),
           run(`\t${job.period}`, { bold: true, size: 17, color: PERIOD }),
         ],
+      }),
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [run(job.role, { italics: true, size: 18, color: JOB })],
       }),
     );
     for (const item of job.bullets) {

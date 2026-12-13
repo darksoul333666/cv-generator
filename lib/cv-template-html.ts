@@ -48,13 +48,18 @@ export function cvTemplateToBodyHtml(data: CVData): string {
     parts.push(
       `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">`,
     );
+    // Empresa y puesto en renglones separados: con «Empresa — Puesto» en una línea los ATS dejan
+    // vacío el campo de empresa (docs/analisis-calidad-cv.md).
     parts.push(
-      `<h3 style="font-size:9.5pt;font-weight:700;margin:0;color:#2D3748;">${esc(job.company)} — ${esc(job.role)}</h3>`,
+      `<h3 style="font-size:9.5pt;font-weight:700;margin:0;color:#2D3748;">${esc(job.company)}</h3>`,
     );
     parts.push(
       `<p style="font-size:8.5pt;font-weight:700;margin:0;color:#718096;white-space:nowrap;">${esc(job.period)}</p>`,
     );
     parts.push(`</div>`);
+    parts.push(
+      `<p style="font-size:9pt;font-style:italic;margin:1pt 0 0;color:#2D3748;">${esc(job.role)}</p>`,
+    );
     parts.push(
       `<ul class="cv-list" style="margin:3pt 0 0;padding-left:18px;font-size:9pt;color:#222;list-style:disc outside;">`,
     );
