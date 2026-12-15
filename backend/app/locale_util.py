@@ -148,8 +148,6 @@ def format_period(
     return start_s or str(end_s or "")
 
 
-
-
 _LANGUAGE_NAMES = {
     "en": {"spanish": "Spanish", "english": "English", "español": "Spanish", "espanol": "Spanish", "inglés": "English", "ingles": "English"},
     "es": {"spanish": "Español", "english": "Inglés", "español": "Español", "espanol": "Español", "inglés": "Inglés", "ingles": "Inglés"},
@@ -414,10 +412,24 @@ def polish_spanish_wording(text: str) -> str:
     return out
 
 
+_BEFORE_AFTER = re.compile(
+    r"\b(?:from|de)\s+\d+(?:[.,]\d+)?\s*\w*\s+(?:to|a)\s+\d+(?:[.,]\d+)?", re.IGNORECASE
+)
+_PAREN_PERCENT = re.compile(r"\s*\(\s*\d+(?:[.,]\d+)?\s*%\s*\)")
+
+
+def drop_redundant_percent(text: str) -> str:
+    """«de 5 días a 1 día (80%)» → «de 5 días a 1 día»: con el antes y el después, el % entre
+    paréntesis sobra y se lee pegado."""
+    if not text or not _BEFORE_AFTER.search(text):
+        return text
+    return _PAREN_PERCENT.sub("", text)
+
+
 def localize_cv_wording(text: str, locale: Locale) -> str:
     if not text:
         return text
-    text = localize_percent_wording(text, locale)
+    text = drop_redundant_percent(localize_percent_wording(text, locale))
     if locale == "es":
         return polish_spanish_wording(text)
     return text
@@ -428,18 +440,6 @@ _SKILL_PHRASES_EN = {
     "virtualizacion de tablas": "Table virtualization",
     "ecosistema sap": "SAP ecosystem",
 }
-
-
-def prose_matches_locale(text: str, locale: Locale, protected: tuple[str, ...] = ()) -> bool:
-    """True si el texto está en ``locale`` o no hay evidencia para decir lo contrario.
-
-    Usa ``language_guard.detect_language`` (pistas de palabras funcionales y morfología,
-    con nombres propios y tecnologías enmascarados). Es un *chequeo*, no un traductor:
-    quien recibe False debe traducir o reportar, nunca borrar el texto.
-    """
-    from .language_guard import matches_locale
-
-    return matches_locale(text or "", locale, protected)
 
 
 def localize_skill_label(name: str, locale: Locale) -> str:

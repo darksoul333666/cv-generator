@@ -22,11 +22,59 @@ def _tech_in_vacancy(tech: str, vacancy: str) -> bool:
     return token in haystack
 
 
+# Un framework implica su plataforma: quien usó Express.js trabajó con Node.js. Sin esto, una
+# vacante que pide «Node.js o similar» no reconocía un empleo hecho con Express.js.
+_IMPLIED_PLATFORM = {
+    "expressjs": "Node.js",
+    "express": "Node.js",
+    "nestjs": "Node.js",
+    "fastapi": "Python",
+    "django": "Python",
+    "flask": "Python",
+}
+
+
 def _matches_vacancy(source: dict, vacancy: str) -> bool:
+    """¿El empleo tiene que ver con la vacante? Decide cuántas viñetas lleva (3 en vez de 2).
+
+    Cuenta la tecnología escrita tal cual, la plataforma que implica su framework, el puesto, y
+    que el empleo tenga trabajo real del carril de la vacante (``lane_variants``): el chatbot con
+    documentos vectorizados de Lumston es del carril de IA aunque la vacante no nombre SageMaker.
+    """
     for tech in source.get("technologies") or []:
         if _tech_in_vacancy(str(tech), vacancy):
             return True
-    return any(_role_fit(str(role), vacancy) > 0 for role in (source.get("positions") or []))
+        implied = _IMPLIED_PLATFORM.get(_compact_token(str(tech)))
+        if implied and _tech_in_vacancy(implied, vacancy):
+            return True
+    if any(_role_fit(str(role), vacancy) > 0 for role in (source.get("positions") or [])):
+        return True
+    variants = source.get("lane_variants") or {}
+    return bool(variants) and vacancy_lane_for(vacancy) in variants
+
+
+def _end_year(job: dict) -> int:
+    """Año en que terminó el empleo (el actual cuenta como este año). 0 si no se sabe."""
+    if job.get("current"):
+        return 9999
+    raw = str(job.get("end_date") or job.get("dates") or "")
+    if re.search(r"actualidad|present|actual", raw, re.I):
+        return 9999
+    years = re.findall(r"(?:19|20)\d{2}", raw)
+    return int(years[-1]) if years else 0
+
+
+def _is_old(job: dict, master: dict, years: int = 5) -> bool:
+    """Terminó hace ``years`` años o más respecto al empleo más reciente: lleva menos viñetas.
+
+    Caso real (2026-12-14): Nano Degree (2021) y Centro Tecnológico Zongolica salían con 3 viñetas
+    mientras Lumston o Monkey Cave salían con 2.
+    """
+    # El año de referencia es el del empleo terminado más reciente (no la fecha de hoy: así el
+    # resultado no cambia solo con el calendario).
+    latest = max((y for y in (_end_year(j) for j in master.get("experience") or []) if 0 < y < 9999), default=0)
+    end = _end_year(job)
+    return bool(latest and end and end != 9999 and latest - end >= years)
 
 
 def _anchor_ym(companies: dict[str, dict]) -> str:
@@ -59,7 +107,7 @@ def vacancy_heading(vacancy_text: str) -> str:
         line = line.strip()
         if not line or re.match(r"^(url|empresa|company|ubicaci[oó]n|location)\s*:", line, re.I):
             continue
-        if len(line) <= 120 and not line.endswith(".") and len(line.split()) <= 14:
+        if len(line) <= 120 and not line.endswith((".", ":")) and len(line.split()) <= 14:
             return line
         return ""
     return ""
@@ -136,14 +184,6 @@ def _tech_names(source: dict, limit: int = 4) -> list[str]:
     return names
 
 
-def _join_names(names: list[str], conjunction: str) -> str:
-    if len(names) <= 1:
-        return names[0] if names else ""
-    if len(names) == 2:
-        return f"{names[0]} {conjunction} {names[1]}"
-    return f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
-
-
 _NOTE_RE = re.compile(
     r"\s*\([^)]*(?:cv hist[oó]rico|knowledge_base|seg[uú]n)[^)]*\)",
     re.IGNORECASE,
@@ -159,6 +199,12 @@ def _lower_first(text: str) -> str:
     if len(text) > 1 and text[1].isupper():
         return text  # sigla o nombre propio («UX», «Sentry»)
     return text[:1].lower() + text[1:]
+
+
+_CHANGE_VERB = re.compile(
+    r"^(Aument[eé]|Increment[eé]|Reduje|Disminu[ií]|Mejor[eé]|Aceler[eé]|Recort[eé]|Baj[eé]|Sub[ií]|Optimic[eé])\s+",
+    re.IGNORECASE,
+)
 
 
 def _fact_sentences(source: dict) -> list[str]:
@@ -186,14 +232,17 @@ def _fact_entries(source: dict) -> list[tuple[str, str]]:
         if len(desc) < (3 if own_metric else 25):
             continue
         action = str(detail.get("action") or "").strip()
-        if action and not (_how_stems(detail) & {w[:5] for w in re.findall(r"[a-z0-9]+", _plain(desc)) if len(w) >= 4}):
-            desc = f"{desc} mediante {_lower_first(action)}"
-        # La cifra va entre paréntesis solo si la frase no la dice ya (p. ej. «20,000 usuarios»).
+        # La cifra va dentro de la frase («Aumenté en 25% las actividades…»), no pegada al final
+        # entre paréntesis. Solo si la frase no la dice ya (p. ej. «20,000 usuarios»).
         number = re.sub(r"\D", "", own_metric.split(" ")[0]) if own_metric else ""
-        if own_metric and own_metric not in desc and not (
+        before_after = re.search(r"\bde\s+\d+(?:[.,]\d+)?\s*\w*\s+a\s+\d", desc)
+        if own_metric and own_metric not in desc and not before_after and not (
             number and not own_metric.endswith("%") and number in re.sub(r"[,.\s]", "", desc)
         ):
-            desc = f"{desc} ({own_metric})"
+            verb = _CHANGE_VERB.match(desc) if own_metric.endswith("%") else None
+            desc = f"{verb.group(1)} en {own_metric} {desc[verb.end():]}" if verb else f"{desc} ({own_metric})"
+        if action and not (_how_stems(detail) & {w[:5] for w in re.findall(r"[a-z0-9]+", _plain(desc)) if len(w) >= 4}):
+            desc = f"{desc} mediante {_lower_first(action)}"
         sentences.append((f"{slug}.a{index}", desc))
     scope = _scope_lines(source)
     if scope:
@@ -202,7 +251,8 @@ def _fact_entries(source: dict) -> list[tuple[str, str]]:
         desc = _clean_fact(str(resp))
         if len(desc) >= 25:
             sentences.append((f"{slug}.r{index}", desc))
-    sentences.extend((f"{slug}.s{i}", line) for i, line in enumerate(scope[1:], start=1))
+    # Un highlight corto («Desarrollo Angular») no es una viñeta: mismo mínimo que una responsabilidad.
+    sentences.extend((f"{slug}.s{i}", line) for i, line in enumerate(scope[1:], start=1) if len(line) >= 25)
     return sentences
 
 
@@ -257,11 +307,6 @@ def _real_bullets(source: dict, role: str, locale: str, limit: int) -> list[str]
         if len(out) >= limit:
             break
     return out
-
-
-def _one_real_bullet(source: dict, role: str, locale: str) -> str:
-    bullets = _real_bullets(source, role, locale, 1)
-    return bullets[0] if bullets else _focus_line(source, role, locale)
 
 
 # --- Palabras del «cómo» de un logro ----------------------------------------------------------

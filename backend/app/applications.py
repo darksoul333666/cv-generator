@@ -72,12 +72,6 @@ def set_status(cv_id: str, *, vacancy_url: Optional[str], status: str, reason: s
                     "at": datetime.now(timezone.utc).isoformat()})
 
 
-def mark(cv_id: str, *, vacancy_url: Optional[str], via: str, applied: bool = True) -> dict[str, Any]:
-    """Compatibilidad con /applied: abrir el enlace → opened; a mano → applied; desmarcar → pending."""
-    status = ("opened" if via == "link" else "applied") if applied else "pending"
-    return set_status(cv_id, vacancy_url=vacancy_url, status=status, via=via)
-
-
 def _normalize(e: dict[str, Any]) -> Optional[dict[str, Any]]:
     t = e.get("type")
     if t == "status":
@@ -119,7 +113,3 @@ def status_for(cv_id: str, vacancy_url: Optional[str], cache=None) -> Optional[d
     return a or b
 
 
-def applied_for(cv_id: str, vacancy_url: Optional[str], cache=None) -> Optional[dict[str, Any]]:
-    """Solo si confirmaste que te postulaste."""
-    st = status_for(cv_id, vacancy_url, cache)
-    return st if st and st["status"] == "applied" else None

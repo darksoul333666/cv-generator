@@ -285,7 +285,7 @@
       ],
       "achievements": [
         {
-          "description": "Reducción de errores en flujos de pago: pagos rechazados, correos y mensajes que no se enviaban y cierres inesperados de la app",
+          "description": "Reduje los errores en flujos de pago: pagos rechazados, correos y mensajes que no se enviaban y cierres inesperados de la app",
           "metric": {
             "value": 25.0,
             "unit": "percent",
@@ -539,7 +539,7 @@
           "project": "Volaris Manifest"
         },
         {
-          "description": "Entrega continua de features reduciendo tiempos de desarrollo",
+          "description": "Reduje los tiempos de desarrollo con entrega continua de features",
           "metric": {
             "value": 20.0,
             "unit": "percent",

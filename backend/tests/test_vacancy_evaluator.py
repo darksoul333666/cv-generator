@@ -404,10 +404,10 @@ def test_borderline_explanation_says_why():
     assert "cerca del umbral" in txt and "83.4" in txt
 
 
-# --------------------------------------------------------------------------- almacenamiento y override
+# --------------------------------------------------------------------------- almacenamiento
 
 
-def test_store_saves_version_cache_and_override(master, monkeypatch):
+def test_store_saves_version_and_cache(master, monkeypatch):
     from app import evaluation_routes
 
     monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
@@ -419,11 +419,7 @@ def test_store_saves_version_cache_and_override(master, monkeypatch):
     saved = evaluation_store.get_evaluation(first["id"])
     assert saved["scoring_version"] == SCORING_VERSION and saved["shadow"] is True
     assert saved["gates"] and saved["components"] and "quote_failures" in saved["facts"]
-
-    ov = evaluation_store.record_override(first["id"], reason="Me interesa la empresa")
-    assert ov["manual"] is True and ov["decision"] == "force_generate"
-    assert evaluation_store.manual_override_for(first["content_hash"])["reason"] == "Me interesa la empresa"
-    assert evaluation_store.list_evaluations(10)[0]["manual_override"]["id"] == ov["id"]
+    assert evaluation_store.list_evaluations(10)[0]["id"] == first["id"]
 
 
 def test_errors_are_not_served_from_cache(master, monkeypatch):
@@ -439,23 +435,6 @@ def test_errors_are_not_served_from_cache(master, monkeypatch):
 # --------------------------------------------------------------------------- endpoints y no-interferencia
 
 
-def test_endpoints(master, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from app import evaluation_routes
-    from app.main import app
-
-    monkeypatch.setattr(evaluation_routes, "_master", lambda: master)
-    monkeypatch.setattr(evaluation_routes, "default_extractor", lambda: (fake(facts()), {"provider": "fake"}))
-    client = TestClient(app)
-    r = client.post("/v1/evaluate", json={"vacancy_text": BASE_TEXT, "source": "test"})
-    assert r.status_code == 200 and r.json()["decision"] == DECISION_ADMITTED
-    eid = r.json()["id"]
-    assert client.get(f"/v1/evaluations/{eid}").status_code == 200
-    assert client.get("/v1/evaluations").json()["items"][0]["id"] == eid
-    o = client.post(f"/v1/evaluations/{eid}/override", json={"reason": "decisión manual"})
-    assert o.status_code == 200 and o.json()["manual"] is True
-    assert client.post("/v1/evaluations/nope/override", json={"reason": "abc"}).status_code == 404
 
 
 def test_queue_does_not_evaluate_when_shadow_disabled(monkeypatch):
@@ -912,7 +891,8 @@ def test_lane_rejects_out_of_lane_titles():
                   "Desarrollador Python", "Senior Software Engineer .NET / C#",
                   "Head de Ingeniería de Soluciones", "Head of Engineering", "Directora de Tecnología",
                   "Full Stack Developer (.NET / C#)", "Senior Vue Developer", "Desarrollador Ionic",
-                  "Senior Python Developer (Django)"):
+                  "Senior Python Developer (Django)", "Software Engineer, New Grad",
+                  "Frontend Developer Intern", "Practicante de desarrollo web"):
         assert _lane(title) == "REJECT", title
 
 

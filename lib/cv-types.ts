@@ -61,7 +61,7 @@ export type CVData = {
   stack: CVStack;
   tech_skills: TechSkills;
   education: string;
-  certifications: string;
+  certifications: string[];
   languages?: string[];
   locale?: "en" | "es";
 };
@@ -71,15 +71,6 @@ export type CvProfile = CVData & {
   id: string;
   label: string;
   keywords: string[];
-};
-
-export type MatchResponse = {
-  chosen_cv_id: string;
-  match_score: number;
-  match_reason: string;
-  cv: CvProfile;
-  vacancy_excerpt: string;
-  raw_meta?: Record<string, unknown>;
 };
 
 export type TailorResponse = {
@@ -187,27 +178,6 @@ export const emptyTechSkills = (): TechSkills => ({
   ux: [],
   test: [],
 });
-
-/** Lista en `/extension-jobs` y respuesta de `POST /v1/extension/optimize`. */
-export type ExtensionJobSummary = {
-  id: string;
-  vacancy_title: string;
-  source_site: string;
-  created_at: string;
-  chosen_cv_id: string;
-  match_score: number;
-  tailor_match_percent: number;
-};
-
-/** Respuesta completa de POST/GET `/v1/extension/...` (incluye CV generado). */
-export type ExtensionOptimizeJob = {
-  id: string;
-  vacancy_title: string;
-  source_site: string;
-  created_at: string;
-  match: MatchResponse;
-  tailor: TailorResponse;
-};
 
 export type ApplicationStatus = "pending" | "opened" | "applied" | "blocked" | "declined";
 export type ApplicationReason = "link_down" | "needs_signup" | "closed" | "not_interested" | "bad_fit" | "other";

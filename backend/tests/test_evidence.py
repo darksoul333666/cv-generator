@@ -77,7 +77,8 @@ def test_prompt_carries_how_measurement_and_scope(compact):
     assert "Sentry" in uff["tools"]
     rules = tailor_writing_rules()
     assert "Never write a metric without its how" in rules
-    assert "For every job with scope, one bullet must show that scope" in rules
+    assert "For every job with scope, show that scope inside the bullet about the job's main work" in rules
+    assert "never as a trailing '(25%)'" in rules
 
 
 def test_internal_notes_are_not_sent(compact):
@@ -92,8 +93,9 @@ def test_internal_notes_are_not_sent(compact):
 def test_master_facts_include_how_and_only_their_own_metric(compact):
     facts = _fact_sentences(_job(compact, "Grainchain Inc"))
     assert facts[0] == (
+        # Con el antes y el después, el % entre paréntesis sobra.
         "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s "
-        "mediante virtual scroll y paginación (62%)"
+        "mediante virtual scroll y paginación"
     )
     monkey = _fact_sentences(_job(compact, "Monkey Cave"))
     qualitative = next(f for f in monkey if f.startswith("Reducción de bugs"))
@@ -136,7 +138,7 @@ def test_metric_without_how_is_kept_but_reported(compact):
     weak2: list[dict] = []
     _bullets_for_job(
         _job(compact, "Grainchain Inc"),
-        ["Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination."],
+        ["Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination."],
         EN_VACANCY,
         "Senior Frontend Developer",
         "en",
@@ -146,17 +148,23 @@ def test_metric_without_how_is_kept_but_reported(compact):
     assert not [w for w in weak2 if w.get("bullet")]
 
 
-def test_scope_bullet_is_added_when_missing(compact):
+def test_scope_missing_is_reported_not_forced(compact):
+    # Antes se forzaba «Responsable principal del frontend en un equipo de 4 personas.» como viñeta
+    # propia; salía como primera línea de cada empleo (13 de 13 CVs el 14 dic). Ahora solo se avisa.
+    weak: list[dict] = []
     bullets = _bullets_for_job(
         _job(compact, "Grainchain Inc"),
         ["Built financial dashboards with Angular and Angular Material.",
-         "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination."],
+         "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination."],
         EN_VACANCY,
         "Senior Frontend Developer",
         "en",
         master=compact,
+        weak=weak,
+        budget=2,
     )
-    assert "Responsable principal del frontend en un equipo de 4 personas." in bullets
+    assert not any("equipo de 4 personas" in b for b in bullets)
+    assert any(item.get("scope") for item in weak)
 
 
 def test_scope_already_shown_is_not_duplicated(compact):

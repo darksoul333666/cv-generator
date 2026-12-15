@@ -479,6 +479,13 @@ def enqueue_optimize(
 REGENERATE_MAX = 30
 
 
+def _auto_name(record) -> bool:
+    from .vacancy_clean import suggested_cv_name
+
+    name = (record.cv_name or "").strip()
+    return not name or name == suggested_cv_name(record.cv.name, record.cv.title)
+
+
 def _regenerated_name(name: str) -> str:
     base = (name or "").strip()
     if not base:
@@ -527,7 +534,9 @@ def enqueue_regeneration(item_ids: list[str]) -> QueueRegenerateOut:
         if record is None:
             skipped.append(QueueRegenerateSkipped(id=jid, reason="No está en el historial (o aún no termina)."))
             continue
-        text = (record.vacancy_text or "").strip()
+        # Se limpia como un alta nueva: un texto guardado con «Mostrar los detalles» de primera línea
+        # volvía a salir con el título y el carril equivocados.
+        text = (parse_pasted_vacancy(record.vacancy_text or "")["text"] or "").strip()
         if not text:
             skipped.append(QueueRegenerateSkipped(id=jid, reason="No guardó el texto de la vacante."))
             continue
@@ -539,7 +548,7 @@ def enqueue_regeneration(item_ids: list[str]) -> QueueRegenerateOut:
         job = QueueJobRecord(
             id=str(uuid.uuid4()),
             status=STATUS_QUEUED,
-            vacancy_title=record.vacancy_title,
+            vacancy_title=vacancy_title_from_text(text),
             vacancy_text=text[:80_000],
             company_name=(record.company_name or "")[:200],
             vacancy_url=record.vacancy_url,
@@ -547,7 +556,9 @@ def enqueue_regeneration(item_ids: list[str]) -> QueueRegenerateOut:
             fingerprint=f"regen:{jid}:{now}",
             created_at=now,
             updated_at=now,
-            cv_name=_regenerated_name(record.cv_name or record.vacancy_title),
+            # Nombre automático («Persona - Título del CV»): sale del CV nuevo, que puede tener otro
+            # título. Un nombre que pusiste tú se conserva con «(regenerado)».
+            cv_name=_regenerated_name(record.cv_name) if not _auto_name(record) else "",
             regenerated_from=jid,
         )
         _upsert(job)
@@ -605,47 +616,6 @@ def flush_batch() -> QueueFlushOut:
         generating=0,
         message=f"Generando {started} CV{'s' if started != 1 else ''} en una petición…",
     )
-
-
-def _ready_from_history(job_id: str) -> Optional[QueueJobRecord]:
-    from .cv_history import get_generated_cv
-
-    record = get_generated_cv(job_id)
-    if not record:
-        return None
-    return QueueJobRecord(
-        id=record.id,
-        status=STATUS_READY,
-        vacancy_title=record.vacancy_title,
-        vacancy_text=record.vacancy_text,
-        company_name=record.company_name,
-        vacancy_url=record.vacancy_url,
-        created_at=record.created_at,
-        updated_at=record.created_at,
-        saved_id=record.id,
-        match_percent=record.match_percent,
-        cv_name=record.cv_name,
-    )
-
-
-async def wait_for_job(job_id: str, timeout: float = 900) -> QueueJobRecord:
-    ready = _ready_from_history(job_id)
-    if ready:
-        return ready
-    current = get_queue_job(job_id)
-    if current and current.status in {STATUS_READY, STATUS_ERROR}:
-        return current
-
-    loop = asyncio.get_running_loop()
-    fut: asyncio.Future[QueueJobRecord] = loop.create_future()
-    _waiters.setdefault(job_id, []).append(fut)
-    ready = _ready_from_history(job_id)
-    if ready and not fut.done():
-        fut.set_result(ready)
-    current = get_queue_job(job_id)
-    if current and current.status in {STATUS_READY, STATUS_ERROR} and not fut.done():
-        fut.set_result(current)
-    return await asyncio.wait_for(fut, timeout=timeout)
 
 
 def _claim_batch(force: bool) -> list[QueueJobRecord]:

@@ -44,7 +44,7 @@ def test_lowercase_word_is_not_an_acronym(master):
 
 
 def test_metric_bullet_survives_a_translated_skill_from_the_model(master):
-    bullet = "Reduced loan table load time from 8 s to 3 s (62%) with virtual scroll and pagination."
+    bullet = "Reduced loan table load time from 8 s to 3 s with virtual scroll and pagination."
     data = {
         "target_role": "Full Stack Developer",
         "summary": "Full Stack Developer.",

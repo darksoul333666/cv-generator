@@ -1,12 +1,10 @@
-"""Registro de evaluaciones de vacantes (modo sombra) y decisiones manuales.
+"""Registro de evaluaciones de vacantes (modo sombra) y tus etiquetas.
 
 Archivo JSONL de solo-anexar en ``backend/.cache/vacancy_evaluations.jsonl``. Cada línea es un
 evento:
 
 * ``{"type": "evaluation", ...}``: resultado completo del evaluador (decisión, puntaje,
   componentes, filtros, citas verificadas y rechazadas, ``scoring_version``).
-* ``{"type": "override", "evaluation_id", "content_hash", "decision": "force_generate", ...}``:
-  decisión manual de generar aunque el evaluador no la admita.
 * ``{"type": "user_label", "content_hash", "label": "no", "via": "extension", ...}``: tu propia
   decisión sobre la vacante (p. ej. el botón «No me interesa»), para medir al evaluador.
 
@@ -113,42 +111,7 @@ def get_evaluation(evaluation_id: str) -> Optional[dict[str, Any]]:
 
 def list_evaluations(limit: int = 50) -> list[dict[str, Any]]:
     evs = [ev for ev in _events() if ev.get("type") == "evaluation"]
-    overrides = {}
-    for ev in _events():
-        if ev.get("type") == "override":
-            overrides[ev.get("content_hash")] = ev
-    out = []
-    for ev in reversed(evs[-limit:] if limit else evs):
-        out.append({**ev, "manual_override": overrides.get(ev.get("content_hash"))})
-    return out
-
-
-def record_override(evaluation_id: str, *, reason: str, decision: str = "force_generate") -> dict[str, Any]:
-    ev = get_evaluation(evaluation_id)
-    if ev is None:
-        raise KeyError(evaluation_id)
-    return _append({
-        "type": "override",
-        "id": uuid.uuid4().hex[:16],
-        "created_at": _now(),
-        "evaluation_id": evaluation_id,
-        "content_hash": ev.get("content_hash"),
-        "scoring_version": ev.get("scoring_version"),
-        "evaluator_decision": ev.get("decision"),
-        "fit_score": ev.get("fit_score"),
-        "decision": decision,
-        "reason": reason.strip(),
-        "manual": True,
-    })
-
-
-def manual_override_for(content_hash: str) -> Optional[dict[str, Any]]:
-    """Override manual vigente para esta vacante (el último registrado)."""
-    found = None
-    for ev in _events():
-        if ev.get("type") == "override" and ev.get("content_hash") == content_hash:
-            found = ev
-    return found
+    return list(reversed(evs[-limit:] if limit else evs))
 
 
 def record_user_label(content_hash: str, *, label: str, via: str, vacancy_url: Optional[str] = None) -> dict[str, Any]:

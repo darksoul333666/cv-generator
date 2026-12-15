@@ -19,6 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from sim import norm, similar  # noqa: E402
 
 from app.compact_master import load_compact_profile  # noqa: E402
+from app.llm.cv_facts import vacancy_heading, vacancy_lane_for  # noqa: E402
+from app.llm.fact_owner import _topics as topics_of, foreign_reason, same_topic  # noqa: E402
+from app.llm.fact_rank import _stems, vacancy_asks  # noqa: E402
+from app.skill_stack import _alias_index, _in_vacancy  # noqa: E402
+from app.text_quality import ERROR, find_issues  # noqa: E402
+from app.vacancy_clean import parse_pasted_vacancy  # noqa: E402
 
 # Términos que delatan una empresa aunque no se nombre.
 SIGNATURES = {
@@ -53,11 +59,19 @@ def mentions(term: str, text: str) -> bool:
     return re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![a-z0-9])", norm(text)) is not None
 
 
+SCOPE_ONLY = re.compile(r"(equipo de \d|\d[\d–-]*[- ]person|led (the|a) [^.]*team|lider[eé] (t[eé]cnicamente )?(a|el|un) ?(equipo|team)|in a \d)", re.I)
+METRIC_ANY = re.compile(r"\d+(?:[.,]\d+)?\s?(%|s\b|seg|segundos|seconds|ms\b|d[ií]as|days|usuarios|users|descargas|downloads)", re.I)
+
+
+def _in_vacancy_any(asked: list, text: str, aliases: dict) -> bool:
+    return any(_in_vacancy(t, norm(text), aliases) for t in asked)
+
+
 def audit(record: dict, master: dict) -> dict:
     cv = record["result"]["cv"]
-    vacancy_text = ""
+    vacancy_text = record["vacancy"].get("vacancy_text") or ""
     vac_file = Path(".cache/baseline/vacancies.json")
-    if vac_file.exists():
+    if not vacancy_text and vac_file.exists():
         by_id = {v["id"]: v for v in json.loads(vac_file.read_text(encoding="utf-8"))}
         vacancy_text = (by_id.get(record["vacancy"]["id"]) or {}).get("vacancy_text", "")
     locale = cv.get("locale") or record["vacancy"]["locale"]
@@ -95,6 +109,58 @@ def audit(record: dict, master: dict) -> dict:
             problems.append(f"idioma mezclado · {where_}: «{text[:70]}»")
     if "Steren" in shown:
         problems.append("Steren como empleo")
+
+    # --- Lo que la revisión a mano del 2026-12-14 encontró y este auditor no veía ---------------
+    clean_text = parse_pasted_vacancy(vacancy_text)["text"] if vacancy_text else ""
+    lane = vacancy_lane_for(clean_text) if clean_text else ""
+    title = cv.get("title") or ""
+    if lane and re.search(r"(?i)front[- ]?end", title) and lane not in {"react", "angular"}:
+        problems.append(f"título no corresponde: «{title}» para una vacante de carril {lane}")
+    if re.search(r"(?i)\b(new grads?|intern(ship)?|trainee|practicante|becari[oa])\b", vacancy_heading(clean_text)):
+        problems.append("vacante de entrada (no debió generarse)")
+    for job in jobs:
+        bullets = job.get("bullets") or []
+        if len(bullets) == 1 and len(jobs) > 1:
+            problems.append(f"empleo con una sola viñeta · {job['company']}")
+        for i, bullet in enumerate(bullets):
+            alien = foreign_reason(bullet, job["company"], master)
+            if alien:
+                problems.append(f"hecho de otra empresa · {job['company']}: {alien}")
+            if any(same_topic(bullet, other) for other in bullets[:i]):
+                problems.append(f"mismo hecho dos veces · {job['company']}: «{bullet[:60]}»")
+        source = next((e for e in master.get("experience") or [] if e.get("company") == job["company"]), {})
+        variant = ((source.get("lane_variants") or {}).get(lane) or {}) if lane in {"ai", "react", "angular", "react_native"} else {}
+        others = {t.lower() for k, v in (source.get("lane_variants") or {}).items() if k != lane
+                  for t in (v or {}).get("technologies") or []}
+        own = [t for t in variant.get("technologies") or [] if t.lower() not in others]
+        lane_topics = set().union(*[topics_of(f) for f in variant.get("responsibilities") or []] or [set()])
+        covered = any(mentions(t, " ".join(bullets)) for t in own) or any(lane_topics & topics_of(b) for b in bullets)
+        if variant.get("responsibilities") and own and not covered:
+            problems.append(f"falta el trabajo del carril {lane} · {job['company']} ({', '.join(own[:3])})")
+    # Cobertura: de lo que pide la vacante (y tienes), cuánto está en las viñetas y no solo en skills.
+    asked = vacancy_asks(master, clean_text) if clean_text else []
+    bullets_text = " ".join(b for j in jobs for b in j.get("bullets") or [])
+    aliases = _alias_index(master)
+    in_bullets = [t for t in asked if _in_vacancy(t, norm(bullets_text), aliases)]
+    if asked and len(in_bullets) < len(asked) / 2:
+        problems.append(f"viñetas sin la vacante: {len(in_bullets)}/{len(asked)} tecnologías pedidas en viñetas "
+                        f"(faltan: {', '.join(t for t in asked if t not in in_bullets)[:80]})")
+    vac_topics = topics_of(clean_text)
+    vac_stems = _stems(clean_text)
+    for job in jobs:
+        for bullet in job.get("bullets") or []:
+            if SCOPE_ONLY.search(bullet) and len(bullet.split()) <= 12:
+                problems.append(f"viñeta de puro alcance · {job['company']}: «{bullet[:60]}»")
+            # Un empleo viejo con una sola línea suele quedarse con su cifra: no se marca.
+            if METRIC_ANY.search(bullet) and asked and len(job.get("bullets") or []) > 1 \
+                    and not _in_vacancy_any(asked, bullet, aliases) \
+                    and not (topics_of(bullet) & vac_topics) and not (_stems(bullet) & vac_stems):
+                problems.append(f"cifra fuera de tema · {job['company']}: «{bullet[:60]}»")
+    for where_, text in texts:
+        kind = "summary" if where_ == "resumen" else "bullet"
+        for issue in find_issues(where_, text, kind, locale):
+            if issue.severity == ERROR and issue.code in {"trailing_metric", "bare_percent"}:
+                problems.append(f"cifra mal puesta · {where_}: «{text[:70]}»")
 
     # Habilidades: lo que pide la vacante o lo que usaste en los empleos que salen (decisión 2026-12-10).
     def key(s: str) -> str:

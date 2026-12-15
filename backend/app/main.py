@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager, contextmanager
-import asyncio
 import fcntl
 import logging
 import json
-import os
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -29,7 +27,6 @@ from .cv_queue import (
     QueueRegenerateOut,
     QueueRetryFailedOut,
     QueueStatusOut,
-    STATUS_ERROR,
     enqueue_optimize,
     enqueue_regeneration,
     failed_count,
@@ -44,32 +41,15 @@ from .cv_queue import (
     retry_queue_job,
     start_queue_worker,
     stop_queue_worker,
-    wait_for_job,
 )
 from . import applications
 from .discovery_routes import router as discovery_router
 from .evaluation_routes import _mark_email_lead, router as evaluation_router, schedule_shadow_evaluation
-from .extension_routes import router as extension_router
-from .fetch_vacancy import text_from_url
-from .llm import (
-    GEMINI_QUOTA_USER_MESSAGE,
-    LLM_UNAVAILABLE_USER_MESSAGE,
-    get_cv_llm_backend,
-    is_model_unavailable,
-    is_quota_or_rate_limit,
-    llm_user_message,
-)
-from .matcher import load_all_cvs
-from .vacancy_pipeline import (
-    vacancy_blob_from_text_and_url,
-    run_match_for_blob,
-)
 from .compact_master import load_compact_profile
 from .locale_util import language_lines, attach_percent_signs, percent_metric_values
 from .career_kb import (
     EvidenceIn,
     ExperienceEditItem,
-    ExperienceEditsIn,
     ProfileContentIn,
     UserValidationIn,
     apply_evidence,
@@ -87,10 +67,6 @@ from .models import (
     HistoryRenameIn,
     HistorySummaryOut,
     MasterSkills,
-    MatchResponse,
-    TailorRequest,
-    TailorResponse,
-    TechSkills,
     VacancyRequest,
 )
 
@@ -148,19 +124,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(extension_router)
 app.include_router(evaluation_router)
 app.include_router(discovery_router)
 
 def _kb_dir() -> Path:
     return profile_kb_dir()
-
-
-def _kb_path_for(cv_id: str) -> Path:
-    safe = cv_id.strip()
-    if not safe or "/" in safe or "\\" in safe or ".." in safe:
-        raise HTTPException(status_code=400, detail="cv_id inválido")
-    return _kb_dir() / f"{safe}.json"
 
 
 def _master_profile_path() -> Path:
@@ -225,38 +193,6 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/v1/cvs", response_model=list[CvDocument])
-def list_cvs() -> list[CvDocument]:
-    return load_all_cvs()
-
-
-@app.get("/v1/cvs/{cv_id}", response_model=CvDocument)
-def get_cv(cv_id: str) -> CvDocument:
-    p = _kb_path_for(cv_id)
-    if not p.exists():
-        for cv in load_all_cvs():
-            if cv.id == cv_id:
-                return cv
-        raise HTTPException(status_code=404, detail="CV no encontrado")
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return CvDocument.model_validate(data)
-
-
-@app.put("/v1/cvs/{cv_id}/tech-skills", response_model=CvDocument)
-def put_tech_skills(cv_id: str, skills: TechSkills) -> CvDocument:
-    p = _kb_path_for(cv_id)
-    if not p.exists():
-        raise HTTPException(status_code=404, detail="CV no encontrado")
-
-    raw = json.loads(p.read_text(encoding="utf-8"))
-    raw["tech_skills"] = skills.model_dump()
-    p.write_text(
-        json.dumps(raw, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    return CvDocument.model_validate(raw)
-
-
 @app.get("/v1/master-profile")
 def get_master_profile() -> dict:
     return _load_master_profile()
@@ -266,15 +202,6 @@ def get_master_profile() -> dict:
 def get_compact_profile() -> dict:
     """Perfil compacto que recibe el modelo (para depurar qué ve Gemini/OpenAI)."""
     return load_compact_profile()
-
-
-@app.put("/v1/master-profile/skills")
-def put_master_skills(skills: MasterSkills) -> dict:
-    with _locked_master():
-        raw = _load_master_profile()
-        _apply_skills(raw, skills)
-        _save_master_profile(raw)
-        return raw
 
 
 @app.put("/v1/master-profile/validations")
@@ -299,17 +226,6 @@ def put_evidence(body: EvidenceIn) -> dict:
         apply_evidence(raw, body)
         _save_master_profile(raw)
         return {"gaps": evidence_gaps(raw)}
-
-
-@app.put("/v1/master-profile/experience")
-def put_master_experience(body: ExperienceEditsIn) -> dict:
-    if not body.items:
-        raise HTTPException(status_code=400, detail="items vacío")
-    with _locked_master():
-        raw = _load_master_profile()
-        apply_experience_edits(raw, body.items)
-        _save_master_profile(raw)
-        return raw
 
 
 @app.put("/v1/master-profile")
@@ -418,23 +334,6 @@ def _with_profile_location(cv: Optional[CvDocument]) -> Optional[CvDocument]:
     return cv.model_copy(update=updates)
 
 
-def _tailor_from_history(item_id: str) -> TailorResponse:
-    record = get_generated_cv(item_id)
-    if record is None:
-        raise HTTPException(status_code=500, detail="El CV se generó pero no quedó en el historial.")
-    return TailorResponse(
-        cv=_with_profile_location(record.cv),
-        match_percent=record.match_percent,
-        reason=record.reason,
-        notes_to_verify=record.notes_to_verify,
-        raw_meta={"review": record.review} if record.review else {},
-        saved_id=record.id,
-        cv_name=record.cv_name or None,
-        company_name=record.company_name or None,
-        vacancy_url=record.vacancy_url,
-    )
-
-
 def _history_from_generated(item) -> HistorySummaryOut:
     data = item.model_dump()
     data["status"] = "ready"
@@ -508,51 +407,6 @@ async def retry_queued_cv(job_id: str) -> QueueEnqueueOut:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:
         raise HTTPException(status_code=429, detail=str(e)) from e
-
-
-@app.post("/v1/optimize", response_model=TailorResponse)
-async def optimize_cv(body: VacancyRequest) -> TailorResponse:
-    text = (body.vacancy_text or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Pega el texto de la vacante.")
-    try:
-        queued = enqueue_optimize(
-            text,
-            vacancy_url=body.vacancy_url,
-            company_name=body.company_name,
-        )
-        finished = await wait_for_job(queued.id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except asyncio.TimeoutError as e:
-        raise HTTPException(
-            status_code=504,
-            detail="La cola tardó demasiado. Revisa el historial: el CV puede seguir generándose.",
-        ) from e
-    if finished.status == STATUS_ERROR:
-        err = finished.error or "No se pudo generar el CV"
-        if GEMINI_QUOTA_USER_MESSAGE in err:
-            raise HTTPException(status_code=429, detail=err)
-        if LLM_UNAVAILABLE_USER_MESSAGE in err:
-            raise HTTPException(status_code=503, detail=err)
-        raise HTTPException(status_code=400, detail=err)
-    return _tailor_from_history(finished.saved_id or finished.id)
-
-
-@app.post("/v1/match", response_model=MatchResponse)
-async def match_vacancy(body: VacancyRequest) -> MatchResponse:
-    try:
-        vacancy_blob = await vacancy_blob_from_text_and_url(
-            body.vacancy_text or "",
-            body.vacancy_url,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"No se pudo leer la URL: {e!s}") from e
-    return await run_match_for_blob(vacancy_blob)
 
 
 @app.get("/v1/history", response_model=HistoryListResponse)
@@ -642,23 +496,6 @@ async def rename_cv_history_item(item_id: str, body: HistoryRenameIn) -> History
     )
 
 
-class AppliedIn(BaseModel):
-    applied: bool = True
-    via: str = "link"  # «link»: abriste el enlace de la vacante; «manual»: lo marcaste tú
-
-
-@app.post("/v1/history/{item_id}/applied")
-async def mark_cv_applied(item_id: str, body: AppliedIn) -> dict:
-    """Compatibilidad: abrir el enlace → «por confirmar»; a mano → postulada; applied=false → pendiente."""
-    record = get_generated_cv(item_id)
-    if record is None:
-        raise HTTPException(status_code=404, detail="No hay un CV guardado con ese id.")
-    if body.applied and applications.applied_for(record.id, record.vacancy_url):
-        return {"ok": True, "already": True}
-    ev = applications.mark(record.id, vacancy_url=record.vacancy_url, via=body.via, applied=body.applied)
-    return {"ok": True, "status": ev["status"], "applied_at": ev["at"] if ev["status"] == "applied" else None}
-
-
 class ApplicationStatusIn(BaseModel):
     status: str
     reason: str = ""
@@ -695,61 +532,3 @@ async def regenerate_cv_history_items(body: HistoryRegenerateIn) -> QueueRegener
         raise HTTPException(status_code=429, detail=str(e)) from e
 
 
-@app.post("/v1/tailor", response_model=TailorResponse)
-async def tailor_cv(body: TailorRequest) -> TailorResponse:
-    vacancy_parts: list[str] = []
-    if body.vacancy_text and body.vacancy_text.strip():
-        vacancy_parts.append(body.vacancy_text.strip())
-
-    if body.vacancy_url and body.vacancy_url.strip():
-        try:
-            fetched = await text_from_url(body.vacancy_url.strip())
-            vacancy_parts.append(fetched)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"No se pudo leer la URL: {e!s}") from e
-
-    instr = (body.custom_instructions or "").strip()
-    if instr:
-        vacancy_parts.append("INSTRUCCIONES DEL USUARIO (aplica sobre el CV base):\n" + instr)
-
-    vacancy_blob = "\n\n".join(vacancy_parts).strip()
-    if not vacancy_blob:
-        raise HTTPException(
-            status_code=400,
-            detail="Indica texto de vacante, una URL, o instrucciones para modificar el CV.",
-        )
-
-    try:
-        llm = get_cv_llm_backend()
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
-    if not llm.is_configured():
-        raise HTTPException(
-            status_code=400,
-            detail="Configura credenciales LLM (p. ej. GEMINI_API_KEY si LLM_PROVIDER=gemini).",
-        )
-
-    try:
-        cv_out, match_percent, reason, notes_to_verify, gaps, reinforcement_plan, meta = (
-            await llm.tailor_cv(vacancy_blob, body.cv)
-        )
-    except Exception as e:
-        if is_quota_or_rate_limit(e):
-            logger.warning("[/v1/tailor] Cuota Gemini (429): %s", str(e)[:400])
-            raise HTTPException(status_code=429, detail=llm_user_message(e)) from e
-        if is_model_unavailable(e):
-            logger.warning("[/v1/tailor] Gemini 503: %s", str(e)[:400])
-            raise HTTPException(status_code=503, detail=llm_user_message(e)) from e
-        raise
-    meta.update({"vacancy_chars": len(vacancy_blob), "flow": "tailor"})
-
-    return TailorResponse(
-        cv=cv_out,
-        match_percent=match_percent,
-        reason=reason,
-        notes_to_verify=notes_to_verify,
-        gaps=gaps,
-        reinforcement_plan=reinforcement_plan,
-        raw_meta=meta,
-    )

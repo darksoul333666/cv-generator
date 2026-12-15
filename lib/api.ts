@@ -2,16 +2,10 @@ import type { ProfileContentPayload } from "./profile-draft";
 import type {
   ApplicationReason,
   ApplicationStatus,
-  CvProfile,
-  ExtensionJobSummary,
-  ExtensionOptimizeJob,
   HistoryDetail,
   HistorySummary,
   MasterProfile,
   MasterSkills,
-  MatchResponse,
-  TailorResponse,
-  TechSkills,
 } from "./cv-types";
 import { splitVacancyMeta } from "./vacancy-meta";
 
@@ -27,104 +21,6 @@ const DEFAULT_API = "http://127.0.0.1:8000";
 
 export function apiBase(): string {
   return process.env.NEXT_PUBLIC_PY_API_URL ?? DEFAULT_API;
-}
-
-export async function optimizeCv(vacancyText: string): Promise<TailorResponse> {
-  const meta = splitVacancyMeta(vacancyText);
-  const res = await fetch(`${apiBase()}/v1/optimize`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      vacancy_text: meta.text,
-      company_name: meta.companyName,
-      vacancy_url: meta.vacancyUrl,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    let detail = res.statusText;
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") detail = d;
-      else if (Array.isArray(d))
-        detail = d.map((x) => JSON.stringify(x)).join("; ");
-      else if (d != null) detail = String(d);
-    }
-    throw new Error(detail || `Error ${res.status}`);
-  }
-  return res.json() as Promise<TailorResponse>;
-}
-
-export async function matchVacancy(input: {
-  vacancy_text: string;
-  vacancy_url?: string | null;
-}): Promise<MatchResponse> {
-  const res = await fetch(`${apiBase()}/v1/match`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      vacancy_text: input.vacancy_text,
-      vacancy_url: input.vacancy_url || null,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    let detail = res.statusText;
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") detail = d;
-      else if (Array.isArray(d))
-        detail = d.map((x) => JSON.stringify(x)).join("; ");
-      else if (d != null) detail = String(d);
-    }
-    throw new Error(detail || `Error ${res.status}`);
-  }
-  return res.json() as Promise<MatchResponse>;
-}
-
-export async function tailorCv(input: {
-  vacancy_text: string;
-  vacancy_url?: string | null;
-  custom_instructions?: string;
-  cv: CvProfile;
-}): Promise<TailorResponse> {
-  const res = await fetch(`${apiBase()}/v1/tailor`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      vacancy_text: input.vacancy_text,
-      vacancy_url: input.vacancy_url || null,
-      custom_instructions: input.custom_instructions?.trim() || "",
-      cv: input.cv,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    let detail = res.statusText;
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") detail = d;
-      else if (Array.isArray(d))
-        detail = d.map((x) => JSON.stringify(x)).join("; ");
-      else if (d != null) detail = String(d);
-    }
-    throw new Error(detail || `Error ${res.status}`);
-  }
-  return res.json() as Promise<TailorResponse>;
-}
-
-export async function listCvs(): Promise<CvProfile[]> {
-  const res = await fetch(`${apiBase()}/v1/cvs`, { method: "GET" });
-  if (!res.ok) throw new Error(res.statusText || `Error ${res.status}`);
-  return res.json() as Promise<CvProfile[]>;
-}
-
-export async function getCv(cvId: string): Promise<CvProfile> {
-  const res = await fetch(`${apiBase()}/v1/cvs/${encodeURIComponent(cvId)}`, {
-    method: "GET",
-  });
-  if (!res.ok) throw new Error(res.statusText || `Error ${res.status}`);
-  return res.json() as Promise<CvProfile>;
 }
 
 export async function getMasterProfile(): Promise<MasterProfile> {
@@ -214,25 +110,6 @@ export async function putMasterPatch(input: {
   return res.json() as Promise<MasterProfile>;
 }
 
-export async function putMasterExperience(
-  items: ExperiencePatchItem[],
-): Promise<MasterProfile> {
-  const res = await fetch(`${apiBase()}/v1/master-profile/experience`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") throw new Error(d);
-    }
-    throw new Error(res.statusText || `Error ${res.status}`);
-  }
-  return res.json() as Promise<MasterProfile>;
-}
-
 export async function putMasterValidation(input: {
   field: string;
   resolvedValue: string;
@@ -251,73 +128,6 @@ export async function putMasterValidation(input: {
     throw new Error(res.statusText || `Error ${res.status}`);
   }
   return res.json() as Promise<MasterProfile>;
-}
-
-export async function putTechSkills(
-  cvId: string,
-  skills: TechSkills,
-): Promise<CvProfile> {
-  const res = await fetch(
-    `${apiBase()}/v1/cvs/${encodeURIComponent(cvId)}/tech-skills`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(skills),
-    },
-  );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") throw new Error(d);
-    }
-    throw new Error(res.statusText || `Error ${res.status}`);
-  }
-  return res.json() as Promise<CvProfile>;
-}
-
-export async function extensionOptimize(input: {
-  vacancy_text: string;
-  vacancy_title?: string | null;
-  source_site?: string | null;
-}): Promise<ExtensionOptimizeJob> {
-  const res = await fetch(`${apiBase()}/v1/extension/optimize`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      vacancy_text: input.vacancy_text ?? "",
-      vacancy_title: input.vacancy_title?.trim() || null,
-      source_site: input.source_site?.trim() || null,
-    }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    let detail = res.statusText;
-    if (typeof err === "object" && err && "detail" in err) {
-      const d = (err as { detail: unknown }).detail;
-      if (typeof d === "string") detail = d;
-      else if (Array.isArray(d))
-        detail = d.map((x) => JSON.stringify(x)).join("; ");
-      else if (d != null) detail = String(d);
-    }
-    throw new Error(detail || `Error ${res.status}`);
-  }
-  return res.json() as Promise<ExtensionOptimizeJob>;
-}
-
-export async function listExtensionJobs(): Promise<{ jobs: ExtensionJobSummary[] }> {
-  const res = await fetch(`${apiBase()}/v1/extension/jobs`, { method: "GET" });
-  if (!res.ok) throw new Error(res.statusText || `Error ${res.status}`);
-  return res.json() as Promise<{ jobs: ExtensionJobSummary[] }>;
-}
-
-export async function getExtensionJob(jobId: string): Promise<ExtensionOptimizeJob> {
-  const res = await fetch(
-    `${apiBase()}/v1/extension/jobs/${encodeURIComponent(jobId)}`,
-    { method: "GET" },
-  );
-  if (!res.ok) throw new Error(res.statusText || `Error ${res.status}`);
-  return res.json() as Promise<ExtensionOptimizeJob>;
 }
 
 export async function listCvHistory(): Promise<{
@@ -351,16 +161,6 @@ export type QueueEnqueueResult = {
   batch_size?: number;
   queued?: number;
   generating?: number;
-};
-
-export type QueueStatus = {
-  batch_size: number;
-  queued: number;
-  generating: number;
-  failed?: number;
-  can_flush: boolean;
-  can_retry_failed?: boolean;
-  message: string;
 };
 
 export type QueueFlushResult = {
@@ -416,12 +216,6 @@ export async function enqueueCv(vacancyText: string): Promise<QueueEnqueueResult
   });
   if (!res.ok) throw new Error(await readApiError(res, res.statusText));
   return res.json() as Promise<QueueEnqueueResult>;
-}
-
-export async function getQueueStatus(): Promise<QueueStatus> {
-  const res = await fetch(`${apiBase()}/v1/queue/status`, { method: "GET" });
-  if (!res.ok) throw new Error(res.statusText || `Error ${res.status}`);
-  return res.json() as Promise<QueueStatus>;
 }
 
 export async function flushQueueBatch(): Promise<QueueFlushResult> {
@@ -696,14 +490,3 @@ export async function setCvApplication(
   return body;
 }
 
-export async function markCvApplied(id: string, applied = true, via: "link" | "manual" = "link"): Promise<string | null> {
-  const res = await fetch(`${apiBase()}/v1/history/${encodeURIComponent(id)}/applied`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ applied, via }),
-    keepalive: true, // que llegue aunque se abra otra pestaña
-  });
-  if (!res.ok) throw new Error("No se pudo registrar la postulación");
-  const body = await res.json();
-  return body.applied_at ?? (applied ? new Date().toISOString() : null);
-}

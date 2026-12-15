@@ -705,15 +705,22 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
     from .llm.cv_facts import vacancy_lane_for, visible_companies
     from .llm.cv_roles import _norm
     from .llm.fact_ids import tag_job_facts
+    from .llm.fact_rank import bullet_budgets
 
     visible = (
         visible_companies(compact, vacancy_text, vacancy_lane_for(vacancy_text))
         if vacancy_text is not None
         else None
     )
+    budgets = bullet_budgets(compact, vacancy_text) if vacancy_text else {}
+    lane = vacancy_lane_for(vacancy_text) if vacancy_text else ""
     experience = []
     for item in compact.get("experience") or []:
         if visible is not None and _norm(item.get("company") or "") not in visible:
+            continue
+        if vacancy_text:
+            # Con vacante: solo los hechos que importan para ella, mejor primero (fact_rank).
+            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets))
             continue
         # Sin filtrar aquí: el índice de cada logro es su id (tag_job_facts quita los vacíos).
         achievements = [_prompt_achievement(ach) for ach in item.get("achievements") or []]
@@ -749,21 +756,7 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
             }
         )
 
-    metrics = []
-    for item in compact.get("metrics") or []:
-        if visible is not None and item.get("company") and _norm(item.get("company")) not in visible:
-            continue
-        metrics.append(
-            {
-                "text": item.get("description"),
-                "company": item.get("company"),
-                "project": item.get("project"),
-                "value": item.get("value"),
-                "unit": item.get("unit"),
-            }
-        )
-
-    return {
+    out = {
         "name": compact.get("name"),
         "target_roles": compact.get("target_roles") or [],
         "years_experience": compact.get("years_experience"),
@@ -771,8 +764,68 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
         "experience": experience,
         "projects": projects,
         "not_employment": compact.get("personal_products_not_employment") or [],
-        "metrics": metrics,
     }
+    if not vacancy_text:
+        # Sin vacante (perfil completo): las cifras del perfil, como siempre. Con vacante no van:
+        # cada logro ya lleva su cifra dentro de ``facts``, y el bloque aparte empujaba al modelo a
+        # meter «8 s → 3 s» en todos los CVs, fuera de tema.
+        out["metrics"] = [
+            {
+                "text": item.get("description"),
+                "company": item.get("company"),
+                "project": item.get("project"),
+                "value": item.get("value"),
+                "unit": item.get("unit"),
+            }
+            for item in compact.get("metrics") or []
+        ]
+    return out
+
+
+def _prompt_job_for_vacancy(item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict) -> dict:
+    """Un empleo para el prompt de una vacante: sus mejores hechos, en orden, y su presupuesto de viñetas.
+
+    No van las variantes de otros carriles ni el alcance como hecho suelto (el modelo lo escribía
+    tal cual: «Lideré el backoffice en un equipo de 4 personas.»); ``team_size`` va aparte para que
+    entre dentro de la viñeta principal.
+    """
+    from .llm.cv_roles import _norm
+    from .llm.fact_rank import rank_job_facts
+    from .skill_stack import _alias_index, _in_vacancy, _norm as _skill_norm
+
+    budget = budgets.get(_norm(item.get("company") or ""), 2)
+    ranked = [f for f in rank_job_facts(item, compact, vacancy_text, lane) if f.kind != "scope"]
+    facts: list[dict] = []
+    for fact in ranked[: budget + 2]:
+        if fact.kind == "achievement":
+            ach = _prompt_achievement(fact.payload) or {"result": fact.text}
+            facts.append({"id": fact.id, **ach})
+        else:
+            facts.append({"id": fact.id, "text": fact.text})
+    aliases = _alias_index(compact)
+    vacancy_norm = _skill_norm(vacancy_text)
+    variant = (item.get("lane_variants") or {}).get(lane) or {}
+    techs: list[str] = []
+    for tech in list(item.get("technologies") or []) + list(variant.get("technologies") or []):
+        name = str(tech).strip()
+        if name and name not in techs and _in_vacancy(name, vacancy_norm, aliases, vacancy_text):
+            techs.append(name)
+    positions = list(item.get("positions") or [])
+    if variant.get("position") and variant["position"] not in positions:
+        positions.insert(0, variant["position"])
+    out: dict[str, Any] = {
+        "company": item.get("company"),
+        "company_context": item.get("company_context") or "",
+        "positions": positions,
+        "dates": item.get("dates") if item.get("dates_verified", True) else "",
+        "technologies": techs[:12],
+        "facts": facts,
+        "bullets_required": budget,
+    }
+    team = (item.get("scope") or {}).get("team_size")
+    if team not in (None, ""):
+        out["team_size"] = team
+    return out
 
 
 def load_compact_profile() -> dict:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
 class VacancyRequest(BaseModel):
@@ -108,18 +108,6 @@ class MatchResponse(BaseModel):
     raw_meta: Dict[str, Any] = Field(default_factory=dict)
 
 
-class TailorRequest(BaseModel):
-    """Solicitud para perfilar un CV con IA (vacante y/o instrucciones libres)."""
-
-    vacancy_text: str = Field(default="", description="Texto completo de la oferta")
-    vacancy_url: Optional[str] = Field(default=None, description="URL opcional")
-    custom_instructions: str = Field(
-        default="",
-        description="Instrucciones del usuario para modificar el CV (tono, foco, rol, keywords, etc.)",
-    )
-    cv: CvDocument
-
-
 class TailorResponse(BaseModel):
     cv: CvDocument
     match_percent: float = Field(description="Estimación (0-100) del alineamiento")
@@ -138,50 +126,6 @@ class TailorResponse(BaseModel):
     )
     company_name: Optional[str] = Field(default=None)
     vacancy_url: Optional[str] = Field(default=None)
-
-
-class ExtensionVacancyIn(BaseModel):
-    """Solo descripción de la vacante (la extensión no envía URL). Campos desconocidos se ignoran."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    vacancy_text: str = Field(
-        default="",
-        description="Texto completo de la oferta capturado en el cliente",
-    )
-    vacancy_title: Optional[str] = Field(
-        default=None,
-        description="Título corto para la lista (ej. nombre del puesto); si falta, se infiere del texto",
-    )
-    source_site: Optional[str] = Field(
-        default=None,
-        description="Origen: indeed, linkedin, glassdoor, etc.",
-    )
-
-
-class ExtensionJobSummaryOut(BaseModel):
-    id: str
-    vacancy_title: str
-    source_site: str
-    created_at: str
-    chosen_cv_id: str
-    match_score: float
-    tailor_match_percent: float
-
-
-class ExtensionOptimizeResponse(BaseModel):
-    """Respuesta al generar desde la extensión: mismo dato que guarda la caché."""
-
-    id: str
-    vacancy_title: str
-    source_site: str
-    created_at: str
-    match: MatchResponse
-    tailor: TailorResponse
-
-
-class ExtensionJobListResponse(BaseModel):
-    jobs: List[ExtensionJobSummaryOut]
 
 
 class HistorySummaryOut(BaseModel):

@@ -131,7 +131,7 @@ def test_proofreader_fixes_are_applied_and_validated(master):
             {
                 "company": "Grainchain Inc",
                 "position": "Senior Frontend Developer",
-                "bullets": ["Reduced loan table load time from 8 s to 3 s (62%) with virtual scroll and pagination."],
+                "bullets": ["Reduced loan table load time from 8 s to 3 s with virtual scroll and pagination."],
             }
         ],
     }
@@ -152,7 +152,7 @@ def test_proofreader_fixes_are_applied_and_validated(master):
     cv, report = _build(master, data, proofreader=proofreader)
     assert cv.summary == "Builds end-to-end features with React and Node.js."
     grain = next(j for j in cv.experience if j.company == "Grainchain Inc")
-    assert any("from 8 s to 3 s (62%)" in b for b in grain.bullets)
+    assert any("from 8 s to 3 s" in b for b in grain.bullets)
     proof = report["quality"]["proofread"]
     assert proof["ran"] and proof["changed"]
     assert any(r["reason"] == "cambió una cifra" for r in proof["rejected"])
@@ -210,7 +210,7 @@ def test_profile_how_in_spanish_is_translated_in_an_english_cv(master):
         "experience": [{
             "company": "Grainchain Inc",
             "position": "Senior Frontend Developer",
-            "bullets": ["Reduced loan table load time from 8 s to 3 s (62%) with lazy loading and caching."],
+            "bullets": ["Reduced loan table load time from 8 s to 3 s with lazy loading and caching."],
         }],
     }
     sent: list[str] = []

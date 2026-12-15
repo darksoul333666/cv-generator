@@ -18,11 +18,11 @@ def _isolated(tmp_path, monkeypatch):
 
 
 def test_opening_link_is_not_applied_until_confirmed():
-    A.mark("cv1", vacancy_url="https://x/1", via="link")
-    st = A.status_for("cv1", "https://x/1")
-    assert st["status"] == "opened" and A.applied_for("cv1", "https://x/1") is None
+    A.set_status("cv1", vacancy_url="https://x/1", status="opened", via="link")
+    assert A.status_for("cv1", "https://x/1")["status"] == "opened"
     A.set_status("cv1", vacancy_url="https://x/1", status="applied")
-    assert A.applied_for("cv2-regenerado", "https://x/1")  # otra versión del CV de la misma vacante
+    # otra versión del CV de la misma vacante
+    assert A.status_for("cv2-regenerado", "https://x/1")["status"] == "applied"
     assert A.status_for("cv3", "https://x/3") is None
     A.set_status("cv1", vacancy_url="https://x/1", status="pending")
     assert A.status_for("cv1", "https://x/1") is None and A.status_for("cv2-regenerado", "https://x/1") is None
@@ -55,7 +55,7 @@ def test_history_endpoints(monkeypatch):
 
     monkeypatch.setattr(main, "get_generated_cv", lambda i: Rec if i == "cv1" else None)
     with TestClient(main.app) as client:
-        assert client.post("/v1/history/cv1/applied", json={"via": "link"}).json()["status"] == "opened"
+        assert client.post("/v1/history/cv1/application", json={"status": "opened", "via": "link"}).json()["status"] == "opened"
         assert client.post("/v1/history/nope/application", json={"status": "applied"}).status_code == 404
         assert client.post("/v1/history/cv1/application", json={"status": "bad"}).status_code == 400
         r = client.post("/v1/history/cv1/application", json={"status": "blocked", "reason": "needs_signup"}).json()
@@ -63,7 +63,7 @@ def test_history_endpoints(monkeypatch):
         assert client.post("/v1/history/cv1/application", json={"status": "applied"}).json()["status"] == "applied"
         # abrir otra vez el enlace de una ya postulada no la regresa a «por confirmar»
         assert client.post("/v1/history/cv1/application", json={"status": "opened", "via": "link"}).json()["already"]
-    assert A.applied_for("cv1", "https://x/1")
+    assert A.status_for("cv1", "https://x/1")["status"] == "applied"
 
 
 def test_runs_newest_first_paginated_with_why(monkeypatch):

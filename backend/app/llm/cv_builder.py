@@ -13,7 +13,6 @@ Aquí vive todo lo que no depende del proveedor. ``_build_cv`` orquesta los paso
 
 from __future__ import annotations
 
-import re
 
 from typing import Optional
 
@@ -39,7 +38,19 @@ from ..skill_stack import (
 )
 from .cv_roles import _company_index, _norm, _ordered_keys, _pick_position, role_families, target_family
 from .cv_facts import vacancy_heading as _vacancy_heading, vacancy_lane_for, visible_companies
-from .cv_claims import repeated_before_after, _drop_terms, _looks_like_tech, _strip_equivalence, _strip_methodology, _trim_unbacked_how, _unbacked_tokens, _vacancy_only_terms
+from .cv_claims import (
+    _drop_terms,
+    _labels,
+    _looks_like_tech,
+    _metric_values,
+    _strip_equivalence,
+    _strip_methodology,
+    _trim_unbacked_how,
+    _unbacked_tokens,
+    _vacancy_only_terms,
+    repeated_before_after,
+)
+from .fact_rank import budget_for, bullet_budgets
 from .cv_years import _title_case_level, _years_phrase, shown_years
 from ..title_policy import cv_title, fix_summary_role, lane_title, vacancy_lane
 from .cv_bullets import _all_tools, _bullets_for_job
@@ -93,6 +104,18 @@ def _confirmed_distinct(master: dict) -> set[str]:
     return out
 
 
+def _summary_stray_metrics(summary: str, experience: list[ExperienceItem]) -> list[str]:
+    """El resumen cuenta la misma historia que las viñetas: una cifra del resumen tiene que estar en una."""
+    in_bullets: set[str] = set()
+    for job in experience:
+        for bullet in job.bullets:
+            in_bullets |= _metric_values(bullet)
+    stray = _metric_values(summary) - in_bullets
+    if not stray:
+        return []
+    return [f"summary: la cifra {_labels(stray)} no está en ninguna viñeta del CV"]
+
+
 def _lane_position(source: dict, lane: str) -> str:
     """El puesto de este empleo para el carril de la vacante («Full Stack Developer (React Native)»), si existe."""
     variant = (source.get("lane_variants") or {}).get(lane) or {}
@@ -139,6 +162,8 @@ def _build_cv(
     target_role = str(data.get("target_role") or base.title or "").strip()
     # Carril de la vacante: elige la variante de cada empleo (puesto y hechos de ese tipo de trabajo).
     lane = vacancy_lane(_vacancy_heading(vacancy_text) or target_role, vacancy_text)
+    # Viñetas por empleo según recencia: las mismas que pidió el prompt (fact_rank.bullet_budgets).
+    budgets = bullet_budgets(master, vacancy_text) if vacancy_text else {}
 
     def period_for(source: dict) -> str:
         if source.get("dates_verified") is False:
@@ -219,6 +244,7 @@ def _build_cv(
                 rejected=rejected,
                 weak=weak,
                 model_ids=bullet_ids,
+                budget=budget_for(budgets, source.get("company") or company, 0),
             ),
         )
 
@@ -242,7 +268,8 @@ def _build_cv(
             role=role,
             period=period_for(source),
             bullets=_bullets_for_job(
-                source, [], vacancy_text, role, locale, master=master, rejected=rejected, weak=weak
+                source, [], vacancy_text, role, locale, master=master, rejected=rejected, weak=weak,
+                budget=budget_for(budgets, source.get("company") or key, 0),
             ),
         )
 
@@ -396,7 +423,7 @@ def _build_cv(
         "unverified_dates": unverified_dates,
         "rejected_claims": rejected,
         "weak_bullets": weak,
-        "summary_claims": _summary_problems(summary, master),
+        "summary_claims": _summary_problems(summary, master) + _summary_stray_metrics(summary, experience),
         "language": language_report,
         "quality": quality,
         "missing_skills": missing_skills,
@@ -454,15 +481,3 @@ def _build_cv(
     return cv, report
 
 
-def result_to_cv(
-    data: dict,
-    base: CvDocument,
-    master: dict,
-    locale: str = "es",
-    vacancy_text: str = "",
-    translator: Optional[Translator] = None,
-    proofreader: Optional[Proofreader] = None,
-) -> CvDocument:
-    """Igual que ``_build_cv`` pero solo devuelve el CV."""
-    cv, _report = _build_cv(data, base, master, locale, vacancy_text, translator, proofreader)
-    return cv

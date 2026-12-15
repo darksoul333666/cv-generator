@@ -70,8 +70,10 @@
 
   function isLinkedinSearchTitle(text) {
     const t = cleanLine(text).replace(/^["«]|["»]$/g, "");
-    return /^(empleos de|empleos en|jobs? (of|for|in)|job search|búsqueda de empleo)\b/i.test(
-      t,
+    // También el texto de botones del diseño nuevo («Mostrar los detalles»): no es el puesto.
+    return (
+      /^(empleos de|empleos en|jobs? (of|for|in)|job search|búsqueda de empleo)\b/i.test(t) ||
+      /^(mostrar|ver|show|see|ocultar|hide)\s+(los\s+|the\s+)?(detalles|details|más|mas|more|menos|less)$/i.test(t)
     );
   }
 

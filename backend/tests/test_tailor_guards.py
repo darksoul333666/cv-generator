@@ -1,7 +1,7 @@
 """El armado del CV no depende de que el modelo ordene, traduzca o recorte empleos."""
 
 from app.llm.cv_bullets import _bullets_for_job
-from app.llm.cv_builder import result_to_cv
+from app.llm.cv_builder import _build_cv
 from app.locale_util import cert_names
 from app.models import CvDocument
 from app.skill_stack import build_stack_from_master
@@ -99,7 +99,7 @@ def test_experience_stays_recent_first_and_keeps_omitted_jobs():
             },
         ],
     }
-    cv = result_to_cv(data, _base(), _master(), "en", VACANCY)
+    cv, _report = _build_cv(data, _base(), _master(), "en", VACANCY)
     assert [job.company for job in cv.experience] == ["UffPay", "Grainchain Inc", "Lumston"]
     assert cv.experience[0].role == "React Native Developer"
     assert cv.location == "Mexico"

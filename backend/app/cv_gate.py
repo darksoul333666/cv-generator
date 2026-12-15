@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .llm.fact_owner import foreign_reason, same_topic
 from .models import CvDocument
 from .text_quality import ERROR, find_issues
 
@@ -107,14 +108,31 @@ def gate_problems(
             problems.append(
                 Problem("summary", "hidden_company", f"el resumen habla de {company}, que no sale en el CV")
             )
-    seen: list[str] = []
+    seen: list[tuple[int, str, str]] = []
     for path, bullet in _bullet_paths(cv):
         for issue in find_issues(path, bullet, "bullet", locale):
             if issue.severity == ERROR:
                 problems.append(Problem(path, issue.code, f"viñeta: {issue.message} («{bullet[:80]}»)"))
-        if any(_same_fact(bullet, other) for other in seen):
-            problems.append(Problem(path, "duplicate_bullet", f"viñeta repetida: «{bullet[:80]}»"))
-        seen.append(bullet)
+        company = cv.experience[int(re.findall(r"\d+", path)[0])].company
+        alien = foreign_reason(bullet, company, master)
+        if alien:
+            problems.append(Problem(path, "foreign_fact", f"viñeta de {company} que {alien}: «{bullet[:80]}»"))
+        job_index = int(re.findall(r"\d+", path)[0])
+        twin = next(
+            (
+                (other_path, other)
+                for i, other_path, other in seen
+                if _same_fact(bullet, other) or (i == job_index and same_topic(bullet, other))
+            ),
+            None,
+        )
+        if twin:
+            # Se quita la que no trae cifra; si las dos traen (o ninguna), la segunda.
+            drop_path, drop_text = path, bullet
+            if re.search(r"\d", bullet) and not re.search(r"\d", twin[1]):
+                drop_path, drop_text = twin
+            problems.append(Problem(drop_path, "duplicate_bullet", f"viñeta repetida: «{drop_text[:80]}»"))
+        seen.append((job_index, path, bullet))
     for pair, companies in repeated_metrics or []:
         problems.append(
             Problem("experience", "repeated_metric", f"la misma mejora ({pair}) aparece en {' y '.join(companies)}")
@@ -174,16 +192,16 @@ def fix_once(
 ) -> tuple[CvDocument, list[dict]]:
     """Un solo intento de arreglo por parte mala. Devuelve el CV y lo que se cambió."""
     fixed: list[dict] = []
-    # 1) Viñetas repetidas: se quita la segunda (de atrás hacia adelante para no mover índices).
+    # 1) Viñetas repetidas o de otra empresa: se quitan (de atrás hacia adelante para no mover índices).
     dup_paths = sorted(
-        {p.part for p in problems if p.code == "duplicate_bullet"},
+        {p.part for p in problems if p.code in {"duplicate_bullet", "foreign_fact"}},
         key=lambda s: [int(n) for n in re.findall(r"\d+", s)],
         reverse=True,
     )
     for path in dup_paths:
         dropped = _drop_bullet(cv, path)
         if dropped is not None:
-            fixed.append({"part": path, "action": "se quitó la viñeta repetida"})
+            fixed.append({"part": path, "action": "se quitó la viñeta repetida o de otra empresa"})
             cv = dropped
     # 2) Misma mejora en dos empleos: se deja en el más reciente.
     for pair, companies in repeated_metrics or []:
@@ -197,7 +215,7 @@ def fix_once(
     # El idioma ya lo reintentó el traductor; aquí no se vuelve a intentar.
     by_part: dict[str, list[str]] = {}
     for p in problems:
-        if p.code in {"duplicate_bullet", "repeated_metric", "language"}:
+        if p.code in {"duplicate_bullet", "foreign_fact", "repeated_metric", "language"}:
             continue
         if p.part == "summary" or p.part.startswith("experience["):
             by_part.setdefault(p.part, []).append(p.message)

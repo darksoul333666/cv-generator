@@ -44,10 +44,6 @@ def profile_path() -> Path:
     return kb_dir() / PROFILE_NAME
 
 
-def backups_dir() -> Path:
-    return kb_dir() / "backups"
-
-
 def read_profile(path: Path | None = None) -> dict:
     target = path or profile_path()
     return json.loads(target.read_text(encoding="utf-8"))

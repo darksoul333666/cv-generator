@@ -15,7 +15,6 @@ def test_batch_uses_the_per_vacancy_path(monkeypatch):
         return (cv, 80.0, vacancy, [], [], [], {})
 
     monkeypatch.setattr(backend, "_tailor_cv_sync", single)
-    monkeypatch.setattr(backend, "_tailor_cv_batch_sync", lambda items: (_ for _ in ()).throw(AssertionError("lote")))
     cv = CvDocument(id="b", name="x", email="")
     out = asyncio.run(backend.tailor_cv_batch([("Vacante A", cv), ("Vacante B", cv)]))
     assert sorted(seen) == ["Vacante A", "Vacante B"]

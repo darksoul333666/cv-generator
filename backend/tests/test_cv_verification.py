@@ -75,7 +75,10 @@ def _run_pipeline(monkeypatch, vacancy: str, fake: FakeLLM):
     monkeypatch.setattr(backend, "_chat_json", fake)
     monkeypatch.setattr(vp, "get_cv_llm_backend", lambda: backend)
     monkeypatch.setattr(vp, "append_generated_cv", lambda **kw: fake_history_record(**kw))
-    return asyncio.run(vp.run_full_optimize_pipeline(vacancy))
+    # El mismo camino que la cola de la app: match local + un CV por petición.
+    match = asyncio.run(vp.run_match_for_blob(vacancy))
+    [(_item, tailored)] = asyncio.run(vp.run_full_optimize_batch([("job", vacancy, None, "")]))
+    return match, tailored
 
 
 def _visible_text(cv: CvDocument) -> list[str]:
@@ -108,7 +111,7 @@ def test_all_english_cv_is_not_sent_to_translator(compact):
                 "position": "Senior Frontend Developer",
                 "bullets": [
                     "Built financial dashboards with Angular and Angular Material.",
-                    "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+                    "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
                     "Managed application state with NgRx and RxJS.",
                 ],
             }
@@ -256,7 +259,7 @@ def test_failed_translation_keeps_content_and_reports(protected):
     def broken(texts, locale):
         raise RuntimeError("429 quota")
 
-    text = "Reducción de errores en flujos de pago mediante validaciones y UX (25%)."
+    text = "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción."
     final, report = repair_language([LanguageItem("b", text, "es")], "en", broken, protected)
     assert final["b"] == text
     assert report.status == "unresolved"
@@ -290,10 +293,10 @@ def test_e2e_english_generation(monkeypatch):
 
     jobs = {job.company: job for job in cv.experience}
     # El bullet que el modelo dejó en español se tradujo; no desapareció.
-    assert "Reduced errors in payment flows through validations and UX improvements (25%)." in jobs["UffPay"].bullets
+    assert "Reduced payment-flow errors by 25% with validations, UX improvements and debugging of production failures." in jobs["UffPay"].bullets
     # Nombres propios intactos en la traducción y en los bullets del modelo.
     assert any("Doña Tota" in b for b in jobs["Lumston"].bullets)
-    assert any("8 s to 3 s (62%)" in b for b in jobs["Grainchain Inc"].bullets)
+    assert any("8 s to 3 s" in b for b in jobs["Grainchain Inc"].bullets)
 
     # Fechas del maestro (nunca las del modelo, que escribió «Jan 2023 – Jul 2024»).
     # Una sola etapa por empresa en el CV: la más reciente.
@@ -344,7 +347,7 @@ def test_e2e_spanish_generation(monkeypatch):
     # Titular Frontend → el cargo Frontend validado de Monkey Cave, traducido.
     assert jobs["Monkey Cave"].role == "Desarrollador Frontend Senior / Líder técnico"
     assert (
-        "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación."
+        "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s con virtual scroll y paginación."
         in jobs["Grainchain Inc"].bullets
     )
     # Contenido que ya estaba en español no se reescribe.
@@ -365,7 +368,7 @@ def test_e2e_failed_translation_keeps_content(monkeypatch):
     fake = FakeLLM(optimizer_en(), translate_hook=always_fail)
     _match, tailored = _run_pipeline(monkeypatch, EN_VACANCY, fake)
     jobs = {job.company: job for job in tailored.cv.experience}
-    assert "Reducción de errores en flujos de pago mediante validaciones y UX (25%)." in jobs["UffPay"].bullets
+    assert "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción." in jobs["UffPay"].bullets
     assert tailored.cv.summary.startswith("Senior Frontend Developer with 7+ years")
     assert any(n.startswith("Idioma: ") for n in tailored.notes_to_verify)
     assert len(fake.translation_batches) == 1  # error del proveedor: no se reintenta, se reporta
@@ -381,7 +384,7 @@ def test_e2e_invalid_translation_is_retried_once_then_reported(monkeypatch):
     _match, tailored = _run_pipeline(monkeypatch, EN_VACANCY, fake)
     jobs = {job.company: job for job in tailored.cv.experience}
     assert len(fake.translation_batches) == 2
-    assert "Reducción de errores en flujos de pago mediante validaciones y UX (25%)." in jobs["UffPay"].bullets
+    assert "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción." in jobs["UffPay"].bullets
     unresolved = tailored.raw_meta["verification"]["language"]["unresolved"]
     assert any(u["reason"].startswith("numbers_missing") for u in unresolved)
 
@@ -580,8 +583,8 @@ def test_table_metric_is_grainchain_not_safra(compact):
     bullets = _bullets_for_job(
         grain,
         [
-            "Delivered Safra Bank end to end and cut load times from 8 s to 3 s (62%).",
-            "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+            "Delivered Safra Bank end to end and cut load times from 8 s to 3 s.",
+            "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
         ],
         EN_VACANCY,
         "Senior Frontend Developer",
@@ -589,7 +592,7 @@ def test_table_metric_is_grainchain_not_safra(compact):
         master=compact,
         rejected=rejected,
     )
-    assert "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination." in bullets
+    assert "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination." in bullets
     assert not any("Safra" in b for b in bullets)
     assert rejected and "Safra Bank" in rejected[0]["reason"]
     metric = next(m for m in compact["metrics"] if m["company"] == "Grainchain Inc")

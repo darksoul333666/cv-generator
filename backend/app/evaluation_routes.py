@@ -11,7 +11,7 @@ import logging
 import os
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from . import evaluation_store
@@ -32,21 +32,9 @@ router = APIRouter(prefix="/v1", tags=["evaluator"])
 _background: set[asyncio.Task] = set()
 
 
-class EvaluateIn(BaseModel):
-    vacancy_text: str = Field(min_length=1)
-    vacancy_url: Optional[str] = None
-    company_name: Optional[str] = None
-    source: str = "manual"
-    use_cache: bool = True
-
-
 class DiscardIn(BaseModel):
     vacancy_text: str = Field(min_length=1)
     vacancy_url: Optional[str] = None
-
-
-class OverrideIn(BaseModel):
-    reason: str = Field(min_length=3, description="Por qué decides generar aunque no esté admitida")
 
 
 def _master() -> dict:
@@ -101,32 +89,6 @@ def evaluate_and_store_sync(
     return saved
 
 
-@router.post("/evaluate")
-async def evaluate_vacancy(body: EvaluateIn) -> dict[str, Any]:
-    """Evalúa una vacante (texto) y guarda el resultado. Modo sombra: no bloquea nada."""
-    return await asyncio.to_thread(
-        evaluate_and_store_sync,
-        body.vacancy_text,
-        source=body.source,
-        vacancy_url=body.vacancy_url,
-        company_name=body.company_name,
-        use_cache=body.use_cache,
-    )
-
-
-@router.get("/evaluations")
-async def list_evaluations(limit: int = Query(50, ge=1, le=1000)) -> dict[str, Any]:
-    return {"items": evaluation_store.list_evaluations(limit)}
-
-
-@router.get("/evaluations/{evaluation_id}")
-async def get_evaluation(evaluation_id: str) -> dict[str, Any]:
-    ev = evaluation_store.get_evaluation(evaluation_id)
-    if ev is None:
-        raise HTTPException(status_code=404, detail="Evaluación no encontrada")
-    return {**ev, "manual_override": evaluation_store.manual_override_for(ev.get("content_hash", ""))}
-
-
 @router.post("/discard")
 async def discard_vacancy(body: DiscardIn) -> dict[str, Any]:
     """Botón «No me interesa» de la extensión: no genera CV ni toca la cola.
@@ -148,19 +110,6 @@ async def discard_vacancy(body: DiscardIn) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — la etiqueta ya quedó guardada
         logger.exception("[evaluator] no se pudo programar la evaluación de una vacante descartada")
     return {"ok": True, "content_hash": h, "message": "Descartada · no se genera CV"}
-
-
-@router.post("/evaluations/{evaluation_id}/override")
-async def override_evaluation(evaluation_id: str, body: OverrideIn) -> dict[str, Any]:
-    """Registra que decides generar el CV aunque el evaluador no la admita.
-
-    En modo sombra no hace falta (nada se bloquea); queda registrado para cuando la compuerta
-    se active y para medir cuántas veces contradices al evaluador.
-    """
-    try:
-        return evaluation_store.record_override(evaluation_id, reason=body.reason)
-    except KeyError:
-        raise HTTPException(status_code=404, detail="Evaluación no encontrada") from None
 
 
 def _mark_email_lead(url: Optional[str], status: str) -> None:

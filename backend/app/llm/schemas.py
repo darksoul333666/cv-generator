@@ -4,51 +4,6 @@ from typing import Any, List
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-_GEMINI_SCHEMA_DROP = {
-    "default",
-    "title",
-    "additionalProperties",
-    "$schema",
-    "$id",
-    "examples",
-    "const",
-    "minItems",
-    "maxItems",
-    "minLength",
-    "maxLength",
-}
-
-
-def gemini_response_schema(model: type[BaseModel]) -> dict:
-    """JSON Schema que Gemini acepta: sin `default` ni `$ref`."""
-    schema = model.model_json_schema()
-    defs = schema.pop("$defs", None) or schema.pop("definitions", None) or {}
-    return _strip_gemini_schema(_inline_refs(schema, defs))
-
-
-def _inline_refs(node: Any, defs: dict) -> Any:
-    if isinstance(node, dict):
-        ref = node.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/$defs/"):
-            name = ref.split("/")[-1]
-            return _inline_refs(defs.get(name) or {}, defs)
-        return {k: _inline_refs(v, defs) for k, v in node.items() if k != "$ref"}
-    if isinstance(node, list):
-        return [_inline_refs(x, defs) for x in node]
-    return node
-
-
-def _strip_gemini_schema(node: Any) -> Any:
-    if isinstance(node, dict):
-        return {
-            k: _strip_gemini_schema(v)
-            for k, v in node.items()
-            if k not in _GEMINI_SCHEMA_DROP
-        }
-    if isinstance(node, list):
-        return [_strip_gemini_schema(x) for x in node]
-    return node
-
 
 class MatcherOut(BaseModel):
     chosen_cv_id: str
@@ -136,15 +91,10 @@ def normalize_optimizer_item(raw: Any) -> dict[str, Any]:
     exp = raw.get("experience") or []
     if isinstance(exp, dict):
         exp = [exp]
-    try:
-        slot = int(raw.get("slot") or 0)
-    except (TypeError, ValueError):
-        slot = 0
     score = raw.get("match_score")
     if score is None:
         score = raw.get("match_percent") or 0
     return {
-        "slot": slot,
         "target_role": _first_text(raw.get("target_role"), raw.get("title")),
         "match_score": score,
         "summary": _summary_text(raw.get("summary")),
@@ -155,24 +105,6 @@ def normalize_optimizer_item(raw: Any) -> dict[str, Any]:
             for item in exp
             if isinstance(item, dict)
         ],
-    }
-
-
-def normalize_optimizer_batch(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, list):
-        items = raw
-    elif isinstance(raw, dict):
-        items = raw.get("items") or raw.get("cvs") or []
-        if isinstance(items, dict):
-            items = [items]
-    else:
-        items = []
-    return {
-        "items": [
-            normalize_optimizer_item(item)
-            for item in items
-            if isinstance(item, dict)
-        ]
     }
 
 
@@ -215,21 +147,6 @@ class OptimizerOut(BaseModel):
             return float(value or 0)
         except (TypeError, ValueError):
             return 0.0
-
-
-class OptimizerBatchItemOut(OptimizerOut):
-    slot: int = 0
-
-
-class OptimizerBatchOut(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    items: List[OptimizerBatchItemOut] = Field(default_factory=list)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _aliases(cls, value: Any) -> Any:
-        return normalize_optimizer_batch(value)
 
 
 class TranslationOut(BaseModel):

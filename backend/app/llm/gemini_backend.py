@@ -14,9 +14,9 @@ from ..compact_master import load_compact_profile, profile_for_prompt
 from ..locale_util import detect_vacancy_locale
 from ..models import CvDocument
 from .parse_json import parse_json_object, response_text
-from .prompts import build_batch_optimizer_prompt, build_matcher_prompt, build_optimizer_prompt
-from .result_pack import align_batch_items, make_proofreader, make_translator, pack_optimizer
-from .schemas import MatcherOut, OptimizerBatchOut, OptimizerOut, TranslationOut
+from .prompts import build_matcher_prompt, build_optimizer_prompt
+from .result_pack import make_proofreader, make_translator, pack_optimizer
+from .schemas import MatcherOut, OptimizerOut, TranslationOut
 
 logger = logging.getLogger(__name__)
 
@@ -238,54 +238,6 @@ class GeminiCvLlmBackend:
             raise RuntimeError("GEMINI_API_KEY no configurada")
         return await asyncio.to_thread(self._tailor_cv_sync, vacancy_text, cv)
 
-    def _tailor_cv_batch_sync(
-        self, items: list[tuple[str, CvDocument]]
-    ) -> list[Tuple[CvDocument, float, str, List[str], List[str], List[str], Dict[str, Any]]]:
-        if not items:
-            return []
-        master = load_compact_profile()
-        prompt_jobs: list[tuple[int, str, str]] = []
-        locales: list[str] = []
-        for i, (vacancy_text, _cv) in enumerate(items, start=1):
-            locale = detect_vacancy_locale(vacancy_text)
-            locales.append(locale)
-            prompt_jobs.append((i, vacancy_text, locale))
-        prompt = build_batch_optimizer_prompt(prompt_jobs, profile_for_prompt(master))
-        n = len(items)
-        response = self._generate(
-            prompt,
-            OptimizerBatchOut,
-            max_output_tokens=24576,
-            n=n,
-            kind="tailor_batch",
-        )
-        raw = response_text(response)
-        parsed = parse_json_object(raw, context="gemini-batch")
-        raw_items = OptimizerBatchOut.model_validate(parsed).model_dump().get("items") or []
-        aligned = align_batch_items(raw_items, n)
-        missing = [i + 1 for i, row in enumerate(aligned) if row is None]
-        if missing:
-            raise RuntimeError(
-                f"El lote no trajo todos los CVs (faltan slots {missing}). "
-                "No se reintenta solo: espera el RPM y vuelve a generar el lote."
-            )
-
-        out: list[Tuple[CvDocument, float, str, List[str], List[str], List[str], Dict[str, Any]]] = []
-        for i, (vacancy_text, cv) in enumerate(items):
-            packed = pack_optimizer(
-                aligned[i] or {},
-                cv,
-                master,
-                locales[i],
-                vacancy_text,
-                provider=self.provider_id,
-                model=self._model_name,
-                extra_meta={"batch_size": n, "batch_slot": i + 1, "http_calls": 1},
-                translator=self._translator(master),
-                proofreader=self._proofreader(master),
-            )
-            out.append(packed)
-        return out
 
     async def tailor_cv_batch(
         self, items: list[tuple[str, CvDocument]]
@@ -295,8 +247,7 @@ class GeminiCvLlmBackend:
         if not items:
             return []
         # Un CV por petición, en paralelo: el prompt por vacante (solo empleos visibles, viñetas por
-        # empleo, vacante completa) es el que se mide en scripts/cv_audit. El lote mandaba el perfil
-        # completo y cortaba la vacante a 2,800 caracteres.
+        # empleo, vacante completa) es el que se mide en scripts/cv_audit.
         return list(
             await asyncio.gather(
                 *(asyncio.to_thread(self._tailor_cv_sync, vacancy, cv) for vacancy, cv in items)

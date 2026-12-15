@@ -99,14 +99,6 @@ def _downgrade(title: str) -> str:
 
 # --------------------------------------------------------------------------- función
 
-_OURS_RE = re.compile(
-    r"\b(front[- ]?end|frontend|full[- ]?stack|fullstack|mobile|m[oó]vil|react ?native|software|web|ui|"
-    r"interfaces?|aplicaciones|apps?|ai|ia|llm|inteligencia artificial|genai|agents?|agentes|"
-    r"angular|react|next\.?js|node\.?js|nestjs|typescript|javascript|js|ts|developer|desarrollador|"
-    r"programador|engineer|ingeniero|product engineer|sistemas|backend|back[- ]?end|tech lead|"
-    r"l[ií]der t[eé]cnico|lead)\b",
-    re.I,
-)
 _FOREIGN_FUNCTION_RE = re.compile(
     r"\b(data|datos|devops|devsecops|sre|site reliability|qa|quality assurance|tester|testing|sdet|"
     r"security|seguridad|ciberseguridad|cloud engineer|platform|plataforma|infra\w*|network|redes|"
@@ -128,10 +120,6 @@ _TITLE_TECH_RE = re.compile(
     r"openai|langchain|llms?|redux|ngrx|tailwind(?:css)?)(?![\w#+])",
     re.I,
 )
-# El título gira alrededor de un stack que no es tuyo aunque diga «Developer».
-_CORE_FOREIGN = {"java", "spring", "spring boot", ".net", "c#", "asp.net", "php", "laravel", "ruby",
-                 "rails", "go", "golang", "rust", "scala", "elixir", "c++", "kotlin", "swift", "flutter",
-                 "dart", "django", "flask"}
 
 _DOMAIN_WORDS = {
     "fintech": {"fintech"},
@@ -259,6 +247,11 @@ def decide_title(vacancy_title: str, master: dict) -> TitleDecision:
     m = _REJECT_LEVEL_RE.search(_fold(title))
     if m and not re.search(r"\bsemi[- ]?senior\b", _fold(title)):
         return TitleDecision("reject", None, original, changes, f"nivel «{m.group(1)}»")
+    # «Mid Fullstack Developer» en un perfil de 7 años: la función se copia, el nivel no.
+    mid = _MID_ONLY_RE.search(title)
+    if mid:
+        title = re.sub(r"\s+", " ", _MID_ONLY_RE.sub(" ", title)).strip(" -–—|·:,/")
+        changes.append(f"sin nivel «{mid.group(1)}»")
 
     evidence = _evidence_master(master)
     domains = _profile_domains(master)
@@ -338,6 +331,7 @@ def decide_title(vacancy_title: str, master: dict) -> TitleDecision:
 _ES_HINT_RE = re.compile(r"\b(desarrollador|ingeniero|programador|de|del|para|sistemas|aplicaciones|m[oó]vil|"
                          r"buscamos|vacante|experiencia|requisitos)\b", re.I)
 _MID_RE = re.compile(r"\b(semi[- ]?senior|ssr|mid(?:[- ]level)?|pleno)\b", re.I)
+_MID_ONLY_RE = re.compile(r"\b(mid(?:[- ]level)?|pleno)\b", re.I)
 _LEAD_HINT_RE = re.compile(r"\b(tech lead|technical lead|l[ií]der t[eé]cnico|(?:frontend|front[- ]end|full[- ]?stack|"
                            r"react|angular|mobile|software|engineering|development) lead|lead (?:developer|engineer))\b",
                            re.I)
@@ -355,6 +349,19 @@ _LANES = [
     ("backend", re.compile(r"\b(nest\.?js|node\.?js|express|adonis|fastapi)\b", re.I), "Backend Engineer (Node.js)",
      "Ingeniero Backend (Node.js)"),
 ]
+
+
+_BACKEND_TECH = re.compile(
+    r"\b(python|fastapi|django|flask|node\.?js|nestjs|express(?:\.js)?|sql|postgres(?:ql)?|mysql|mongodb)\b", re.I)
+
+
+def _asks_backend(text: str) -> bool:
+    """La vacante pide backend de verdad: al menos dos tecnologías de servidor o datos distintas.
+
+    «Software Engineer» que pide React y además Python/FastAPI/SQL es full stack; contar menciones
+    de React lo mandaba a «Senior Frontend Engineer (React)».
+    """
+    return len({m.lower().replace(".js", "js") for m in _BACKEND_TECH.findall(text or "")}) >= 2
 
 
 def lane_title(vacancy_title: str, vacancy_text: str = "") -> tuple[str, str]:
@@ -375,11 +382,13 @@ def lane_title(vacancy_title: str, vacancy_text: str = "") -> tuple[str, str]:
         counts["ai"] = counts["ai"] if counts["ai"] >= 3 else 0
         best = max(counts, key=lambda k: counts[k]) if any(counts.values()) else ""
         lane = best if best and counts[best] else ""
+        if lane in {"react", "angular"} and _asks_backend(text):
+            lane = "fullstack"
     en, es = next(((e, s) for key, _, e, s in _LANES if key == lane), ("Software Engineer", "Ingeniero de Software"))
     level_en, level_es = "Senior", "Senior"
     mid = _MID_RE.search(vacancy_title or "")
-    if mid:
-        level_en = level_es = "Semi Senior" if re.search(r"semi|ssr", mid.group(1), re.I) else "Mid"
+    if mid and re.search(r"semi|ssr", mid.group(1), re.I):
+        level_en = level_es = "Semi Senior"  # «Mid» no baja el nivel: el perfil es senior
     if _LEAD_HINT_RE.search(vacancy_title or ""):
         return lane or "software", ("Líder técnico " + es.replace("Ingeniero ", "") if spanish
                                     else "Tech Lead " + en.replace(" Engineer", "").replace(" Developer", ""))
@@ -437,6 +446,8 @@ def vacancy_lane(vacancy_title: str, vacancy_text: str = "") -> str:
                                                                                       "fullstack", "ai"}}
         counts["ai"] = counts["ai"] if counts["ai"] >= 3 else 0
         best = max(counts, key=lambda k: counts[k])
+        if lane != "frontend" and best in {"react", "angular"} and _asks_backend(text):
+            return "fullstack"
         if counts[best]:
             return best
         return "react" if lane == "frontend" else "fullstack"

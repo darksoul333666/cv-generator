@@ -5,14 +5,6 @@ import type { ApplicationReason, ApplicationStatus, HistorySummary } from "@/lib
 
 export type ApplicationChoice = { status: ApplicationStatus; reason?: ApplicationReason; note?: string };
 
-export const STATUS_LABEL: Record<ApplicationStatus, string> = {
-  pending: "Pendiente",
-  opened: "Por confirmar",
-  applied: "Postulada",
-  blocked: "No pude postular",
-  declined: "Descartada",
-};
-
 export const REASON_LABEL: Record<ApplicationReason, string> = {
   link_down: "el enlace para postular está caído",
   needs_signup: "pide registrarse en otro sitio",

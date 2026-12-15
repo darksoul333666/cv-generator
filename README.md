@@ -277,11 +277,11 @@ No llaman a ningún modelo: `tests/fakes.py` sustituye la llamada HTTP por respu
 
 ### Flujo de un CV
 
-1. `POST /v1/queue` (extensión o “Añadir al lote”) o `POST /v1/optimize` (espera el resultado).
-2. `cv_queue.py` — jobs en `optimize_queue.json`. Al juntar **5**, una llamada `tailor_cv_batch`. “Generar lote” hace flush de 1–4.
+1. `POST /v1/queue` (extensión o “Añadir al lote”).
+2. `cv_queue.py` — jobs en `optimize_queue.json`. Al juntar **5**, `tailor_cv_batch` genera un CV por vacante, en paralelo (una petición por CV). “Generar lote” hace flush de 1–4.
 3. `vacancy_pipeline.py` — limpia texto, elige plantilla (base del maestro si no hay `cv_*.json`), llama al LLM, `append_generated_cv`.
 4. `llm/gemini_backend.py` u `llm/openai_backend.py`. Prompts en `llm/prompts.py`.
-5. `_build_cv` en `llm/cv_builder.py` (compartido; `result_to_cv` devuelve solo el CV) — empresas solo las del maestro; fechas del maestro (omitidas si están en conflicto); verificación de hechos; paso de idioma con traducción validada; `%` en vez de `percent`; skills del maestro + overlay de la vacante (C#/.NET si el modelo los pide); stack en `skill_stack.py`.
+5. `_build_cv` en `llm/cv_builder.py` (compartido) — empresas solo las del maestro; fechas del maestro (omitidas si están en conflicto); verificación de hechos; paso de idioma con traducción validada; `%` en vez de `percent`; skills del maestro + overlay de la vacante (C#/.NET si el modelo los pide); stack en `skill_stack.py`.
 
 No reintentar 429 de Gemini (cuota diaria).
 
@@ -314,20 +314,17 @@ Copia de seguridad: duplica `backend/.cache/generated_cvs.json`.
 | POST | `/v1/queue` | encola |
 | GET | `/v1/queue/status` | cola |
 | POST | `/v1/queue/flush` | genera 1–4 ya |
-| POST | `/v1/optimize` | encola y espera |
 | GET | `/v1/history` | lista |
 | GET/PATCH | `/v1/history/{id}` | detalle / nombre |
-| POST | `/v1/match` | solo plantilla, sin LLM |
 | GET/PUT | `/v1/master-profile…` | maestro |
-| GET | `/v1/cvs` | plantillas |
 
-Rutas extra de la extensión: `extension_routes.py`.
+Rutas de búsqueda y evaluación: `discovery_routes.py` y `evaluation_routes.py`.
 
 ---
 
 ## Cómo explicarlo en 60 segundos
 
-El front es una UI. La extensión solo extrae y encola. El backend guarda historial en JSON, mete 5 vacantes en un lote, y Gemini reescribe bullets/summary/title sobre un perfil cerrado. PDF y DOCX se arman después, en el cliente o en `/api/pdf`.
+El front es una UI. La extensión solo extrae y encola. El backend guarda historial en JSON, mete 5 vacantes en un lote, y el modelo reescribe bullets/summary/title sobre un perfil cerrado. PDF y DOCX se arman después, en el cliente o en `/api/pdf`.
 
 ---
 

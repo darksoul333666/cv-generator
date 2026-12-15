@@ -198,7 +198,10 @@ def _fix_how(bullet: str, source: dict, locale: str, tools: Optional[list[str]] 
         hits = sum(1 for stem in stems if stem in _plain(clause))
         if stems and hits * 2 >= len(stems):
             return bullet, ""
-        joiner = " con " if locale == "es" else " with "
+        # El conector sigue el idioma de la viñeta, no el del CV: una viñeta en español que aún no se
+        # tradujo quedaba «flujos de pago with validaciones».
+        spanish = bool(re.match(r"\s*,?\s*(con|mediante|usando|aplicando|gracias)\b", clause, re.I))
+        joiner = " con " if (spanish or locale == "es") and not re.match(r"\s*,?\s*(with|using|through|by)\b", clause, re.I) else " with "
         # Se conserva una cola que nombra una herramienta real («, medido con Sentry»).
         keep_tail = ""
         parts = clause.split(",")

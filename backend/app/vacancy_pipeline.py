@@ -1,33 +1,15 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional, Tuple
+from typing import Optional
 
 from .cv_history import append_generated_cv, vacancy_title_from_text
-from .fetch_vacancy import text_from_url
 from .llm import get_cv_llm_backend
 from .llm.settings import tailor_missing_key_message
 from .matcher import load_all_cvs, pick_best_cv
 from .models import CvDocument, MatchResponse, TailorResponse
-from .vacancy_clean import parse_pasted_vacancy
 
 logger = logging.getLogger(__name__)
-
-
-async def vacancy_blob_from_text_and_url(
-    vacancy_text: str,
-    vacancy_url: Optional[str],
-) -> str:
-    vacancy_parts: list[str] = []
-    if vacancy_text and vacancy_text.strip():
-        vacancy_parts.append(vacancy_text.strip())
-    if vacancy_url and vacancy_url.strip():
-        fetched = await text_from_url(vacancy_url.strip())
-        vacancy_parts.append(fetched)
-    blob = "\n\n".join(vacancy_parts).strip()
-    if not blob:
-        raise ValueError("Indica texto de la vacante o una URL válida.")
-    return blob
 
 
 async def run_match_for_blob(vacancy_blob: str) -> MatchResponse:
@@ -70,36 +52,6 @@ async def run_tailor_optimize(vacancy_blob: str, base_cv: CvDocument) -> TailorR
     )
 
 
-async def run_full_optimize_pipeline(
-    vacancy_text: str,
-    vacancy_url: Optional[str] = None,
-    company_name: Optional[str] = None,
-    item_id: Optional[str] = None,
-) -> Tuple[MatchResponse, TailorResponse]:
-    """Match por keywords + tailor. Empresa y URL no entran al modelo: solo historial local."""
-    parsed = parse_pasted_vacancy(vacancy_text or "")
-    blob = (parsed["text"] or "").strip()
-    if not blob:
-        raise ValueError("Pega el texto de la vacante.")
-    stored_url = (vacancy_url or parsed["url"] or "").strip() or None
-    company = (company_name or parsed["company"] or "").strip()
-    match_resp = await run_match_for_blob(blob)
-    tailored = await run_tailor_optimize(blob, match_resp.cv)
-    record = append_generated_cv(
-        vacancy_title=vacancy_title_from_text(blob),
-        vacancy_text=blob,
-        tailor=tailored,
-        company_name=company,
-        vacancy_url=stored_url,
-        item_id=item_id,
-    )
-    tailored.saved_id = record.id
-    tailored.cv_name = record.cv_name
-    tailored.company_name = record.company_name or None
-    tailored.vacancy_url = record.vacancy_url
-    return match_resp, tailored
-
-
 def gate_blocked(meta: Optional[dict]) -> Optional[str]:
     """Motivo del bloqueo de la compuerta, o None si el CV puede salir."""
     gate = ((meta or {}).get("verification") or {}).get("gate") or {}
@@ -113,7 +65,7 @@ async def run_full_optimize_batch(
     jobs: list[tuple[str, str, Optional[str], str]],
 ) -> list[tuple[str, TailorResponse]]:
     """
-    Match local por vacante + una llamada LLM para todo el lote.
+    Match local por vacante + un CV por petición al LLM, en paralelo.
     Cada ítem es (item_id, vacancy_text, vacancy_url, company_name).
     """
     if not jobs:
@@ -133,7 +85,7 @@ async def run_full_optimize_batch(
         pairs.append((blob, match_resp.cv))
 
     logger.info(
-        "[optimize] lote n=%s provider=%s model=%s (una llamada HTTP)",
+        "[optimize] lote n=%s provider=%s model=%s (un CV por petición)",
         len(pairs),
         llm.provider_id,
         llm.model_id,

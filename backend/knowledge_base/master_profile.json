@@ -235,7 +235,8 @@
       "DynamoDB",
       "vector databases",
       "MongoDB aggregation pipelines",
-      "Mongo Driver"
+      "Mongo Driver",
+      "BD vectoriales"
     ],
     "cloud": [
       "AWS S3",
@@ -370,6 +371,9 @@
       "JavaScript ES6+",
       "JavaScript moderno"
     ],
+    "SQL": [
+      "Experiencia SQL"
+    ],
     "React": [
       "React JS"
     ],
@@ -420,9 +424,6 @@
       "LLM",
       "modelos de lenguaje",
       "large language models"
-    ],
-    "SQL": [
-      "Experiencia SQL"
     ]
   },
   "experience": [

@@ -679,6 +679,8 @@ _LANE_OTHER_STACK = re.compile(
     r"\bmagento\b|\bshopify\b|\bunity\b|c\+\+|\brust\b|\bcobol\b|\bpower bi\b|\brpa\b|\bservicenow\b|"
     r"\bodoo\b|\bdelphi\b|\bflutter\b)"
 )
+_LANE_ENTRY = re.compile(r"\b(new grads?|recien egresad[oa]s?|graduate program|interns?|internship|becari[oa]s?|"
+                         r"practicantes?|trainee|entry[- ]level)\b")
 _LANE_FRONT_OTHER = re.compile(r"\b(vue(?:\.?js)?|nuxt|svelte|ember)\b")
 _LANE_ARCHITECT = re.compile(r"\b(architect|arquitect[oa])\b")
 _LANE_WORDS = re.compile(r"\b(front ?end|front-end|react|angular|next\.?js|full[ -]?stack|mobile|movil|"
@@ -703,6 +705,9 @@ def lane_gate(facts: dict[str, Any]) -> dict[str, str]:
     family = (facts.get("role_family") or {}).get("value")
     if not t:
         return _gate("G6_carril", "PASS", "Sin título verificado: lo decide el puntaje")
+    m = _LANE_ENTRY.search(t)
+    if m:
+        return _gate("G6_carril", "REJECT", f"Puesto de entrada, no para tu nivel («{m.group(0)}»)", quote)
     m = _LANE_LEAD.search(t)
     if m:
         return _gate("G6_carril", "REJECT", f"Fuera de tus carriles: liderazgo o gestión («{m.group(0)}»)", quote)
@@ -1289,5 +1294,3 @@ def explain(result: dict[str, Any]) -> str:
     return ""
 
 
-def to_json(result: dict[str, Any]) -> str:
-    return json.dumps(result, ensure_ascii=False)

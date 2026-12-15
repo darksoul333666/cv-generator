@@ -88,11 +88,6 @@ def similar(a, b):
     return len(fa) == 5 and fa == fb
 
 
-def jaccard(a, b):
-    a, b = words(a), words(b)
-    return len(a & b) / max(1, len(a | b))
-
-
 METRIC = re.compile(r"(\d+(?:[.,]\d+)?)\s*s\s*(?:to|a|→)\s*(\d+(?:[.,]\d+)?)\s*s", re.I)
 AWKWARD = [
     (r"^\s*accumulated\b", "«Accumulated N years»"),

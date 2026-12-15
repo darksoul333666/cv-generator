@@ -28,13 +28,6 @@ export type ValidationStatus =
   | "inferred"
   | "conflicted";
 
-export type Evidence = {
-  evidenceLevel: EvidenceLevel;
-  sourceCount?: number | null;
-  userValidated?: boolean;
-  sourceRefs?: string[];
-};
-
 export type ContactCandidate = {
   value: string;
   evidenceLevel: EvidenceLevel;
@@ -100,14 +93,6 @@ export type Achievement = {
   safeForCV?: boolean;
   requiresUserValidation?: boolean;
 };
-
-export type EmploymentType =
-  | "full-time"
-  | "freelance"
-  | "contract"
-  | "remote"
-  | "onsite"
-  | null;
 
 export type Experience = {
   id: string;
@@ -379,9 +364,6 @@ export type MasterProfile = {
   sources: Source[];
 };
 
-/** Alias used by the skills workbench. */
-export type MasterExperience = Experience;
-export type MasterConflict = Conflict;
 
 export const MASTER_SKILL_KINDS: MasterSkillKind[] = [
   "languages",

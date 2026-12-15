@@ -103,21 +103,3 @@ def make_proofreader(call_json: Callable[[str], Any], master: dict) -> Optional[
     return proofread
 
 
-def align_batch_items(raw_items: list[dict], n: int) -> list[Optional[dict]]:
-    aligned: list[Optional[dict]] = [None] * n
-    leftover: list[dict] = []
-    for raw in raw_items:
-        if not isinstance(raw, dict):
-            continue
-        try:
-            slot = int(raw.get("slot") or 0)
-        except (TypeError, ValueError):
-            slot = 0
-        if 1 <= slot <= n and aligned[slot - 1] is None:
-            aligned[slot - 1] = raw
-        else:
-            leftover.append(raw)
-    for i in range(n):
-        if aligned[i] is None and leftover:
-            aligned[i] = leftover.pop(0)
-    return aligned

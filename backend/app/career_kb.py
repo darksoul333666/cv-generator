@@ -23,10 +23,6 @@ class ExperienceEditItem(BaseModel):
     employmentType: Optional[str] = None
 
 
-class ExperienceEditsIn(BaseModel):
-    items: List[ExperienceEditItem]
-
-
 def sync_skill_aliases(raw: dict[str, Any], skills: dict[str, list[str]]) -> None:
     """Deja en ``skillAliases`` solo los alias de skills que siguen en ``skills``.
 
@@ -69,15 +65,6 @@ def _set_contact(raw: dict[str, Any], key: str, value: str) -> None:
     field["userValidated"] = True
     for c in field.get("candidates") or []:
         c["userValidated"] = c.get("value") == value
-
-
-def _parse_range(value: str) -> tuple[str | None, str | None]:
-    parts = re.split(r"\s*[–-]\s*", value.strip())
-    if len(parts) != 2:
-        return None, None
-    start, end = parts[0].strip(), parts[1].strip()
-    date_re = re.compile(r"^\d{4}(-\d{2})?$")
-    return (start if date_re.match(start) else None, end if date_re.match(end) else None)
 
 
 _PRESENT_RE = re.compile(r"^(actualidad|present|presente|current|actual)$", re.IGNORECASE)
@@ -684,16 +671,6 @@ def _apply_experience_content(raw: dict[str, Any], items: list[ExperienceContent
     _sync_experience_metrics(raw, ordered)
     _maybe_compute_yoe(raw)
     return ordered
-
-
-def _project_id(raw: dict[str, Any], name: Any) -> Optional[str]:
-    key = str(name or "").strip().lower()
-    if not key:
-        return None
-    for project in raw.get("projects") or []:
-        if isinstance(project, dict) and str(project.get("name") or "").strip().lower() == key:
-            return project.get("id")
-    return None
 
 
 def _sync_experience_metrics(raw: dict[str, Any], experiences: list[dict[str, Any]]) -> None:

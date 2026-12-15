@@ -101,7 +101,7 @@ def test_technology_from_another_job_is_rejected(master):
 def test_methodology_does_not_leak_into_bullets(master):
     data = {"target_role": "Ingeniero Full Stack Senior", "summary": "", "experience": [
         {"company": "Grainchain Inc", "position": "Senior Frontend Developer", "bullets": [
-            "Reduje el tiempo de carga de tablas de préstamos de 8 s a 3 s (62%) aplicando virtual scroll y "
+            "Reduje el tiempo de carga de tablas de préstamos de 8 s a 3 s aplicando virtual scroll y "
             "paginación, medido por tiempos antes y después en tablas de ~100 filas.",
         ]},
         {"company": "Monkey Cave", "position": "Technical Leader", "bullets": [
@@ -115,7 +115,7 @@ def test_methodology_does_not_leak_into_bullets(master):
     cv, _ = _cv(master, data)
     jobs = _jobs(cv)
     assert (
-        "Reduje el tiempo de carga de tablas de préstamos de 8 s a 3 s (62%) aplicando virtual scroll y paginación."
+        "Reduje el tiempo de carga de tablas de préstamos de 8 s a 3 s aplicando virtual scroll y paginación."
         in jobs["Grainchain Inc"].bullets
     )
     assert any(b.endswith("estándares de arquitectura.") for b in jobs["Monkey Cave"].bullets)
@@ -217,10 +217,10 @@ def test_skill_rows_do_not_explode_with_vacancy_terms(master):
 def test_wrong_how_is_replaced_with_the_profile_how(master):
     data = {"target_role": "Ingeniero Full Stack senior", "summary": "", "experience": [
         {"company": "Grainchain Inc", "position": "Senior Frontend Developer", "bullets": [
-            "Reduje tiempo de carga de tablas de 8 s a 3 s (62%) con lazy loading y virtualización.",
+            "Reduje tiempo de carga de tablas de 8 s a 3 s con lazy loading y virtualización.",
         ]},
         {"company": "Lumston", "position": "Frontend Developer", "bullets": [
-            "Reduje carga de vuelos de 10 s a 3 s (70%) mejorando consultas y renderizado.",
+            "Reduje carga de vuelos de 10 s a 3 s mejorando consultas y renderizado.",
             "Aceleré entrega continua de features en 20% implementando CI/CD y buenas prácticas.",
         ]},
         {"company": "UffPay", "position": "Frontend", "bullets": [
@@ -229,8 +229,8 @@ def test_wrong_how_is_replaced_with_the_profile_how(master):
     ]}
     cv, report = _cv(master, data)
     jobs = _jobs(cv)
-    assert "Reduje tiempo de carga de tablas de 8 s a 3 s (62%) con virtual scroll y paginación." in jobs["Grainchain Inc"].bullets
-    assert "Reduje carga de vuelos de 10 s a 3 s (70%) con lazy loading y paginación." in jobs["Lumston"].bullets
+    assert "Reduje tiempo de carga de tablas de 8 s a 3 s con virtual scroll y paginación." in jobs["Grainchain Inc"].bullets
+    assert "Reduje carga de vuelos de 10 s a 3 s con lazy loading y paginación." in jobs["Lumston"].bullets
     assert any(b.startswith("Aceleré entrega continua de features en 20% con componentes reutilizables") for b in jobs["Lumston"].bullets)
     assert any("con validaciones, mejoras de UX y depuración" in b for b in jobs["UffPay"].bullets)
     assert sum(1 for n in report["notes"] if "no es el de tu perfil" in n) == 4
@@ -238,10 +238,10 @@ def test_wrong_how_is_replaced_with_the_profile_how(master):
 
 def test_right_how_is_left_alone(master):
     data = {"target_role": "x", "summary": "", "experience": [{"company": "Grainchain Inc", "position": "x", "bullets": [
-        "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+        "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
     ]}]}
     cv, report = _cv(master, data, locale="en")
-    assert "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination." in _jobs(cv)["Grainchain Inc"].bullets
+    assert "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination." in _jobs(cv)["Grainchain Inc"].bullets
     assert not any("no es el de tu perfil" in n for n in report["notes"])
 
 

@@ -204,6 +204,23 @@ class Issue:
         return {"path": self.path, "code": self.code, "severity": self.severity, "message": self.message, "text": self.text}
 
 
+# Palabras que pueden ir antes de un porcentaje en español («en 25%», «un 25%», «del 70%»).
+_ES_BEFORE_PERCENT = {"en", "un", "el", "del", "de", "al", "a", "hasta", "con", "y", "o", "un", "más", "menos",
+                      "casi", "cerca", "aproximadamente", "mas", "por"}
+
+
+def _bare_percent_es(text: str) -> bool:
+    """«Aumenté las actividades cerradas por sprint 25%»: el porcentaje quedó suelto al final de la frase.
+
+    Solo cuando la palabra de antes es un sustantivo y el porcentaje cierra la frase o va antes de
+    «con / mediante»: «Reduje en 25%», «un 25%», «del 70%» están bien.
+    """
+    for m in re.finditer(r"(\w+)\s+\d+(?:[.,]\d+)?\s?%(?=\s*(?:[.,;]|$|con\b|mediante\b))", text or ""):
+        if m.group(1).lower() not in _ES_BEFORE_PERCENT and not m.group(1).isdigit():
+            return True
+    return False
+
+
 def find_issues(path: str, text: str, kind: str, locale: str) -> list[Issue]:
     """Problemas de redacción de un texto visible. ``kind``: summary, bullet o title."""
     issues: list[Issue] = []
@@ -226,9 +243,14 @@ def find_issues(path: str, text: str, kind: str, locale: str) -> list[Issue]:
         pattern = _FIRST_PERSON.get(locale)
         if pattern and pattern.search(value):
             add("first_person", WARNING, "usa primera persona; en un CV se omite el sujeto")
+    if kind in {"bullet", "summary"} and locale == "es" and _bare_percent_es(value):
+        add("bare_percent", ERROR, "porcentaje suelto sin «en» («por sprint 25%» → «en 25%»)")
     if kind == "bullet":
         if not _starts_with_past_verb(value, locale):
             add("no_leading_verb", WARNING, "no empieza con un verbo en pasado")
+        if re.search(r"\(\s*\d+(?:[.,]\d+)?\s*%\s*\)\s*\.?\s*$", value):
+            add("trailing_metric", ERROR,
+                "la cifra quedó pegada al final entre paréntesis; va dentro de la frase («aumenté en 25%…», «by 25%»)")
         words = len(value.split())
         if words > 30:
             add("too_long", WARNING, f"bullet de {words} palabras (máximo recomendado 30)")
