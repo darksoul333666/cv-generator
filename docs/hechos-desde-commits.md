@@ -217,3 +217,16 @@ del ranking). Conceptos (payments, Clean Architecture, liderazgo) no se tocan. Q
 `gate_fixed` con antes y después. `_drop_terms` ahora quita todas las apariciones y deja limpias
 las listas (coma de Oxford, «and and», «with.», «testing with Jest and debugging with Sentry»,
 oraciones que quedarían en una palabra). 513 pruebas.
+
+## 2026-12-24: estar en el carril de la vacante ya no suma puntos en el ranking
+
+El +2 por carril venía de cuando entraban los hechos de todos los carriles (el -3 a los ajenos era
+lo que importaba); desde que los ajenos se filtran, el +2 solo premiaba estar en una lista. Y el
+carril duplica la lista principal (Lumston 25 de 25, Monkey Cave 14 de 14, Nano Degree 12 de 12),
+así que en la práctica iba a toda responsabilidad y a ningún logro. Medido en 90 vacantes guardadas:
+cambiaba lo elegido en 40 de 368 empleos×vacante, y lo que metía era lo flojo del carril: plantillas
+de correo sobre la seguridad con Cognito y mTLS o el KYC en Python (4 vacantes fullstack), la
+certificación de Stripe sobre la cobertura de pruebas en un puesto de QA, las pantallas desde Figma
+sobre el ciclo de vida de tarjetas, «versión web en Angular» sobre «5 días → 1 día» en Nano Degree.
+Ahora el carril solo desempata (a igual puntaje va antes y conserva su id). Prueba nueva en
+`test_fact_rank.py`. 514 pruebas.

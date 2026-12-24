@@ -7,7 +7,7 @@ vacante de IA backend UffPay salía con «equipo de 4 personas», «25 % menos e
 «8 s → 3 s», sin el KYC en Python/FastAPI ni los agentes con Claude Code.
 
 Aquí cada hecho recibe puntos por lo que la vacante pide (tecnologías con sus alias, tema de
-negocio, palabras de la descripción, carril) y los empleos reciben un presupuesto de viñetas según
+negocio, palabras de la descripción) y los empleos reciben un presupuesto de viñetas según
 su recencia. El prompt manda solo los hechos mejor puntuados, en ese orden; el relleno usa el mismo
 orden.
 """
@@ -183,7 +183,17 @@ class _Vacancy:
         return hits
 
 
-def _score(vac: _Vacancy, text: str, kind: str, lane: str, has_metric: bool) -> tuple[float, list[str]]:
+def _score(vac: _Vacancy, text: str, kind: str, has_metric: bool) -> tuple[float, list[str]]:
+    """Puntos por lo que la vacante pide. Estar en el carril de la vacante no suma.
+
+    Hasta el 2026-12-24 un hecho del carril sumaba 2. Ya no entran los hechos de otros carriles, y el
+    carril duplica la lista principal (Lumston 25 de 25, Monkey Cave 14 de 14, Nano Degree 12 de 12),
+    así que el +2 iba a toda responsabilidad y a ningún logro: un logro con cifra (+4) le ganaba a una
+    responsabilidad del carril por 2 y perdía con un solo stem más. Medido en 90 vacantes: cambiaba lo
+    elegido en 40 de 368 empleos×vacante, y lo que metía era lo flojo del carril (plantillas de correo,
+    pantallas desde Figma, la certificación de Stripe en un puesto de QA) sobre el KYC en Python, la
+    seguridad con Cognito y mTLS o «5 días → 1 día» en Nano Degree.
+    """
     from .fact_owner import _topics
 
     if vac.empty:
@@ -193,8 +203,6 @@ def _score(vac: _Vacancy, text: str, kind: str, lane: str, has_metric: bool) -> 
     topics = _topics(text) & vac.topics
     score += min(2.0 * len(topics), 4.0)
     score += min(0.5 * len(_stems(text) & vac.stems), 2.0)
-    if kind == "lane":
-        score += 2.0 if lane == vac.lane else -3.0
     if kind == "achievement" and has_metric:
         score += 1.0
     if kind == "scope":
@@ -235,13 +243,13 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
             text, how, has_metric, ach = str(ach).strip(), "", False, {}
         if not text:
             continue
-        score, hits = _score(vac, f"{text} {how}", "achievement", "", has_metric)
+        score, hits = _score(vac, f"{text} {how}", "achievement", has_metric)
         push(RankedFact(f"{slug}.a{index}", text, "achievement", score, hits, ach if isinstance(ach, dict) else {}), has_metric)
     for index, resp in enumerate(job.get("responsibilities") or []):
         text = str(resp or "").strip()
         if len(text) < 25:
             continue
-        score, hits = _score(vac, text, "responsibility", "", False)
+        score, hits = _score(vac, text, "responsibility", False)
         push(RankedFact(f"{slug}.r{index}", text, "responsibility", score, hits))
     for job_lane, variant in (job.get("lane_variants") or {}).items():
         if vac.lane and job_lane != vac.lane:
@@ -250,16 +258,17 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
             text = str(resp or "").strip()
             if not text:
                 continue
-            score, hits = _score(vac, text, "lane", job_lane, False)
+            score, hits = _score(vac, text, "lane", False)
             push(RankedFact(f"{slug}.{job_lane}.r{index}", text, "lane", score, hits))
     scope = job.get("scope") or {}
     for index, line in enumerate(scope.get("highlights") or []):
         text = str(line or "").strip()
         if len(text) >= 25:
-            score, hits = _score(vac, text, "scope", "", False)
+            score, hits = _score(vac, text, "scope", False)
             push(RankedFact(f"{slug}.s{index}", text, "scope", score, hits))
-    # Estable: a igual puntaje, el orden del perfil. Un hecho repetido en la lista principal y en
-    # su carril (Lumston: el chatbot está en r3 y en ai.r0) entra una sola vez, con el id del carril.
+    # Estable: a igual puntaje, el orden del perfil, y el carril antes que la lista principal. Un hecho
+    # repetido en la lista principal y en su carril (Lumston: el chatbot está en r3 y en ai.r0) entra
+    # una sola vez, con el id del carril.
     out.sort(key=lambda f: (-f.score, 0 if f.kind == "lane" else 1))
     seen: set[str] = set()
     unique: list[RankedFact] = []

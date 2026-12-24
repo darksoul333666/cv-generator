@@ -356,3 +356,23 @@ def test_dropping_a_term_leaves_no_oxford_comma_double_conjunction_or_dangling_p
         "Integrated Figma designs and responsive UI patterns."
     )
     assert _drop_terms("Construí flujos con APIs, Docker, CI/CD y OpenAPI.", ["Docker", "OpenAPI"])[0] == "Construí flujos con APIs y CI/CD."
+
+
+def test_being_in_the_lane_adds_no_points_so_a_result_beats_a_lane_responsibility():
+    """Nano Degree: las 12 responsabilidades están en el carril angular y el logro con cifra no. Con el
+    +2 por carril (hasta el 24 dic) «Desarrollé la versión web en Angular» le ganaba a «5 días → 1 día»
+    en una vacante Angular; el carril solo desempata."""
+    vacancy = "Desarrollador Angular\nAngular, TypeScript, Firebase, inventarios."
+    web = "Desarrollé después la versión web de la app en Angular y la desplegué en Firebase Hosting"
+    job = {
+        "company": "Nano Degree", "technologies": ["Angular", "Ionic", "Firebase"], "positions": ["Dev"],
+        "responsibilities": [web],
+        "lane_variants": {"angular": {"responsibilities": [web]}},
+        "achievements": [{"description": "Reduje el tiempo de inventario de 5 días a 1 día con la app Saldo HVAC en Angular",
+                          "metric": {"value": 80, "unit": "percent"}, "detail": {"action": "Inventario por cámara"}}],
+    }
+    ranked = rank_job_facts(job, _master(), vacancy, "angular")
+    assert [f.id for f in ranked] == ["nano_degree.a0", "nano_degree.angular.r0"]
+    assert ranked[1].kind == "lane"
+    as_main = rank_job_facts({**job, "lane_variants": {}}, _master(), vacancy, "angular")
+    assert ranked[1].score == next(f.score for f in as_main if f.id == "nano_degree.r0")  # el carril no suma puntos
