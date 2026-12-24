@@ -124,6 +124,8 @@ const experienceSchema = z.object({
   responsibilities: z.array(z.string()),
   technologies: z.array(z.string()),
   achievements: z.array(achievementSchema),
+  cvContext: z.string().optional(),
+  clients: z.array(z.string()).optional(),
   evidence: z.array(z.string()).optional(),
   sourceRefs: z.array(z.string()),
   evidenceLevel: evidenceLevelSchema,

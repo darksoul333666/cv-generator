@@ -106,6 +106,14 @@ export function buildCvDocument(data: CVData): Document {
         children: [run(job.role, { italics: true, size: 18, color: JOB })],
       }),
     );
+    if (job.context?.trim()) {
+      children.push(
+        new Paragraph({
+          spacing: { after: 40 },
+          children: [run(job.context.trim(), { size: 17, color: PERIOD })],
+        }),
+      );
+    }
     for (const item of job.bullets) {
       children.push(bullet(item));
     }

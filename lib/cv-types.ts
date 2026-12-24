@@ -2,6 +2,8 @@ export type Experience = {
   company: string;
   role: string;
   period: string;
+  /** Una línea bajo el cargo: qué es la empresa y en qué trabajó ahí. Los CVs viejos no la traen. */
+  context?: string;
   bullets: string[];
 };
 

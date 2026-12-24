@@ -60,6 +60,12 @@ export function cvTemplateToBodyHtml(data: CVData): string {
     parts.push(
       `<p style="font-size:9pt;font-style:italic;margin:1pt 0 0;color:#2D3748;">${esc(job.role)}</p>`,
     );
+    if (job.context?.trim()) {
+      // Qué es la empresa y en qué trabajó ahí: contexto para el reclutador, no una viñeta.
+      parts.push(
+        `<p style="font-size:8.5pt;margin:1pt 0 0;color:#4A5568;">${esc(job.context.trim())}</p>`,
+      );
+    }
     parts.push(
       `<ul class="cv-list" style="margin:3pt 0 0;padding-left:18px;font-size:9pt;color:#222;list-style:disc outside;">`,
     );

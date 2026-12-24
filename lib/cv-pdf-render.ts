@@ -49,6 +49,7 @@ export function normalizeCvProfile(raw: unknown): CvProfile | null {
           company: typeof e.company === "string" ? e.company : "",
           role: typeof e.role === "string" ? e.role : "",
           period: typeof e.period === "string" ? e.period : "",
+          context: typeof e.context === "string" ? e.context : "",
           bullets: Array.isArray(e.bullets)
             ? e.bullets.filter((b): b is string => typeof b === "string")
             : [],
@@ -125,8 +126,31 @@ function buildHtml(markup: string, locale: "en" | "es" = "es"): string {
 export async function renderCvPdf(profile: CvProfile): Promise<Buffer> {
   const data = pickCvData(profile);
   const markup = cvTemplateToBodyHtml(data);
-  const html = buildHtml(markup, cvLocale(data));
+  return htmlToPdf(buildHtml(markup, cvLocale(data)));
+}
 
+/** La vista previa del perfil maestro (pestaña Skills) tal cual se ve, con los estilos de la página. */
+export function buildMarkupHtml(markup: string, css: string, locale: "en" | "es" = "es"): string {
+  return `<!DOCTYPE html>
+<html lang="${locale}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>${css}</style>
+  <style>
+    html, body { margin: 0; padding: 0; background: #fff; }
+    @page { size: letter; margin: 0.6in; }
+    [data-pdf-root] { max-width: none !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; --tw-ring-shadow: 0 0 #0000 !important; --tw-shadow: 0 0 #0000 !important; }
+    h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    h2 + *, h3 + * { break-before: avoid; page-break-before: avoid; }
+    li, p { break-inside: avoid; page-break-inside: avoid; }
+  </style>
+</head>
+<body>${markup}</body>
+</html>`;
+}
+
+export async function htmlToPdf(html: string): Promise<Buffer> {
   clearSandboxPuppeteerCache();
   const executablePath = resolveChromeExecutable();
   const puppeteer = await import("puppeteer");

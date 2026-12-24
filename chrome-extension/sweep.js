@@ -112,25 +112,27 @@
 
   // ------------------------------------------------------------------ captcha / login / verificación
 
+  // Cloudflare (Indeed): «Verificación adicional requerida», «Un momento…», «ID de Ray» y el checkbox
+  // de Turnstile, que vive en un shadow DOM cerrado (el iframe no se ve con querySelector).
+  const CF_TEXT = /verificaci[oó]n adicional requerida|additional verification required|\b(?:id de ray|ray id)\b|verifique que es un ser humano|verify you are human|verifica que eres (?:un )?humano|are you a robot|eres un robot|unusual activity|actividad inusual|confirm you'?re not a robot|checking your browser|comprobando (?:tu|su) navegador|performing a security check/i;
+  const CF_TITLE = /^(?:un momento|just a moment|attention required|atenci[oó]n requerida)/i;
+  // Señales duras: un captcha visible. Las blandas (script/widget de Turnstile, formulario de reto)
+  // también aparecen en páginas normales de Indeed, así que solo cuentan sin vacantes a la vista.
+  const CF_DOM_HARD = 'iframe[src*="captcha"], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], #challenge-stage, #captcha-internal, .h-captcha, .g-recaptcha';
+  const CF_DOM_SOFT = 'script[src*="challenges.cloudflare.com"], .cf-turnstile, [id^="cf-chl-widget"], input[name="cf-turnstile-response"], #challenge-form, #challenge-running, #challenge-error-text, .cf-error-details';
+
   function blocker() {
     const url = location.href.toLowerCase();
     if (/\/checkpoint\/|\/authwall|\/uas\/login|\/login|\/signin|captcha|\/challenge|\/account\/login/.test(url)) {
       return "Inicia sesión o resuelve la verificación";
     }
-    if (
-      document.querySelector(
-        'iframe[src*="captcha"], iframe[src*="challenges.cloudflare.com"], iframe[title*="captcha" i], #challenge-stage, #captcha-internal, .h-captcha, .g-recaptcha',
-      )
-    ) {
-      return "Resuelve el captcha";
-    }
+    if (document.querySelector(CF_DOM_HARD)) return "Resuelve el captcha";
     // Solo en páginas cortas y sin vacante: una descripción puede decir «must pass a security check».
     const text = document.body?.innerText || "";
     const hasJobs = jobUrls().length > 0 || (api() && (api().extractVacancy(document, location) || "").length > 600);
-    if (!hasJobs && text.length < 3000 &&
-        /verify you are human|verifica que eres (un )?humano|are you a robot|eres un robot|unusual activity|actividad inusual|confirm you'?re not a robot/i.test(text)) {
-      return "Resuelve la verificación de seguridad";
-    }
+    if (hasJobs || text.length >= 3000) return "";
+    if (document.querySelector(CF_DOM_SOFT)) return "Resuelve el captcha";
+    if (CF_TEXT.test(text) || CF_TITLE.test(document.title || "")) return "Resuelve la verificación de seguridad";
     return "";
   }
 

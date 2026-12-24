@@ -114,6 +114,10 @@ export type Experience = {
   responsibilities: string[];
   technologies: string[];
   achievements: Achievement[];
+  /** Línea de descripción del empleo para el CV (bajo el cargo); la escribe el código, no el modelo. */
+  cvContext?: string;
+  /** Clientes del empleo: nombres propios, protegidos en la traducción. */
+  clients?: string[];
   evidence?: string[];
   /** Lo que falta saber; va al modelo como «no lo afirmes». */
   openQuestions?: string[];

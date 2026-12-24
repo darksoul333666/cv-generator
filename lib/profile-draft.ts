@@ -27,6 +27,8 @@ export type ExperienceDraft = {
   responsibilitiesText: string;
   technologiesText: string;
   achievements: AchievementDraft[];
+  /** Línea de descripción del empleo para el CV (bajo el cargo). */
+  cvContext: string;
 };
 
 export type ProjectDraft = {
@@ -190,6 +192,7 @@ export function experienceFromProfile(ex: Experience): ExperienceDraft {
     responsibilitiesText: (ex.responsibilities ?? []).join("\n"),
     technologiesText: (ex.technologies ?? []).join("\n"),
     achievements: (ex.achievements ?? []).map(achievementDraft),
+    cvContext: ex.cvContext ?? "",
   };
 }
 
@@ -288,6 +291,7 @@ export function contentFromDrafts(input: {
       current: row.current,
       responsibilities: splitLines(row.responsibilitiesText),
       technologies: splitLines(row.technologiesText),
+      cvContext: row.cvContext.trim(),
       achievements: row.achievements
         .map((ach) => ({
           description: ach.description.trim(),
