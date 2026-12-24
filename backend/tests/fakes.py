@@ -142,6 +142,22 @@ def optimizer_es() -> dict:
 TRANSLATIONS = {
     "en": {
         # Hechos de Nano Degree y CTZ en el perfil de prueba (31 oct 2026).
+        # Relleno de Grainchain cuando el modelo escribe menos viñetas que el presupuesto (15 dic 2026).
+        "Optimización de tiempos de respuesta en APIs (30%) mediante paginación de peticiones Virtualización "
+        "Indexación en base de datos Uso de caché en consultas concurrentes.":
+            "Cut API response times by 30% with request pagination, virtualization, database indexes and "
+            "caching of concurrent queries.",
+        "Integración con Cybersource para procesamiento de pagos.":
+            "Integrated Cybersource for payment processing.",
+        # Entra con el ranking por tipo de hecho (22 dic 2026): entrega antes que herramienta.
+        "Optimización de tablas complejas y virtualización de datos; uso de charts y dashboards.":
+            "Optimized complex tables with data virtualization, plus charts and dashboards.",
+        "Reduje en 25% los errores en flujos de pago: pagos rechazados, correos y mensajes que no se enviaban y "
+        "cierres inesperados de la app mediante validaciones, mejoras de UX y depuración de fallas en producción.":
+            "Reduced payment-flow errors by 25% (rejected payments, unsent emails and messages, and app crashes) "
+            "through validations, UX improvements and debugging of production failures.",
+        "Uso avanzado de Signals y RxJS.":
+            "Used Signals and RxJS extensively.",
         "Desarrollo Móvil usando Ionic en un equipo de 5 personas.":
             "Built mobile features with Ionic in a 5-person team.",
         "Diseño, planeación, codificación y despliegue de app móvil HVAC.":

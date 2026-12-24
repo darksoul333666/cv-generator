@@ -339,6 +339,9 @@ def _claim_problem(
     unsupported = _metric_values(bullet) - _job_metric_values(source, master)
     if unsupported:
         return f"métrica {_labels(unsupported)} que no está en el perfil de {company}"
+    scope = _scope_problem(bullet, source)
+    if scope:
+        return scope
     problem = _project_metric_problem(bullet, master)
     if problem:
         return problem
@@ -358,6 +361,50 @@ def _claim_problem(
     foreign = _foreign_tech(bullet, source, master)
     if foreign:
         return f"«{foreign}» es de otro empleo o proyecto, no de {company}"
+    return ""
+
+
+_TEAM_SIZE_RE = re.compile(
+    r"\b(\d+(?:\s*[–-]\s*\d+)?)[- ]?(?:person|people|member|developer|engineer|dev)s?\b"
+    r"|\b(?:equipo|team) (?:de|of) (\d+(?:\s*[–-]\s*\d+)?)\b",
+    re.IGNORECASE,
+)
+_LED_TEAM_RE = re.compile(
+    r"\b(?:led|lead|leading|lider[eé]|liderando|dirig[ií])\b.{0,40}?\b(?:team|equipo)\b", re.IGNORECASE
+)
+_FACT_LEADS_RE = re.compile(r"(?:lider|\bled\b|\blead|dirig).{0,60}(?:equipo|team)|(?:equipo|team).{0,60}(?:lider|\bled\b|\blead|dirig)")
+
+
+def _fact_texts(source: dict) -> str:
+    """Los hechos del empleo en texto: responsabilidades, logros, carriles y frases de alcance.
+
+    No incluye ``scope.team_size`` suelto: ese número es el tamaño del equipo en el que estuvo, no
+    algo que haya hecho, y es lo que el modelo convertía en «Led a 4-person team».
+    """
+    parts: list[str] = [str(r) for r in source.get("responsibilities") or []]
+    for ach in source.get("achievements") or []:
+        parts.append(json.dumps(ach, ensure_ascii=False) if isinstance(ach, dict) else str(ach))
+    for variant in (source.get("lane_variants") or {}).values():
+        parts.extend(str(r) for r in (variant or {}).get("responsibilities") or [])
+    parts.extend(str(h) for h in (source.get("scope") or {}).get("highlights") or [])
+    return _norm(" ".join(parts))
+
+
+def _scope_problem(bullet: str, source: dict) -> str:
+    """Equipo o liderazgo que ningún hecho del empleo dice.
+
+    Medido el 15 dic 2026: «Led a 4-person team building the backoffice» en 5 de 6 CVs de UffPay,
+    donde el perfil solo dice que el equipo era de 4 y que lideró el backoffice de punta a punta.
+    """
+    company = source.get("company") or "este empleo"
+    # «2 a 3 desarrolladores» / «6 to 8» / «6–8» cuentan igual que «2-3».
+    facts = re.sub(r"(\d)\s*(?:[–-]|\ba\b|\bto\b)\s*(\d)", r"\1-\2", _fact_texts(source))
+    for match in _TEAM_SIZE_RE.finditer(bullet or ""):
+        size = re.sub(r"\s*[–-]\s*", "-", match.group(1) or match.group(2) or "")
+        if size and not re.search(rf"(?<!\d){re.escape(size)}(?!\d)", facts):
+            return f"equipo de {size} personas que ningún hecho de {company} dice"
+    if _LED_TEAM_RE.search(bullet or "") and not _FACT_LEADS_RE.search(facts):
+        return f"liderazgo de equipo que ningún hecho de {company} dice"
     return ""
 
 

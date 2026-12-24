@@ -37,6 +37,19 @@ _IMPLIES: dict[str, tuple[str, ...]] = {
     "inteligencia artificial": ("gemini", "openai", "insightface", "reconocimiento facial", "chatbot", "agente", "sagemaker"),
     "ai": ("gemini", "openai", "insightface", "chatbot", "agent", "sagemaker"),
     "docker": ("docker",),
+    "javascript": ("javascript", "typescript", "node", "react", "angular", "next.js"),
+    "sql": ("postgresql", "postgres", "mysql", "sql"),
+    "git": ("git", "github", "pull request"),
+    "github": ("github",),
+    "ai agents": ("agente", "agent", "claude code"),
+    "agentes de ia": ("agente", "agent", "claude code"),
+    "serverless": ("lambda", "serverless"),
+    "agile": ("sprint", "scrum", "agil", "safe"),
+    "scrum": ("sprint", "scrum"),
+    "html5": ("css", "scss", "tailwind", "figma", "html"),
+    "css3": ("css", "scss", "tailwind", "figma"),
+    "design patterns": ("patrones", "patterns", "arquitectura limpia", "clean architecture"),
+    "patrones de diseño": ("patrones", "patterns", "arquitectura limpia", "clean architecture"),
 }
 
 _STOP = set("""a al algo and ante aqui as at be by cada como con contra de del desde donde e el ella ellos en entre es esa
@@ -56,6 +69,57 @@ class RankedFact:
     score: float
     hits: list[str] = field(default_factory=list)
     payload: dict = field(default_factory=dict)  # el logro con sus campos (metric, how…)
+    strength: str = "delivery"  # result | delivery | process (fact_kind)
+
+
+# --- Tipo de hecho: qué vale por sí mismo, antes de ver la vacante ---------------------------------
+#
+# Hasta el 2026-12-22 el puntaje era solo «cuántas palabras de la vacante contiene»: «Probé las APIs
+# con Postman» y «Automaticé la conciliación diaria con el procesador de tarjetas» valían lo mismo, y
+# si la vacante decía Postman ganaba el primero (medido: 19 viñetas de herramienta en 17 CVs, 14 en
+# el empleo actual). Tres tipos:
+#   result   — logro con cifra o cambio medible: siempre suma puntos extra.
+#   delivery — construí, lideré, diseñé algo: lo normal.
+#   process  — usé X, probé con Y, trabajé por sprints: va al final; entra solo si sobra lugar o si
+#              el puesto es sobre esa herramienta (la vacante la nombra en el título).
+#   overview — describe el puesto entero («Diseñé, desarrollé y desplegué la app X (stack)»): nombra
+#              cuatro tecnologías y por eso ganaba en cualquier vacante (Nano Degree, 15 de 17 CVs).
+#              Con la línea de descripción del empleo (``cv_context``) ya está dicho: va después de
+#              los hechos específicos, antes que los de proceso.
+# El tipo se infiere del texto; el perfil puede fijarlo por hecho en ``factKinds`` (texto → tipo).
+
+FACT_KINDS = ("result", "delivery", "process", "overview")
+
+_PROCESS_START = re.compile(
+    r"^(?:us[eéo]|utilic[eé]|uso de|trabaj[eé] (?:por sprints|con metodolog|en un agile|en sprints)|prob[eé]|"
+    r"document[eé]|acompa[nñ][eé]|mentore[eé]|revis[eé] (?:pull|el c[oó]digo|c[oó]digo)|hice (?:code )?revis|"
+    r"entregu[eé] el trabajo en github|particip[eé] en (?:sprints|ceremonias|dailys))"
+)
+_DELIVERY_START = re.compile(
+    r"^(?:constru|desarroll|implement|dise[nñ]|lider|propuse|automatic|defin|integr|migr|public|cre[eé]|"
+    r"elimin|reduj|aument|optimic|digitalic|instrument|internacionalic|configur|escrib|apliqu|fui |"
+    r"mejor[eé]|entregu[eé] (?!el trabajo en github)|refactoric|dirig)"
+)
+_TOOL_WORDS = re.compile(
+    r"\b(?:claude code|cursor|codeium|copilot|postman|trello|jira|clickup|notion|slack|swagger)\b"
+)
+
+
+def fact_kind(text: str, has_metric: bool = False, override: Optional[str] = None) -> str:
+    """result | delivery | process. ``override`` (de ``factKinds`` del perfil) manda si es válido."""
+    if override in FACT_KINDS:
+        return override
+    if has_metric:
+        return "result"
+    folded = _fold(text).strip()
+    if _PROCESS_START.match(folded):
+        return "process"
+    if _TOOL_WORDS.search(folded) and not _DELIVERY_START.match(folded):
+        return "process"
+    return "delivery"
+
+
+_STRENGTH_BONUS = {"result": 3.0, "delivery": 0.0, "process": -2.0, "overview": 0.0}
 
 
 def _fold(text: str) -> str:
@@ -100,6 +164,10 @@ class _Vacancy:
         self.topics = _topics(self.text) if self.text else set()
         self.stems = _stems(self.text) if self.text else set()
         self.empty = not self.text
+        # Lo que el puesto ES (su título): ahí una herramienta deja de ser accesoria («AI-Native
+        # Developer» sí quiere oír de Claude Code; «Senior Backend» no quiere oír de Postman).
+        heading = self.text.strip().split("\n", 1)[0][:160] if self.text else ""
+        self.core = set(vacancy_asks(master, heading)) if heading else set()
 
     def tech_hits(self, fact_text: str) -> list[str]:
         folded = _fold(fact_text)
@@ -144,7 +212,19 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
     """
     vac = _Vacancy(master, vacancy_text, lane)
     slug = job_slug(job.get("company") or "")
+    overrides = {str(k).strip(): v for k, v in (job.get("fact_kinds") or {}).items()}
+    context = str(job.get("cv_context") or "").strip()
     out: list[RankedFact] = []
+
+    def push(fact: RankedFact, has_metric: bool = False) -> None:
+        from ..cv_gate import _same_fact
+
+        kind = fact_kind(fact.text, has_metric, overrides.get(fact.text))
+        if kind == "delivery" and context and _same_fact(fact.text, context):
+            kind = "overview"  # repite la línea de descripción del empleo
+        fact.strength = kind
+        fact.score += _STRENGTH_BONUS[fact.strength]
+        out.append(fact)
     for index, ach in enumerate(job.get("achievements") or []):
         if isinstance(ach, dict):
             text = str(ach.get("description") or ach.get("result") or "").strip()
@@ -156,13 +236,13 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
         if not text:
             continue
         score, hits = _score(vac, f"{text} {how}", "achievement", "", has_metric)
-        out.append(RankedFact(f"{slug}.a{index}", text, "achievement", score, hits, ach if isinstance(ach, dict) else {}))
+        push(RankedFact(f"{slug}.a{index}", text, "achievement", score, hits, ach if isinstance(ach, dict) else {}), has_metric)
     for index, resp in enumerate(job.get("responsibilities") or []):
         text = str(resp or "").strip()
         if len(text) < 25:
             continue
         score, hits = _score(vac, text, "responsibility", "", False)
-        out.append(RankedFact(f"{slug}.r{index}", text, "responsibility", score, hits))
+        push(RankedFact(f"{slug}.r{index}", text, "responsibility", score, hits))
     for job_lane, variant in (job.get("lane_variants") or {}).items():
         if vac.lane and job_lane != vac.lane:
             continue
@@ -171,13 +251,13 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
             if not text:
                 continue
             score, hits = _score(vac, text, "lane", job_lane, False)
-            out.append(RankedFact(f"{slug}.{job_lane}.r{index}", text, "lane", score, hits))
+            push(RankedFact(f"{slug}.{job_lane}.r{index}", text, "lane", score, hits))
     scope = job.get("scope") or {}
     for index, line in enumerate(scope.get("highlights") or []):
         text = str(line or "").strip()
         if len(text) >= 25:
             score, hits = _score(vac, text, "scope", "", False)
-            out.append(RankedFact(f"{slug}.s{index}", text, "scope", score, hits))
+            push(RankedFact(f"{slug}.s{index}", text, "scope", score, hits))
     # Estable: a igual puntaje, el orden del perfil. Un hecho repetido en la lista principal y en
     # su carril (Lumston: el chatbot está en r3 y en ai.r0) entra una sola vez, con el id del carril.
     out.sort(key=lambda f: (-f.score, 0 if f.kind == "lane" else 1))
@@ -189,25 +269,65 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
             continue
         seen.add(key)
         unique.append(fact)
-    return unique
+    # Un hecho de proceso va al final, salvo que el puesto sea sobre esa herramienta (está en el
+    # título de la vacante): entonces compite como cualquier otro.
+    main: list[RankedFact] = []
+    overview: list[RankedFact] = []
+    tools: list[RankedFact] = []
+    for fact in unique:
+        if fact.strength == "process" and vac.core and set(fact.hits) & vac.core:
+            fact.score -= _STRENGTH_BONUS["process"]  # es el trabajo, no un accesorio: compite sin castigo
+            main.append(fact)
+        elif fact.strength == "process":
+            tools.append(fact)
+        elif fact.strength == "overview" and context:
+            overview.append(fact)  # sin línea de descripción, el hecho que describe el puesto compite normal
+        else:
+            main.append(fact)
+    main.sort(key=lambda f: (-f.score, 0 if f.kind == "lane" else 1))
+    return _cover_first(main) + overview + tools
+
+
+def _cover_first(facts: list[RankedFact]) -> list[RankedFact]:
+    """Primero los hechos que suman algo pedido que ningún hecho anterior cubre, por puntaje; después el resto.
+
+    Sin esto, un empleo con cinco hechos de NestJS dejaba fuera el único que dice «Scrum» o «code
+    reviews» aunque la vacante los pidiera (medido: 10 de 57 vacantes fullstack).
+    """
+    covered: set[str] = set()
+    first: list[RankedFact] = []
+    rest = list(facts)
+    while True:
+        pick = next((f for f in rest if set(f.hits) - covered), None)
+        if pick is None:
+            break
+        first.append(pick)
+        rest.remove(pick)
+        covered |= set(pick.hits)
+    return first + rest
 
 
 def fact_scores(job: dict, master: dict, vacancy_text: str, lane: str = "") -> dict[str, float]:
-    return {f.id: f.score for f in rank_job_facts(job, master, vacancy_text, lane)}
+    """Valor por id para ordenar el relleno: el orden del ranking (los de proceso quedan al final)."""
+    ranked = rank_job_facts(job, master, vacancy_text, lane)
+    return {f.id: float(len(ranked) - i) for i, f in enumerate(ranked)}
 
 
 # --- Presupuesto de viñetas -----------------------------------------------------------------------
 
 _BUDGET_BY_RECENCY = (5, 4, 3)  # empleo actual, el anterior, el tercero
 _OLD_YEARS = 4
+_OLD_BUDGET = 2  # era 1 cuando Zongolica y Nano Degree pesaban más que Lumston; Zongolica ya no existe (22 dic)
 
 
 def bullet_budgets(master: dict, vacancy_text: str) -> dict[str, int]:
     """Viñetas por empleo visible (clave: empresa normalizada), según su recencia.
 
     Actual 5, anterior 4, tercero 3, después 2; un empleo que terminó ``_OLD_YEARS`` o más años
-    antes del último terminado lleva 1 (la mejor viñeta). Antes era 3 o 2 plano y la mitad del CV
-    eran empleos de 2019–2022 (medido: 48 % de las viñetas).
+    antes del último terminado lleva ``_OLD_BUDGET`` (las dos mejores: el logro con cifra y una
+    entrega). Antes era 3 o 2 plano y la mitad del CV eran empleos de 2019–2022 (medido: 48 % de
+    las viñetas); luego 1, y Nano Degree (16 meses, 12 hechos) salía con una línea genérica en 15
+    de 17 CVs (23 dic).
     """
     from .cv_facts import _is_old, vacancy_lane_for, visible_companies
     from .cv_roles import _company_index, _ordered_keys
@@ -219,7 +339,7 @@ def bullet_budgets(master: dict, vacancy_text: str) -> dict[str, int]:
     for position, key in enumerate(ordered):
         source = companies[key]
         if _is_old(source, master, years=_OLD_YEARS):
-            budgets[key] = 1
+            budgets[key] = _OLD_BUDGET
         else:
             budgets[key] = _BUDGET_BY_RECENCY[position] if position < len(_BUDGET_BY_RECENCY) else 2
     return budgets

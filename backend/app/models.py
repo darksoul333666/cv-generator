@@ -23,6 +23,8 @@ class ExperienceItem(BaseModel):
     company: str
     role: str
     period: str = ""
+    # Una línea bajo el cargo: qué es la empresa y en qué trabajó ahí (del perfil, la escribe el código).
+    context: str = ""
     bullets: List[str] = Field(default_factory=list)
 
 

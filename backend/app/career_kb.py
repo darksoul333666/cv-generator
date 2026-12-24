@@ -387,6 +387,8 @@ class ExperienceContentIn(BaseModel):
     responsibilities: List[str] = Field(default_factory=list)
     technologies: List[str] = Field(default_factory=list)
     achievements: List[AchievementIn] = Field(default_factory=list)
+    # Línea de descripción del empleo para el CV; None = no tocar lo guardado.
+    cvContext: Optional[str] = None
 
 
 class EducationContentIn(BaseModel):
@@ -650,6 +652,8 @@ def _apply_experience_content(raw: dict[str, Any], items: list[ExperienceContent
         ex["responsibilities"] = _clean_str_list(item.responsibilities)
         ex["technologies"] = _clean_str_list(item.technologies)
         ex["achievements"] = achievements
+        if item.cvContext is not None:
+            ex["cvContext"] = " ".join(item.cvContext.split())
         ex["userValidated"] = True
         if str(ex.get("evidenceLevel") or "") in {"", "inferred", "conflicted"}:
             ex["evidenceLevel"] = "documented"

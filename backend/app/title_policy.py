@@ -163,7 +163,7 @@ engineers desarrolladores programadores js ts first powered driven enabled augme
 de del en con para y e o and or with for in the a la el las los of to & + / , -
 """.split())
 _STRONG_FUNCTION_RE = re.compile(
-    r"\b(front[- ]?end|frontend|full[- ]?stack|fullstack|mobile|movil|react ?native|software|web|ui|"
+    r"\b(front[- ]?end|frontend|full[\s-]*stack|fullstack|mobile|movil|react ?native|software|web|ui|"
     r"interfaces?|aplicaciones|apps?|ai|ia|llms?|genai|inteligencia artificial|agent\w*|backend|"
     r"back[- ]?end|tech lead|lider tecnico|sistemas|programador|product engineer)\b"
 )
@@ -341,7 +341,7 @@ _LANES = [
     ("react_native", re.compile(r"react[\s-]*native", re.I), "React Native Developer", "Desarrollador React Native"),
     ("ai", re.compile(r"\b(llms?|genai|ai engineer|ai developer|agentes? de ia|agents?|rag|inteligencia artificial|"
                       r"machine learning engineer|openai|langchain)\b", re.I), "AI Engineer", "Ingeniero de IA"),
-    ("fullstack", re.compile(r"full[\s-]?stack", re.I), "Full Stack Engineer", "Ingeniero Full Stack"),
+    ("fullstack", re.compile(r"full[\s-]*stack", re.I), "Full Stack Engineer", "Ingeniero Full Stack"),
     ("angular", re.compile(r"\bangular\b", re.I), "Frontend Engineer (Angular)", "Ingeniero Frontend (Angular)"),
     ("react", re.compile(r"\breact(?:\.?js)?\b|\bnext\.?js\b", re.I), "Frontend Engineer (React)",
      "Ingeniero Frontend (React)"),

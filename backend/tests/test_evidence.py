@@ -77,7 +77,7 @@ def test_prompt_carries_how_measurement_and_scope(compact):
     assert "Sentry" in uff["tools"]
     rules = tailor_writing_rules()
     assert "Never write a metric without its how" in rules
-    assert "For every job with scope, show that scope inside the bullet about the job's main work" in rules
+    assert "Never write 'Led a team', 'in a N-person team' or any team size that" in rules
     assert "never as a trailing '(25%)'" in rules
 
 
@@ -148,9 +148,11 @@ def test_metric_without_how_is_kept_but_reported(compact):
     assert not [w for w in weak2 if w.get("bullet")]
 
 
-def test_scope_missing_is_reported_not_forced(compact):
+def test_scope_is_neither_forced_nor_reported(compact):
     # Antes se forzaba «Responsable principal del frontend en un equipo de 4 personas.» como viñeta
-    # propia; salía como primera línea de cada empleo (13 de 13 CVs el 14 dic). Ahora solo se avisa.
+    # propia (13 de 13 CVs el 14 dic); luego se avisaba en weak y el prompt lo pedía dentro de la
+    # viñeta principal, y salía «Led a 4-person team» inventado (5 de 6 CVs el 15 dic). Ahora el
+    # alcance entra solo cuando un hecho del perfil lo dice.
     weak: list[dict] = []
     bullets = _bullets_for_job(
         _job(compact, "Grainchain Inc"),
@@ -164,7 +166,7 @@ def test_scope_missing_is_reported_not_forced(compact):
         budget=2,
     )
     assert not any("equipo de 4 personas" in b for b in bullets)
-    assert any(item.get("scope") for item in weak)
+    assert not any(item.get("scope") for item in weak)
 
 
 def test_scope_already_shown_is_not_duplicated(compact):

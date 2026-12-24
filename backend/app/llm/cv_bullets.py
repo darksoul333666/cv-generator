@@ -9,7 +9,7 @@ from typing import Optional
 from ..compact_master import protected_terms
 from ..language_guard import protected_in
 from .cv_roles import _norm
-from .cv_facts import _focus_line, _is_old, _matches_vacancy, _real_bullets_with_ids, _scope_lines, _shows_scope
+from .cv_facts import _focus_line, _is_old, _matches_vacancy, _real_bullets_with_ids
 from .fact_ids import job_slug
 from .fact_owner import _topics, foreign_reason, same_fact_any_language, same_topic
 from .fact_rank import fact_scores
@@ -121,6 +121,45 @@ def _ensure_lane_fact(source: dict, vacancy: str, chosen: list[str], cited: set[
         cited.add(f"{slug}.{lane}.r0")
 
 
+def refill_job(
+    source: dict,
+    bullets: list[str],
+    budget: int,
+    vacancy: str,
+    role: str,
+    locale: str,
+    master: dict,
+    elsewhere: list[str],
+) -> list[str]:
+    """Hechos del perfil para completar un empleo que quedó corto después de la compuerta.
+
+    La compuerta quita viñetas repetidas o de otra empresa pero no reponía (Applaudo y CyberPuerta,
+    22 dic: 12 y 11 viñetas en vez de 13). Entra el siguiente hecho del ranking que no esté ya en
+    el CV (en ningún empleo, en ningún idioma). Devuelve solo las viñetas nuevas, en español del
+    perfil: el que llama las traduce si el CV va en otro idioma.
+    """
+    from ..cv_gate import _same_fact
+
+    scores = fact_scores(source, master, vacancy) if vacancy else {}
+    entries = _real_bullets_with_ids(source, role, locale, 60)
+    entries.sort(key=lambda e: -scores.get(e[0], 0.0))
+    present = list(bullets) + list(elsewhere)
+    added: list[str] = []
+    for fact_id, fact in entries:
+        if len(bullets) + len(added) >= budget:
+            break
+        slug_len = len(fact_id.split(".")[0])
+        if ".s" in fact_id[slug_len:]:
+            continue
+        if _near_duplicate(fact, present) or any(_same_fact(fact, b) or same_fact_any_language(fact, b) for b in present):
+            continue
+        if _covered_by(fact, present, master):
+            continue
+        added.append(fact)
+        present.append(fact)
+    return added
+
+
 def _bullets_for_job(
     source: dict,
     model_bullets: list[str],
@@ -134,6 +173,7 @@ def _bullets_for_job(
     weak: Optional[list[dict]] = None,
     model_ids: Optional[list[set[str]]] = None,
     budget: Optional[int] = None,
+    taken: Optional[list[str]] = None,
 ) -> list[str]:
     """Bullets del modelo que pasan la verificación de hechos; si faltan, hechos del perfil.
 
@@ -144,14 +184,24 @@ def _bullets_for_job(
     bullet lo muestra, agrega el hecho de alcance del perfil cuando hay lugar. Un bullet con
     cifra que no dice cómo se logró se conserva, pero se reporta en ``weak``.
 
+    ``taken``: viñetas ya elegidas para empleos más recientes del mismo CV. Un hecho que está en
+    varios empleos (las pantallas desde Figma) sale una vez; si el modelo lo repite aquí, se
+    descarta y el relleno pone otro hecho propio. Al final se añaden a ``taken`` las elegidas.
+
     El idioma no se filtra aquí: un bullet en el idioma equivocado se traduce después
     (``_apply_language``), nunca se descarta por idioma.
     """
+    from ..cv_gate import _same_fact
+
+    def repeated_elsewhere(text: str) -> bool:
+        return any(_same_fact(text, other) for other in (taken or []))
+
     if budget:
-        # Presupuesto por recencia (fact_rank.bullet_budgets): el modelo escribe ``budget``; el relleno
-        # completa hasta una menos, para no meter un hecho flojo solo por llenar.
+        # Presupuesto por recencia (fact_rank.bullet_budgets). El prompt manda exactamente ``budget``
+        # hechos, los mejores para la vacante; si el modelo tira uno, el relleno pone ese mismo hecho
+        # (entra en orden de relevancia, y los ya citados no se repiten), hasta completar el presupuesto.
         cap = budget
-        floor = min(budget, 3)
+        floor = budget
     else:
         matched = _matches_vacancy(source, vacancy) and not _is_old(source, master or {})
         cap = 4 if matched else 3
@@ -213,8 +263,8 @@ def _bullets_for_job(
             if rejected is not None:
                 rejected.append({"company": source.get("company"), "bullet": bullet, "reason": alien})
             continue
-        if _near_duplicate(bullet, chosen):
-            continue  # dos hechos del perfil que dicen lo mismo (p. ej. alcance y responsabilidad)
+        if _near_duplicate(bullet, chosen) or repeated_elsewhere(bullet):
+            continue  # dos hechos del perfil que dicen lo mismo, o uno ya contado en otro empleo
         twin = next((c for c in chosen if same_topic(bullet, c)), None)
         if twin is not None:
             # El mismo módulo contado dos veces: queda una sola, la que trae cifra. Se decide aquí y
@@ -234,8 +284,10 @@ def _bullets_for_job(
         entries = _real_bullets_with_ids(source, role, locale, 60)
         entries.sort(key=lambda e: -scores.get(e[0], 0.0))
         for fact_id, fact in entries:
-            if fact_id in cited or _near_duplicate(fact, chosen):
+            if fact_id in cited or _near_duplicate(fact, chosen) or repeated_elsewhere(fact):
                 continue
+            if f".s" in fact_id[len(fact_id.split(".")[0]):]:
+                continue  # frases de alcance (equipo, liderazgo): entran solo como responsabilidad escrita
             if any(same_fact_any_language(fact, c) for c in chosen):
                 continue  # ya está escrito, quizá en otro idioma
             before = len(chosen)
@@ -245,13 +297,12 @@ def _bullets_for_job(
             if len(chosen) >= floor:
                 break
     _ensure_lane_fact(source, vacancy, chosen, cited, cap, add)
-    scope = _scope_lines(source)
-    # El alcance no se fuerza como viñeta propia (salía «Lideré el backoffice en un equipo de 4
-    # personas.» en 13 de 13 CVs del 14 dic): el prompt lo pide dentro de la viñeta principal y
-    # aquí solo se avisa si ninguna lo muestra.
-    if scope and weak is not None and not any(_shows_scope(b) for b in chosen):
-        weak.append({"company": source.get("company"), "bullet": "", "how": "", "scope": scope[0]})
+    # El alcance (equipo, liderazgo) ya no se pide ni se avisa: entra solo cuando un hecho del perfil
+    # lo dice. Pedirlo aparte daba «Lideré el backoffice en un equipo de 4 personas.» (13 de 13 CVs
+    # del 14 dic) y, dentro de la viñeta, «Led a 4-person team building…» (5 de 6 CVs del 15 dic).
     if not chosen:
         fallback = _focus_line(source, role, locale)
         return [fallback] if fallback else []
+    if taken is not None:
+        taken.extend(chosen[:cap])
     return chosen[:cap]

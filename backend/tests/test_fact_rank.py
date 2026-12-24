@@ -77,13 +77,16 @@ def _master() -> dict:
     }
 
 
-def test_ai_vacancy_puts_kyc_and_agents_first_not_payments_metric():
+def test_ai_vacancy_puts_kyc_first_and_the_tool_fact_last():
     ranked = rank_job_facts(_master()["experience"][0], _master(), AI_VACANCY)
     top = [f.id for f in ranked[:3]]
-    assert "uffpay.ai.r0" in top and "uffpay.r2" in top  # KYC en Python/FastAPI y agentes con Claude Code
+    assert "uffpay.ai.r0" in top and "uffpay.r2" in top  # el KYC en Python/FastAPI, por los dos ids
     assert ranked[0].score > ranked[-1].score
     ids = [f.id for f in ranked]
-    assert ids.index("uffpay.a0") > ids.index("uffpay.r3")  # la cifra de pagos ya no va primero
+    # «Uso Claude Code…» es un hecho de proceso: va al final aunque la vacante hable de agentes;
+    # la cifra de pagos (resultado) queda detrás del KYC pero delante de la herramienta.
+    assert ids.index("uffpay.a0") > ids.index("uffpay.r2")
+    assert ids[-1] == "uffpay.r3" and ranked[-1].strength == "process"
     assert not any(i.startswith("uffpay.react_native.") or i.startswith("uffpay.react.") for i in ids)
 
 
@@ -93,22 +96,23 @@ def test_react_vacancy_prefers_the_react_lane_and_drops_the_ai_lane():
     assert "uffpay.ai.r0" not in ids
 
 
-def test_budgets_follow_recency_and_old_jobs_get_one_bullet():
-    assert bullet_budgets(_master(), AI_VACANCY) == {"uffpay": 5, "lumston": 4, "monkey cave": 3, "deva software": 1}
+def test_budgets_follow_recency_and_old_jobs_get_two_bullets():
+    assert bullet_budgets(_master(), AI_VACANCY) == {"uffpay": 5, "lumston": 4, "monkey cave": 3, "deva software": 2}
 
 
-def test_prompt_sends_only_ranked_facts_with_budget_and_team_size():
+def test_prompt_sends_exactly_budget_ranked_facts_and_no_team_size():
     profile = profile_for_prompt(_master(), AI_VACANCY)
     uff = next(j for j in profile["experience"] if j["company"] == "UffPay")
-    assert uff["bullets_required"] == 5 and uff["team_size"] == 4
+    assert uff["bullets_required"] == 5 and "team_size" not in uff
     assert "lane_variants" not in uff and "scope" not in uff and "metrics" not in profile
-    assert [f["id"] for f in uff["facts"]][:2] == ["uffpay.ai.r0", "uffpay.r2"] or "uffpay.ai.r0" in [f["id"] for f in uff["facts"][:2]]
-    assert len(uff["facts"]) <= 7
-    metric = next(f for f in uff["facts"] if f["id"] == "uffpay.a0")
+    ids = [f["id"] if isinstance(f, dict) else f.split("]")[0][1:] for f in uff["facts"]]
+    assert "uffpay.ai.r0" in ids[:2]
+    assert len(uff["facts"]) == 5  # ni uno más: el modelo no elige, solo redacta
+    metric = next(f for f in uff["facts"] if isinstance(f, dict) and f["id"] == "uffpay.a0")
     assert metric["metric"] == "25%" and metric["how"].startswith("Validaciones")
     deva = next(j for j in profile["experience"] if j["company"] == "Deva Software")
-    assert deva["bullets_required"] == 1
-    assert deva["facts"][0]["id"] == "deva_software.r1"  # la API REST con Node.js, no el navbar
+    assert deva["bullets_required"] == 2
+    assert deva["facts"][0].startswith("[deva_software.r1] ")  # la API REST con Node.js primero, luego el navbar; una línea por hecho
 
 
 def test_lane_fact_duplicated_in_main_list_enters_once():
@@ -127,9 +131,9 @@ def test_filler_follows_relevance_and_budget():
                                master=master, budget=3)
     assert len(bullets) == 3
     assert any("verificación de identidad" in b for b in bullets)
-    assert not any("flujos de pago" in b for b in bullets)
-    one = _bullets_for_job(master["experience"][3], [], AI_VACANCY, "Full Stack Developer", "es", master=master, budget=1)
-    assert len(one) == 1 and "API REST" in one[0]
+    assert not any("Claude Code" in b for b in bullets)  # la herramienta no entra mientras haya hechos de entrega
+    two = _bullets_for_job(master["experience"][3], [], AI_VACANCY, "Full Stack Developer", "es", master=master, budget=2)
+    assert len(two) == 2 and "API REST" in two[0]
 
 
 def test_mid_level_is_dropped_from_a_copied_title_and_lane_title_stays_senior():
@@ -138,3 +142,166 @@ def test_mid_level_is_dropped_from_a_copied_title_and_lane_title_stays_senior():
     assert any("Mid" in c for c in decision.changes)
     assert lane_title("Mid Frontend Developer", "React, TypeScript")[1] == "Senior Frontend Engineer"
     assert lane_title("Desarrollador Frontend Semi Senior", "React")[1].startswith("Ingeniero Frontend Semi Senior")
+
+
+def test_team_size_or_leadership_without_a_fact_is_rejected():
+    from app.llm.cv_claims import _scope_problem
+
+    uff = {"company": "UffPay", "responsibilities": ["Lideré de punta a punta el backoffice de operaciones"],
+           "scope": {"team_size": 4, "highlights": []}}
+    assert "equipo de 4" in _scope_problem("Led a 4-person team building the operations backoffice with NestJS.", uff)
+    assert _scope_problem("Led the operations backoffice end to end with NestJS.", uff) == ""
+    assert "liderazgo" in _scope_problem("Led a team building the backoffice.", {"company": "X", "responsibilities": ["Construí el backoffice"]})
+    monkey = {"company": "Monkey Cave", "responsibilities": ["Lideré técnicamente al equipo de 5 personas"]}
+    assert _scope_problem("Led a 5-person team: architecture, sprints and code reviews.", monkey) == ""
+    assert "equipo de 6-8" in _scope_problem("Built, in a 6–8-person team, a task platform.", {"company": "L", "responsibilities": ["Construí la plataforma"]})
+    nano = {"company": "Nano Degree", "responsibilities": ["Desarrollé la app en un equipo de 2 a 3 desarrolladores"]}
+    assert _scope_problem("Built the Saldo HVAC app in a 2–3 developer team with Ionic.", nano) == ""
+
+
+def test_a_fact_shared_by_two_jobs_goes_only_to_the_most_recent():
+    master = _master()
+    uff = next(j for j in master["experience"] if j["company"] == "UffPay")
+    lum = next(j for j in master["experience"] if j["company"] == "Lumston")
+    shared = "Construí las pantallas a partir de diseños de Figma, con estilos responsive y componentes reutilizables"
+    uff["responsibilities"].insert(0, shared)
+    lum["responsibilities"].insert(0, shared)
+    profile = profile_for_prompt(master, "Buscamos Frontend con Figma, pantallas responsive y componentes reutilizables")
+    texts = {j["company"]: [f if isinstance(f, str) else f.get("result", "") for f in j["facts"]] for j in profile["experience"]}
+    assert any("Figma" in f for f in texts["UffPay"])
+    assert not any("Figma" in f for f in texts["Lumston"])  # el mismo hecho no va dos veces en el CV
+    assert len(texts["Lumston"]) == profile["experience"][1]["bullets_required"]  # y el empleo no queda corto
+
+
+def test_fill_skips_facts_already_used_by_a_more_recent_job():
+    from app.llm.cv_bullets import _bullets_for_job
+
+    master = _master()
+    lum = next(j for j in master["experience"] if j["company"] == "Lumston")
+    shared = "Construí las pantallas a partir de diseños de Figma, con estilos responsive y componentes reutilizables"
+    lum["responsibilities"].insert(0, shared)
+    taken = ["Construí las pantallas a partir de diseños de Figma, con estilos responsive y componentes reutilizables."]
+    out = _bullets_for_job(lum, [], "Frontend con Figma y pantallas responsive", "Frontend", "es", master=master, budget=2, taken=taken)
+    assert len(out) == 2 and not any("Figma" in b for b in out)
+    assert len(taken) == 3  # las dos elegidas se suman a lo ya tomado
+
+
+# --- Tipo de hecho: resultado, entrega o proceso (2026-12-22) ---------------------------------------
+
+BACKEND_VACANCY = (
+    "Senior Backend Engineer\n"
+    "NestJS, Node.js, PostgreSQL. Documentación de APIs con Postman y Swagger. Pruebas automatizadas."
+)
+
+
+def _job_with_tool():
+    return {
+        "company": "UffPay", "current": True, "start_date": "2024-08", "positions": ["Backend Developer"],
+        "technologies": ["NestJS", "PostgreSQL", "Postman"],
+        "responsibilities": [
+            "Probé y documenté las APIs REST con colecciones de Postman por ambiente",
+            "Automaticé la conciliación diaria con el procesador de tarjetas con un pipeline de S3 a SQS en NestJS",
+            "Diseñé el modelo de datos de contabilidad y tarjetas con 26 migraciones en PostgreSQL",
+        ],
+        "achievements": [],
+    }
+
+
+def _tool_master():
+    master = _master()
+    master["skill_inventory"] += ["Postman", "PostgreSQL", "Claude Code", "Swagger"]
+    master["experience"][0] = _job_with_tool()
+    return master
+
+
+def test_a_tool_fact_goes_last_even_when_the_vacancy_asks_for_the_tool():
+    ranked = rank_job_facts(_job_with_tool(), _tool_master(), BACKEND_VACANCY)
+    assert ranked[-1].id == "uffpay.r0" and ranked[-1].strength == "process"
+    assert "Postman" in ranked[-1].hits  # la vacante lo pide, y aun así no desplaza a la conciliación
+    assert {f.strength for f in ranked[:-1]} == {"delivery"}
+
+
+def test_a_tool_fact_competes_when_the_role_itself_is_about_it():
+    master = _tool_master()
+    job = master["experience"][0]
+    job["responsibilities"].append("Uso Claude Code para diseño de sistemas y delego en agentes las tareas repetitivas")
+    vacancy = "AI-Native Developer (Claude Code)\nBuscamos quien construya con Claude Code y agentes a diario. NestJS."
+    ids = [f.id for f in rank_job_facts(job, master, vacancy)]
+    assert ids[0] == "uffpay.r3"  # la herramienta está en el título: es el trabajo, no un accesorio
+    assert ids[-1] == "uffpay.r0"  # Postman sigue siendo accesorio
+
+
+def test_a_result_with_a_metric_outranks_a_generic_delivery_with_the_same_hits():
+    job = _job_with_tool()
+    job["responsibilities"] = ["Desarrollé la API de pagos en NestJS con PostgreSQL"]
+    job["achievements"] = [{"description": "Reduje de 8 s a 3 s la carga de pagos en NestJS con índices en PostgreSQL",
+                            "metric": {"value": 62, "unit": "percent"}, "detail": {"action": "Índices y paginación"}}]
+    ranked = rank_job_facts(job, _tool_master(), BACKEND_VACANCY)
+    assert ranked[0].id == "uffpay.a0" and ranked[0].strength == "result"
+    assert ranked[0].score - ranked[1].score >= 2.0
+
+
+def test_the_profile_can_fix_the_kind_of_a_fact():
+    job = _job_with_tool()
+    job["fact_kinds"] = {job["responsibilities"][2]: "process"}  # el usuario decide que las migraciones son rutina
+    ranked = rank_job_facts(job, _tool_master(), BACKEND_VACANCY)
+    assert [f.id for f in ranked][-2:] == ["uffpay.r2", "uffpay.r0"] or [f.id for f in ranked][-2:] == ["uffpay.r0", "uffpay.r2"]
+    assert next(f for f in ranked if f.id == "uffpay.r2").strength == "process"
+
+
+def test_the_gate_refills_a_job_that_lost_a_bullet():
+    from app.llm.cv_bullets import refill_job
+
+    master = _tool_master()
+    job = master["experience"][0]
+    kept = ["Automaticé la conciliación diaria con el procesador de tarjetas con un pipeline de S3 a SQS en NestJS."]
+    new = refill_job(job, kept, 2, BACKEND_VACANCY, "Backend Developer", "es", master, elsewhere=[])
+    assert len(new) == 1 and "26 migraciones" in new[0]  # el siguiente de entrega, no el de Postman
+    # Lo que ya está en otro empleo del CV no se repite.
+    none = refill_job(job, kept, 2, BACKEND_VACANCY, "Backend Developer", "es", master,
+                      elsewhere=["Diseñé el modelo de datos de contabilidad y tarjetas con 26 migraciones en PostgreSQL."])
+    assert none == ["Probé y documenté las APIs REST con colecciones de Postman por ambiente."]
+
+
+# --- Línea de descripción del empleo y hechos «overview» (2026-12-23) ------------------------------
+
+
+def test_the_job_description_fact_leaves_the_bullets_when_the_job_has_a_context_line():
+    job = _job_with_tool()
+    job["responsibilities"].insert(0, "Diseñé, desarrollé y desplegué la app móvil de pagos (NestJS, PostgreSQL, React Native, TypeScript)")
+    job["fact_kinds"] = {job["responsibilities"][0]: "overview"}
+    without = [f.id for f in rank_job_facts(job, _tool_master(), BACKEND_VACANCY)]
+    assert without[0] == "uffpay.r0"  # sin línea de descripción, el hecho que describe el puesto compite (nombra 4 tecnologías)
+    job["cv_context"] = "Fintech de pagos: app móvil y backoffice en NestJS."
+    ranked = rank_job_facts(job, _tool_master(), BACKEND_VACANCY)
+    ids = [f.id for f in ranked]
+    assert ids[0] != "uffpay.r0" and ids.index("uffpay.r0") > ids.index("uffpay.r3")  # después de las entregas…
+    assert ids[-1] == "uffpay.r1"  # …y antes que Postman (proceso)
+    assert next(f for f in ranked if f.id == "uffpay.r0").strength == "overview"
+
+
+def test_a_fact_that_restates_the_context_line_is_inferred_as_overview():
+    job = _job_with_tool()
+    job["cv_context"] = "Automaticé la conciliación diaria con el procesador de tarjetas con un pipeline de S3 a SQS"
+    ranked = rank_job_facts(job, _tool_master(), BACKEND_VACANCY)
+    assert next(f for f in ranked if f.id == "uffpay.r1").strength == "overview"
+
+
+def test_the_cv_shows_the_context_line_under_the_role_and_translates_it():
+    from app.llm.cv_builder import _build_cv
+    from app.models import CvDocument
+
+    master = _tool_master()
+    master["experience"][0]["cv_context"] = "Fintech de billetera y tarjetas: backoffice de operaciones y app móvil"
+    data = {"target_role": "Backend Developer", "summary": "Backend developer con NestJS.", "experience": []}
+    cv, _report = _build_cv(data, CvDocument(id="b", name="x", email=""), master, "es", BACKEND_VACANCY)
+    uff = next(j for j in cv.experience if j.company == "UffPay")
+    assert uff.context == "Fintech de billetera y tarjetas: backoffice de operaciones y app móvil."
+    assert not any("Fintech de billetera" in b for b in uff.bullets)  # es contexto, no viñeta
+
+    def translator(texts, locale):
+        return ["Card and wallet fintech: operations back office and mobile app." if "Fintech" in t else t for t in texts]
+
+    cv_en, _ = _build_cv(data, CvDocument(id="b", name="x", email=""), master, "en", BACKEND_VACANCY, translator)
+    uff_en = next(j for j in cv_en.experience if j.company == "UffPay")
+    assert uff_en.context.startswith("Card and wallet fintech")

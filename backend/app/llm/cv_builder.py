@@ -53,7 +53,7 @@ from .cv_claims import (
 from .fact_rank import budget_for, bullet_budgets
 from .cv_years import _title_case_level, _years_phrase, shown_years
 from ..title_policy import cv_title, fix_summary_role, lane_title, vacancy_lane
-from .cv_bullets import _all_tools, _bullets_for_job
+from .cv_bullets import _all_tools, _bullets_for_job, refill_job
 from .cv_projects import _freelance_projects
 from .fact_ids import split_fact_ids, strip_ids_except_bullets
 from .cv_passes import (
@@ -116,10 +116,80 @@ def _summary_stray_metrics(summary: str, experience: list[ExperienceItem]) -> li
     return [f"summary: la cifra {_labels(stray)} no está en ninguna viñeta del CV"]
 
 
+def _pushed_starts(companies: dict, ordered_visible: list[str]) -> dict[str, str]:
+    """Inicio mostrado de cada empleo visible (clave normalizada), del más reciente al más viejo.
+
+    Si un empleo empieza antes de que termine el siguiente más viejo que sale en el CV, se muestra
+    desde que ese termina: dos empleos a la vez confunden al reclutador y el usuario prefiere la
+    línea continua. Los fines no cambian; las fechas reales siguen en el perfil.
+    """
+    out: dict[str, str] = {}
+    for newer, older in zip(ordered_visible, ordered_visible[1:]):
+        start = str(companies.get(newer, {}).get("start_date") or "")
+        end = str(companies.get(older, {}).get("end_date") or "")
+        if start and end and start < end:
+            out[newer] = end
+    return out
+
+
 def _lane_position(source: dict, lane: str) -> str:
     """El puesto de este empleo para el carril de la vacante («Full Stack Developer (React Native)»), si existe."""
     variant = (source.get("lane_variants") or {}).get(lane) or {}
     return str(variant.get("position") or "").strip()
+
+
+def _context_line(source: dict, locale: str) -> str:
+    """La línea de descripción del empleo (``cvContext`` del perfil), bajo el cargo.
+
+    Sin ella, el hecho que describe el puesto entero («Diseñé, desarrollé y desplegué la app X con
+    Ionic, Angular, Capacitor y TypeScript») ganaba una viñeta en cualquier vacante por nombrar
+    cuatro tecnologías, y Nano Degree salía con la misma línea en 15 de 17 CVs (23 dic 2026).
+    """
+    text = " ".join(str(source.get("cv_context") or "").split()).strip()
+    if not text:
+        return ""
+    return localize_cv_wording(text.rstrip(".") + ".", locale)
+
+
+def _refill_after_gate(
+    cv: CvDocument,
+    master: dict,
+    companies: dict,
+    budgets: dict,
+    vacancy_text: str,
+    locale: str,
+    translator: Optional[Translator],
+    protected: list[str],
+) -> tuple[CvDocument, list[dict]]:
+    """Empleos que quedaron por debajo de su presupuesto tras la compuerta: se completan con hechos del perfil."""
+    if not budgets:
+        return cv, []
+    fixed: list[dict] = []
+    experience = list(cv.experience)
+    for i, job in enumerate(experience):
+        budget = budget_for(budgets, job.company, 0)
+        if not budget or len(job.bullets) >= budget:
+            continue
+        source = companies.get(_norm(job.company))
+        if not source:
+            continue
+        elsewhere = [b for k, other in enumerate(experience) if k != i for b in other.bullets]
+        new = refill_job(source, list(job.bullets), budget, vacancy_text, job.role, locale, master, elsewhere)
+        if not new:
+            continue
+        if locale != "es":
+            fields = {f"experience[{i}].bullets[{len(job.bullets) + j}]": text for j, text in enumerate(new)}
+            translated, language = _apply_language(fields, locale, protected, translator)
+            # Sin traducción no entra: una viñeta en español en un CV en inglés es peor que una de menos.
+            unresolved = {str(item.get("path") or "") for item in language.get("unresolved") or []}
+            new = [translated[key] for key in fields if key not in unresolved]
+        new = [localize_cv_wording(text, locale) for text in new]
+        for text in new:
+            fixed.append({"part": f"experience[{i}]", "action": "se repuso con un hecho del perfil", "after": text})
+        experience[i] = job.model_copy(update={"bullets": list(job.bullets) + new})
+    if not fixed:
+        return cv, []
+    return cv.model_copy(update={"experience": experience}), fixed
 
 
 def _build_cv(
@@ -164,6 +234,16 @@ def _build_cv(
     lane = vacancy_lane(_vacancy_heading(vacancy_text) or target_role, vacancy_text)
     # Viñetas por empleo según recencia: las mismas que pidió el prompt (fact_rank.bullet_budgets).
     budgets = bullet_budgets(master, vacancy_text) if vacancy_text else {}
+    taken: list[str] = []  # viñetas ya puestas en empleos anteriores (más recientes): no se repiten
+    # Empleos traslapados: el más reciente se muestra desde que termina el anterior visible. UffPay
+    # (ago 2024 – hoy) sale desde jun 2025 cuando el CV muestra Lumston (may 2023 – jun 2025) y desde
+    # abr 2026 cuando muestra Grainchain (jun 2025 – abr 2026). Decisión del usuario, 15 dic 2026.
+    visible_now = visible_companies(master, vacancy_text, vacancy_lane_for(vacancy_text)) if vacancy_text else set(companies)
+    pushed_start = _pushed_starts(companies, [k for k in _ordered_keys(list(companies), companies) if k in visible_now])
+
+    def shown_start(source: dict) -> str:
+        lane_start = ((source.get("lane_dates") or {}).get(lane) or {}).get("startDate")
+        return lane_start or pushed_start.get(_norm(source.get("company") or "")) or ""
 
     def period_for(source: dict) -> str:
         if source.get("dates_verified") is False:
@@ -172,9 +252,8 @@ def _build_cv(
             )
             return ""
         # Solo fechas del maestro. Las «dates» que escriba el modelo nunca se usan.
-        lane_start = ((source.get("lane_dates") or {}).get(lane) or {}).get("startDate")
         main = format_period(
-            lane_start or source.get("start_date"),
+            shown_start(source) or source.get("start_date"),
             source.get("end_date"),
             bool(source.get("current")),
             locale,
@@ -233,6 +312,7 @@ def _build_cv(
             company=source.get("company") or company,
             role=role,
             period=period,
+            context=_context_line(source, locale),
             bullets=_bullets_for_job(
                 source,
                 bullets,
@@ -245,6 +325,7 @@ def _build_cv(
                 weak=weak,
                 model_ids=bullet_ids,
                 budget=budget_for(budgets, source.get("company") or company, 0),
+                taken=taken,
             ),
         )
 
@@ -267,9 +348,10 @@ def _build_cv(
             company=source.get("company") or key,
             role=role,
             period=period_for(source),
+            context=_context_line(source, locale),
             bullets=_bullets_for_job(
                 source, [], vacancy_text, role, locale, master=master, rejected=rejected, weak=weak,
-                budget=budget_for(budgets, source.get("company") or key, 0),
+                budget=budget_for(budgets, source.get("company") or key, 0), taken=taken,
             ),
         )
 
@@ -297,8 +379,8 @@ def _build_cv(
     summary = localize_cv_wording(str(data.get("summary") or "").strip(), locale) or base.summary
     summary = _strip_methodology(summary, _all_tools(master))
     def _visible_dates(job_source: dict) -> dict:
-        lane_start = ((job_source.get("lane_dates") or {}).get(lane) or {}).get("startDate")
-        return {**job_source, "start_date": lane_start} if lane_start else job_source
+        start = shown_start(job_source)
+        return {**job_source, "start_date": start} if start else job_source
 
     shown = shown_years([_visible_dates(companies.get(_norm(job.company)) or {}) for job in experience])
     summary = _years_phrase(summary, master, locale, shown)
@@ -338,6 +420,8 @@ def _build_cv(
     fields: dict[str, str] = {"summary": summary}
     for i, job in enumerate(experience):
         fields[f"experience[{i}].role"] = job.role
+        if job.context:
+            fields[f"experience[{i}].context"] = job.context
         for j, bullet in enumerate(job.bullets):
             fields[f"experience[{i}].bullets[{j}]"] = bullet
     for i, project in enumerate(projects):
@@ -360,6 +444,7 @@ def _build_cv(
         job.model_copy(
             update={
                 "role": _title_case_level(fixed[f"experience[{i}].role"]),
+                "context": fixed.get(f"experience[{i}].context", job.context),
                 "bullets": [
                     localize_cv_wording(fixed[f"experience[{i}].bullets[{j}]"], locale)
                     for j in range(len(job.bullets))
@@ -459,7 +544,7 @@ def _build_cv(
     )
     # Compuerta: errores que un reclutador nota. Se arregla una vez solo la parte mala; si sigue
     # mal, el CV queda bloqueado y la cola explica por qué (no llega al historial).
-    from ..cv_gate import run_gate
+    from ..cv_gate import GateResult, run_gate
 
     cv, gate = run_gate(
         cv,
@@ -469,6 +554,16 @@ def _build_cv(
         # Sin traductor (pruebas, modo sin red) el idioma no se puede arreglar: solo se avisa.
         language_unresolved=((language_report or {}).get("unresolved") or []) if translator else [],
     )
+    if gate.fixed and not gate.blocked:
+        # Lo que la compuerta quitó se repone con el siguiente hecho del perfil, y se vuelve a revisar.
+        cv, refilled = _refill_after_gate(cv, master, companies, budgets, vacancy_text, locale, translator, protected)
+        if refilled:
+            from ..cv_gate import run_gate as _run_gate_again
+
+            cv, again = _run_gate_again(
+                cv, master, None, repeated_metrics=report["repeated_metrics"], language_unresolved=[]
+            )
+            gate = GateResult(blocked=again.blocked, problems=again.problems, fixed=gate.fixed + refilled + again.fixed)
     report["gate"] = gate.as_dict()
     if gate.blocked:
         report["notes"].append(f"CV bloqueado por la compuerta: {gate.reason()}")

@@ -53,6 +53,8 @@ def _experience_text(cv: CvDocument) -> str:
     """Bullets y proyectos: donde una tecnología queda respaldada por un hecho, no solo listada."""
     parts: list[str] = []
     for job in cv.experience:
+        if job.context:
+            parts.append(job.context)
         parts.extend(job.bullets)
     for project in cv.projects:
         parts.extend([project.name, project.line, project.stack])

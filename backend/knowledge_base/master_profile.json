@@ -127,7 +127,6 @@
       "SCSS",
       "SQL",
       "PHP",
-      "Java",
       "Python"
     ],
     "frontend": [
@@ -136,7 +135,6 @@
       "Angular Material",
       "React",
       "Next.js",
-      "Vue",
       "RxJS",
       "Signals",
       "NgRx",
@@ -172,7 +170,18 @@
       "Babel",
       "browser extensions",
       "Context",
-      "MeteorJS"
+      "MeteorJS",
+      "i18next",
+      "ApexCharts",
+      "SCSS",
+      "RTK Query",
+      "Prettier",
+      "UI Kitten",
+      "Google Maps",
+      "Google Places",
+      "WebRTC",
+      "Chart.js",
+      "jsPDF"
     ],
     "backend": [
       "Node.js",
@@ -202,7 +211,12 @@
       "queues",
       "ETL",
       "Swagger",
-      "Postman"
+      "Postman",
+      "Bunny CDN",
+      "OpenAPI",
+      "Twilio",
+      "SendGrid",
+      "Redis"
     ],
     "mobile": [
       "React Native",
@@ -216,7 +230,9 @@
       "Capacitor",
       "Firebase Analytics",
       "Firebase Crashlytics",
-      "Kotlin"
+      "Kotlin",
+      "Offline first",
+      "react-native-webrtc"
     ],
     "databases": [
       "PostgreSQL",
@@ -236,7 +252,8 @@
       "vector databases",
       "MongoDB aggregation pipelines",
       "Mongo Driver",
-      "BD vectoriales"
+      "BD vectoriales",
+      "SQLite"
     ],
     "cloud": [
       "AWS S3",
@@ -267,7 +284,13 @@
       "cloud deployment",
       "AWS SNS",
       "Amazon ECS",
-      "OpenSearch"
+      "OpenSearch",
+      "Azure Blob Storage",
+      "Firebase Realtime Database",
+      "App Center",
+      "Heroku",
+      "Google Cloud (Firebase)",
+      "Firebase Hosting"
     ],
     "devops": [
       "Docker",
@@ -296,7 +319,10 @@
       "Unit Testing",
       "Cypress",
       "Playwright",
-      "React Testing Library"
+      "React Testing Library",
+      "Vitest",
+      "pytest",
+      "Maestro"
     ],
     "architecture": [
       "MVVM",
@@ -307,7 +333,10 @@
       "Design Patterns",
       "Agile",
       "Scrum",
-      "Ecosistema SAP"
+      "Ecosistema SAP",
+      "Dependency Injection",
+      "InversifyJS",
+      "Microservicios"
     ],
     "payments": [
       "Stripe",
@@ -322,7 +351,9 @@
       "Argon2",
       "Helmet",
       "OAuth2",
-      "OWASP"
+      "OWASP",
+      "Google Sign-In",
+      "Apple Sign In"
     ],
     "ai": [
       "OpenAI",
@@ -344,7 +375,10 @@
       "Claude",
       "ChatGPT",
       "InsightFace",
-      "Anthropic"
+      "Anthropic",
+      "Amazon Bedrock",
+      "Ollama",
+      "Qwen"
     ],
     "softSkills": [
       "Liderazgo técnico",
@@ -358,7 +392,10 @@
       "Production support",
       "ClickUp",
       "Google Workspace",
-      "Slack"
+      "Slack",
+      "Iniciativa propia",
+      "Mentoría",
+      "Trello"
     ]
   },
   "skillAliases": {
@@ -381,9 +418,6 @@
       "Next",
       "Next JS",
       "Next Js"
-    ],
-    "Vue": [
-      "Vue.js"
     ],
     "Node.js": [
       "Node",
@@ -424,6 +458,10 @@
       "LLM",
       "modelos de lenguaje",
       "large language models"
+    ],
+    "Function calling": [
+      "tool calling",
+      "tool use"
     ]
   },
   "experience": [
@@ -448,14 +486,27 @@
         "KYC"
       ],
       "responsibilities": [
-        "Lideré de punta a punta el backoffice de operaciones (NestJS + TypeORM, Next.js), usado por los equipos de contabilidad, operaciones y cumplimiento",
+        "Lideré de punta a punta el backoffice de operaciones (NestJS + TypeORM, Next.js, TypeScript), usado por los equipos de contabilidad, operaciones y cumplimiento",
         "Digitalicé la contabilidad que los contadores llevaban a mano en Excel: libro mayor, operaciones de tesorería, lotes de transferencias SWIFT, comisiones y reportes exportables de ingresos y egresos",
-        "Automaticé la conciliación diaria de compensaciones con el procesador de tarjetas con un pipeline de S3 a SQS procesado en NestJS",
-        "Implementé límites semanales de transacciones para prevenir fraude y lavado de dinero (AML), con excepciones por usuario, validados en la API (AdonisJS + PostgreSQL) y en el motor de transacciones (Lambdas en Python)",
+        "Propuse y automaticé la conciliación diaria de compensaciones con el procesador de tarjetas, que se hacía a mano, con un pipeline de S3 a SQS procesado en NestJS",
+        "Implementé límites semanales de transacciones para prevenir fraude y lavado de dinero (AML), con excepciones por usuario, validados en la API (Node.js con AdonisJS en JavaScript + PostgreSQL) y en el motor de transacciones (Lambdas en Python)",
         "Eliminé falsos positivos en la verificación de identidad (KYC, Python/FastAPI): simplifiqué el pipeline de reconocimiento facial y agregué coincidencia de nombres por tokens para conciliar diferencias con el registro civil",
-        "Implementé el ciclo de vida completo de tarjetas físicas y virtuales en la app móvil (React Native) y en el backoffice: emisión, activación cifrada, reemisión, cancelación y envío",
+        "Por iniciativa propia comparé Gemini, OpenAI y Qwen (en Ollama) para el OCR de los documentos del KYC y elegí Gemini por costo y precisión, con function calling para extraer los datos del documento de forma estructurada",
+        "Implementé el ciclo de vida completo de tarjetas físicas y virtuales en la app móvil (React Native, TypeScript, con hooks propios) y en el backoffice: emisión, activación cifrada, reemisión, cancelación y envío",
         "Definí infraestructura en AWS con CDK: colas SQS, pipelines de S3 y alarmas de CloudWatch, incluida una que avisa antes de que venzan los certificados mTLS de los webhooks del procesador",
-        "Uso Claude Code desde abril de 2026 para diseño de sistemas y arquitectura, revisión de código y consulta de librerías, y delego en agentes las tareas repetitivas: commits, pull requests y automatización de pruebas"
+        "Escribí pruebas unitarias y de integración de cada módulo que entregué: Jest en la app React Native y en los servicios NestJS, Vitest en el backoffice Next.js y pytest en los servicios Python, y mantuve los flujos end-to-end de Maestro de la app móvil",
+        "Apliqué arquitectura limpia con inyección de dependencias (InversifyJS) en la app móvil y el backoffice: casos de uso, patrones repositorio y value object, implementaciones reales y mock, y view-models probados por separado",
+        "Diseñé el modelo de datos de contabilidad, conciliación, tarjetas físicas y límites con 26 migraciones en PostgreSQL (Lucid/Knex y TypeORM)",
+        "Integré AWS Cognito y el inicio de sesión con Google en el backoffice, con cierre automático de sesión a las 8 horas",
+        "Instrumenté la app con Firebase Crashlytics (interceptores HTTP y error boundary de navegación) y publiqué métricas y alarmas de CloudWatch desde la API, enrutadas al servicio de notificaciones",
+        "Internacionalicé la app móvil y el backoffice con i18next (español e inglés)",
+        "Entregué el trabajo en GitHub en más de 120 pull requests fusionados (Git, conventional commits, commitlint y husky, releases con standard-version) y hice revisión de código (code reviews) de los pull requests de otros desarrolladores",
+        "Uso Claude Code desde abril de 2026 (antes Cursor) para diseño de sistemas y arquitectura, revisión de código y consulta de librerías, y delego en agentes las tareas repetitivas: commits, pull requests y automatización de pruebas",
+        "Construí las pantallas de la app móvil y del backoffice a partir de diseños de Figma, con estilos responsive (StyleSheet en React Native, TailwindHTML y CSS y CSS en Next.js)",
+        "Probé y documenté las APIs REST con colecciones de Postman por ambiente",
+        "Trabajé en una arquitectura de microservicios en AWS en Node.js: servicio principal, motor de transacciones, notificaciones, autorizador de Dock y liquidaciones, cada uno en su repositorio, con pipelines de GitHub Actions que corren las pruebas de integración en cada pull request",
+        "Apliqué prácticas de seguridad en el backend y la app: autenticación con Cognito y sesión de 8 horas, mTLS con el procesador, Helmet, validación de entradas con Zod y revisión contra OWASP",
+        "Acompañé la incorporación de los desarrolladores que entraron después: onboarding, dudas y revisión de su código"
       ],
       "technologies": [
         "React Native",
@@ -488,7 +539,30 @@
         "Zod",
         "InsightFace",
         "Gemini",
-        "Angular"
+        "Angular",
+        "Jest",
+        "Vitest",
+        "pytest",
+        "Maestro",
+        "InversifyJS",
+        "i18next",
+        "Google Sign-In",
+        "Lucid",
+        "OpenAI",
+        "Ollama",
+        "Qwen",
+        "Function calling",
+        "Figma",
+        "CSS",
+        "Cursor",
+        "Postman",
+        "REST APIs",
+        "Node.js",
+        "Microservicios",
+        "GitHub Actions",
+        "HTML",
+        "Helmet",
+        "OWASP"
       ],
       "achievements": [
         {
@@ -550,7 +624,8 @@
         "src_uffpay_app",
         "src_uffpay_repos",
         "src_user_ai_tools_2026_12_02",
-        "src_uffpay_repos_lanes_2026_12_03"
+        "src_uffpay_repos_lanes_2026_12_03",
+        "src_uffpay_commits_2026_12_14"
       ],
       "evidenceLevel": "verified",
       "current": true,
@@ -572,7 +647,7 @@
       "pendingValidation": [
         "Cybersource/Neonet retirados hasta confirmar dónde está ese trabajo"
       ],
-      "companyContext": "Fintech de pagos y tarjetas en producción, con lanzamiento controlado por invitación",
+      "companyContext": "Fintech de pagos y tarjetas en producción con 2,000 usuarios activos, con lanzamiento controlado por invitación",
       "officialTitle": "Desarrollador Full Stack",
       "officialTitleSource": "Constancia laboral de UffPay Tech Inc., 2026-10-07",
       "laneVariants": {
@@ -592,7 +667,8 @@
             "Integré Firebase Crashlytics (interceptores HTTP y error boundary de navegación) y Analytics en login, registro, transacciones, tarjetas y KYC",
             "Gestiono las publicaciones en App Store y Google Play: valido cada versión y resuelvo los rechazos y lineamientos que piden las tiendas",
             "Integré deep links en la app para que las notificaciones push lleven a la pantalla correspondiente, y envío esas notificaciones desde el servicio central de notificaciones de la empresa",
-            "Implementé controles de seguridad en la app: bloqueo de cuentas suspendidas, política de contraseñas, ajustes de biometría"
+            "Implementé controles de seguridad en la app: bloqueo de cuentas suspendidas, política de contraseñas, ajustes de biometría",
+            "Construí las pantallas de la app móvil y del backoffice a partir de diseños de Figma, con estilos responsive (StyleSheet en React Native, TailwindCSS y CSS en Next.js)"
           ]
         },
         "react": {
@@ -610,7 +686,9 @@
           ],
           "responsibilities": [
             "Desarrollé en Next.js 15 y React 19 módulos del backoffice de operaciones: contabilidad (libro mayor, reportes de ingresos y egresos, lotes SWIFT), conciliación con el procesador de tarjetas, gestión de tarjetas físicas (PDF de envíos, anulación por QR) y revisión de usuarios y documentos con verificación masiva",
-            "Agregué un mapa de ubicación de transacciones, sesiones con cierre automático e internacionalización al backoffice"
+            "Agregué un mapa de ubicación de transacciones, sesiones con cierre automático e internacionalización al backoffice",
+            "Construí las pantallas de la app móvil y del backoffice a partir de diseños de Figma, con estilos responsive (StyleSheet en React Native, TailwindCSS y CSS en Next.js)",
+            "Probé y documenté las APIs REST con colecciones de Postman por ambiente"
           ]
         },
         "angular": {
@@ -636,7 +714,8 @@
             "AWS S3"
           ],
           "responsibilities": [
-            "Desarrollé plantillas de correo transaccional y alertas operativas en el servicio de notificaciones: compras revertidas, envío de tarjetas físicas, alarmas del sistema y reportes contables y de KYC"
+            "Desarrollé plantillas de correo transaccional y alertas operativas en el servicio de notificaciones: compras revertidas, envío de tarjetas físicas, alarmas del sistema y reportes contables y de KYC",
+            "Probé y documenté las APIs REST con colecciones de Postman por ambiente"
           ]
         },
         "ai": {
@@ -645,10 +724,15 @@
             "Python",
             "InsightFace",
             "Gemini",
-            "Claude Code"
+            "Claude Code",
+            "OpenAI",
+            "Ollama",
+            "Qwen",
+            "Function calling"
           ],
           "responsibilities": [
-            "Mejoré el servicio de verificación de identidad en Python (InsightFace para comparar rostros y OCR con Gemini): agregué comparación de nombres por tokens contra el registro civil, con casos como apellidos compuestos, nombres en dos líneas y personas sin registro"
+            "Mejoré el servicio de verificación de identidad en Python (InsightFace para comparar rostros y OCR con Gemini): agregué comparación de nombres por tokens contra el registro civil, con casos como apellidos compuestos, nombres en dos líneas y personas sin registro",
+            "Por iniciativa propia comparé Gemini, OpenAI y Qwen (en Ollama) para el OCR de los documentos del KYC y elegí Gemini por costo y precisión, con function calling para extraer los datos del documento de forma estructurada"
           ]
         },
         "lead": {
@@ -665,8 +749,14 @@
         }
       },
       "notes": [
-        "Decisión del usuario 2026-12-03: fecha de inicio real según sus commits (primer commit 2024-08-20). Trabajo continuo hasta hoy; en paralelo con Lumston (medio tiempo) y con Grainchain."
-      ]
+        "Decisión del usuario 2026-12-03: fecha de inicio real según sus commits (primer commit 2024-08-20). Trabajo continuo hasta hoy; en paralelo con Lumston (medio tiempo) y con Grainchain.",
+        "Decisión del usuario 2026-12-14: entran 8 hechos sostenidos por sus 311 commits y 129 PRs en UffPago (pruebas, arquitectura limpia, PRs, TypeScript, migraciones, i18n, Cognito/Google, observabilidad). Mantiene «Lideré el backoffice» y «Definí infraestructura con CDK» como están, y el periodo nov 2024–sep 2025 sin commits cuenta como trabajo continuo.",
+        "Usuario 2026-12-15: 2,000 usuarios activos; comparó Gemini, OpenAI y Qwen (Ollama) para el OCR del KYC y usó function calling. Bedrock lo nombró sin decir dónde: solo en skills. SageMaker fue en Lumston; LangChain en Stebot; Ollama/Qwen también por su cuenta.",
+        "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive. Cursor antes de Claude Code; no usa Copilot. Propuso la conciliación automática y la comparación de modelos para KYC.",
+        "Usuario 2026-12-15: Postman para probar las APIs.",
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+      ],
+      "cvContext": "Fintech de billetera y tarjetas: backoffice de operaciones, app móvil y microservicios en AWS."
     },
     {
       "id": "exp_grainchain",
@@ -697,7 +787,13 @@
         "Construí dashboards con métricas de préstamos aprobados, montos y pagos recuperados, con NgRx, Signals y RxJS",
         "Internacionalicé la aplicación en inglés, español y portugués con ngx-translate",
         "Mejoré el rendimiento con lazy loading y change detection, y construí interfaces responsive para móvil",
-        "Usé Cursor para construir componentes, lógica y servicios a partir de épicas y casos de uso, revisar código y auditar decisiones de arquitectura"
+        "Usé Cursor para construir componentes, lógica y servicios a partir de épicas y casos de uso, revisar código y auditar decisiones de arquitectura",
+        "Escribí pruebas unitarias del frontend con Jest y Jasmine/Karma para cada módulo que entregué",
+        "Configuré los pipelines de despliegue del frontend en AWS CodePipeline y CodeBuild, y los mantuve por ambiente",
+        "Trabajé en un Agile Release Train (SAFe) con sprints en Jira, planeación de incrementos y ceremonias del tren",
+        "Revisé pull requests de otros desarrolladores y fui referente técnico del frontend en Angular",
+        "Construí las interfaces a partir de diseños de Figma con SCSS responsive y Angular Material",
+        "Probé las APIs REST que consumía el frontend con colecciones de Postman"
       ],
       "technologies": [
         "Angular",
@@ -707,7 +803,18 @@
         "RxJS",
         "Signals",
         "ngx-translate",
-        "Cursor"
+        "Cursor",
+        "AWS CodeBuild",
+        "SAFe",
+        "Scrum",
+        "Jest",
+        "Jasmine",
+        "Karma",
+        "Jira",
+        "Figma",
+        "SCSS",
+        "Postman",
+        "REST APIs"
       ],
       "achievements": [
         {
@@ -768,7 +875,18 @@
         "angular"
       ],
       "notes": [
-        "Decisión del usuario 2026-12-03: Grainchain solo aparece en CVs de Angular. En los demás carriles esos 10 meses se cubren con UffPay (trabajo simultáneo real). «Senior» porque así lo consideraban por nivel y sueldo; el contrato dice «Angular Developer»."
+        "Decisión del usuario 2026-12-03: Grainchain solo aparece en CVs de Angular. En los demás carriles esos 10 meses se cubren con UffPay (trabajo simultáneo real). «Senior» porque así lo consideraban por nivel y sueldo; el contrato dice «Angular Developer».",
+        "Decisión del usuario 2026-12-15: sigue solo en vacantes Angular. Entran 4 hechos de su palabra: pruebas unitarias (herramienta pendiente), pipelines en CodePipeline/CodeBuild configurados por él, Agile Release Train (SAFe) con sprints (herramienta pendiente), revisión de PRs y referente técnico.",
+        "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive.",
+        "Usuario 2026-12-15: Postman.",
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+      ],
+      "cvContext": "Plataforma de crédito agrícola para Safra Bank (Brasil): frontend en Angular 18 con flujos por rol.",
+      "factKinds": {
+        "Desarrollé en Angular 18 el frontend de una plataforma de solicitudes de crédito agrícola para Safra Bank (Brasil), con flujos y permisos por rol para productores, backoffice y notarios": "overview"
+      },
+      "clients": [
+        "Safra Bank"
       ]
     },
     {
@@ -822,15 +940,25 @@
         "food service"
       ],
       "responsibilities": [
-        "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
-        "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+        "Fui el desarrollador frontend principal de Volaris Manifest (Angular 15, TypeScript): manifiestos de vuelo con formularios dinámicos y validación por campo, integración con APIs REST, y descarga e impresión del PDF del manifiesto para firma",
+        "Desarrollé de punta a punta Drizline para Doña Tota (Angular 17, NestJS, AWS Lambda): operación multiempresa con sucursales y roles por usuario, códigos QR, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, e inicio de sesión de Microsoft con Cognito/Amplify y MFA con TOTP",
+        "Propuse y lideré subir la cobertura de pruebas unitarias de Volaris Manifest (Jasmine/Karma) a 80–95 % por componente y reducir la deuda técnica, con más de 140 archivos de prueba entre Volaris y Drizline",
+        "Implementé la matriz de roles y permisos por módulo de Volaris Manifest, con route guards e interceptores HTTP",
+        "Integré notificaciones push con Firebase Cloud Messaging y alerta sonora en Volaris Manifest, y un módulo de logs de auditoría",
+        "Desarrollé el diagrama Gantt de vuelos y el dashboard de retrasos con ApexCharts, con exportación a Excel",
+        "Construí Drizline con Angular moderno: componentes standalone, inject(), OnPush, lazy loading y NgRx para el estado",
+        "Internacionalicé ambos proyectos con ngx-translate (español e inglés)",
+        "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
         "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
         "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
-        "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+        "Desarrollé el frontend en React de Acolyte con Context API para el estado, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
         "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
         "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)",
-        "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)",
-        "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización"
+        "Trabajé con metodología ágil, por sprints en Jira (Scrum), y definí y di seguimiento a las métricas de calidad del equipo con DORA y story points: deuda técnica, retrabajo y mantenibilidad",
+        "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización",
+        "Construí las interfaces de Volaris, Drizline y otros clientes a partir de diseños de Figma, con SCSS, TailwindCSS y Bootstrap responsive",
+        "Documenté las APIs REST en Node.js del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman",
+        "Implementé la seguridad de Drizline: inicio de sesión de Microsoft con Cognito/Amplify, MFA con TOTP y guards e interceptores por rol en Angular"
       ],
       "technologies": [
         "Angular",
@@ -845,7 +973,28 @@
         "TailwindCSS",
         "Stripe",
         "pdfmake",
-        "Codeium"
+        "Codeium",
+        "Jasmine",
+        "Karma",
+        "NgRx",
+        "AWS Cognito",
+        "Firebase Cloud Messaging",
+        "ApexCharts",
+        "ngx-translate",
+        "Docker",
+        "CI/CD",
+        "Jira",
+        "Scrum",
+        "AWS CodePipeline",
+        "Figma",
+        "SCSS",
+        "Bootstrap",
+        "React Context API",
+        "Postman",
+        "Swagger",
+        "OpenAPI",
+        "REST APIs",
+        "Node.js"
       ],
       "achievements": [
         {
@@ -904,7 +1053,8 @@
         "src_kb_cv1",
         "src_kb_cv2",
         "src_kb_cv3",
-        "src_user_ai_tools_2026_12_02"
+        "src_user_ai_tools_2026_12_02",
+        "src_lumston_repos_2026_12_15"
       ],
       "evidenceLevel": "verified",
       "current": false,
@@ -934,10 +1084,18 @@
             "TailwindCSS"
           ],
           "responsibilities": [
-            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
-            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 15, TypeScript): manifiestos de vuelo con formularios dinámicos y validación por campo, integración con APIs REST, y descarga e impresión del PDF del manifiesto para firma",
+            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 17, NestJS, AWS Lambda): operación multiempresa con sucursales y roles por usuario, códigos QR, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, e inicio de sesión de Microsoft con Cognito/Amplify y MFA con TOTP",
+            "Propuse y lideré subir la cobertura de pruebas unitarias de Volaris Manifest (Jasmine/Karma) a 80–95 % por componente y reducir la deuda técnica, con más de 140 archivos de prueba entre Volaris y Drizline",
+            "Implementé la matriz de roles y permisos por módulo de Volaris Manifest, con route guards e interceptores HTTP",
+            "Integré notificaciones push con Firebase Cloud Messaging y alerta sonora en Volaris Manifest, y un módulo de logs de auditoría",
+            "Desarrollé el diagrama Gantt de vuelos y el dashboard de retrasos con ApexCharts, con exportación a Excel",
+            "Construí Drizline con Angular moderno: componentes standalone, inject(), OnPush, lazy loading y NgRx para el estado",
+            "Internacionalicé ambos proyectos con ngx-translate (español e inglés)",
             "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
-            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3"
+            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+            "Construí las interfaces de Volaris, Drizline y otros clientes a partir de diseños de Figma, con SCSS, TailwindCSS y Bootstrap responsive",
+            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
           ]
         },
         "react": {
@@ -949,9 +1107,10 @@
             "Stripe"
           ],
           "responsibilities": [
-            "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+            "Desarrollé el frontend en React de Acolyte con Context API para el estado, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
             "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
-            "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)"
+            "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)",
+            "Construí las interfaces de Volaris, Drizline y otros clientes a partir de diseños de Figma, con SCSS, TailwindCSS y Bootstrap responsive"
           ]
         },
         "fullstack": {
@@ -964,9 +1123,11 @@
             "Redux"
           ],
           "responsibilities": [
-            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 18, NestJS, AWS Lambda): operación para varias empresas y sucursales, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, login de Microsoft con Amplify y 2FA",
+            "Desarrollé de punta a punta Drizline para Doña Tota (Angular 17, NestJS, AWS Lambda): operación multiempresa con sucursales y roles por usuario, códigos QR, sincronización de menús, disponibilidad y pedidos con DiDi, Uber Eats y Rappi, e inicio de sesión de Microsoft con Cognito/Amplify y MFA con TOTP",
+            "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
             "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
-            "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer"
+            "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
+            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
           ]
         },
         "ai": {
@@ -978,20 +1139,36 @@
           ],
           "responsibilities": [
             "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
-            "Desarrollé el frontend en React de Acolyte, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
-            "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización"
+            "Desarrollé el frontend en React de Acolyte con Context API para el estado, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
+            "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización",
+            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
           ]
         },
         "lead": {
           "role": "Senior Full Stack Developer",
           "responsibilities": [
-            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 16): manifiestos de vuelo con formularios dinámicos, validación por campo, integración con APIs y PDF con pdfmake para impresión y firma",
+            "Fui el desarrollador frontend principal de Volaris Manifest (Angular 15, TypeScript): manifiestos de vuelo con formularios dinámicos y validación por campo, integración con APIs REST, y descarga e impresión del PDF del manifiesto para firma",
+            "Propuse y lideré subir la cobertura de pruebas unitarias de Volaris Manifest (Jasmine/Karma) a 80–95 % por componente y reducir la deuda técnica, con más de 140 archivos de prueba entre Volaris y Drizline",
+            "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
             "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)"
           ]
         }
       },
       "notes": [
-        "2026-12-03: puesto oficial Fullstack Developer, entró Semi Senior y terminó Senior. En CVs: «Senior Full Stack Developer» con el carril entre paréntesis."
+        "2026-12-03: puesto oficial Fullstack Developer, entró Semi Senior y terminó Senior. En CVs: «Senior Full Stack Developer» con el carril entre paréntesis.",
+        "Decisión del usuario 2026-12-15 sobre las copias de los repos de Volaris y Drizline (sin historial git): Angular 15 y 17 (no 16 y 18); el PDF de Volaris viene de la API, no de pdfmake; entran cobertura de pruebas, roles y permisos, push con Firebase, Gantt y dashboard, Angular moderno con NgRx, MFA TOTP, QR y multiempresa, i18n, releases y CI/CD. Trabajo por sprints con Jira; usó Docker sin configurarlo. Pendiente: qué herramienta de CI/CD configuró.",
+        "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive. Context API en Acolyte; propuso la cobertura de pruebas en Volaris.",
+        "Usuario 2026-12-15: Swagger en las APIs REST de Baker Tilly; Postman.",
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta.",
+        "2026-12-23: clients (nombres propios de clientes): términos protegidos, no se traducen ni votan en la detección de idioma. «Doña Tota» y «Tec de Monterrey» hacían que la línea de descripción traducida se viera «mixta»."
+      ],
+      "cvContext": "Agencia de software: proyectos para Volaris, Doña Tota, Tec de Monterrey, Baker Tilly y Acolyte en Angular, React y NestJS.",
+      "clients": [
+        "Volaris",
+        "Doña Tota",
+        "Tec de Monterrey",
+        "Baker Tilly",
+        "Acolyte"
       ]
     },
     {
@@ -1074,13 +1251,22 @@
         "leadership"
       ],
       "responsibilities": [
-        "Lideré técnicamente al equipo de desarrollo en proyectos frontend",
-        "Definí la arquitectura, el stack y los estándares de desarrollo",
-        "Hice code reviews y testing, y organicé los sprints",
-        "Asigné actividades y revisé los avances individuales",
-        "Dirigí reuniones con clientes y gestioné las aplicaciones en las tiendas",
-        "Seleccioné tecnologías y frameworks",
-        "Desarrollé la app Hoppi en React Native CLI con backend en Express.js y MongoDB"
+        "Lideré técnicamente al equipo de 5 personas: definí la arquitectura, el stack y los estándares de desarrollo, organicé los sprints, asigné actividades y revisé el código",
+        "Dirigí las reuniones con el cliente y gestioné las publicaciones de las apps en Play Store y App Store",
+        "Fui el desarrollador principal de Hoppi, app social para publicar planes y unirse a ellos, en React Native (JavaScript, Redux, React Navigation, UI Kitten) con API REST en Node.js (Express.js) y MongoDB",
+        "Desarrollé el mapa de planes con Google Maps, la geolocalización, la búsqueda de lugares con Google Places y el orden por el plan más cercano con consultas geoespaciales en MongoDB",
+        "Implementé el chat en tiempo real con Firebase (Google Cloud) Realtime Database y Gifted Chat, el inbox y las notificaciones push con Firebase Cloud Messaging y badges",
+        "Desarrollé las stories con collage y la subida de fotos y video con compresión, almacenadas en Azure Blob Storage y Cloudinary",
+        "Construí los grupos por intereses (teams) en la app y en la API: creación, invitaciones, aceptación, salida y sus notificaciones",
+        "Desarrollé la API REST en Node.js (Express.js) con Mongoose y seguridad con JWT: verificación por SMS con Twilio, correos con SendGrid, reportes y bloqueos de usuarios, y paginación",
+        "Migré el modelo de datos de PostgreSQL/Sequelize a MongoDB con Mongoose (usuarios, hoppis, stories, grupos, likes y notificaciones)",
+        "Publiqué las versiones en Play Store y App Store (cuenta de revisión para las tiendas, Android API 33) y actualicé Firebase y las librerías de React Native",
+        "Manejé el estado global con Redux: acciones y reducers de chat, grupos, hoppis, notificaciones y usuarios",
+        "Desarrollé solo, de punta a punta, Desansiedad (cliente de Monkey Cave): app de atención psicológica con videollamada 1 a 1 en React Native con react-native-webrtc, con la señalización (oferta, respuesta y candidatos ICE) por Firebase Realtime Database y timbre con InCallManager",
+        "Construí el botón de atención inmediata: la API en Express guarda la solicitud en MongoDB y avisa por push (Firebase Cloud Messaging) a los especialistas disponibles; más chat en tiempo real con Gifted Chat, biblioteca de videos y audios de relajación y modo oscuro",
+        "Integré los pagos con Stripe (Payment Intents y Payment Sheet), el login social (Google, Apple, Facebook y Twitter con tokens en Redis), las métricas de llamadas por usuario y el despliegue de la API en Heroku; la app se publicó en las tiendas",
+        "Construí las pantallas de Hoppi y Desansiedad a partir de diseños de Figma, con estilos responsive en React Native",
+        "Mentoreé al equipo de 5: onboarding, pair programming y revisión de su código con estándares que definí"
       ],
       "technologies": [
         "SonarQube",
@@ -1090,7 +1276,33 @@
         "MongoDB Atlas",
         "Mongoose",
         "Firebase",
-        "Google Maps"
+        "Google Maps",
+        "Figma",
+        "JavaScript",
+        "Redux",
+        "React Navigation",
+        "UI Kitten",
+        "Firebase Realtime Database",
+        "Firebase Cloud Messaging",
+        "Google Places",
+        "Twilio",
+        "SendGrid",
+        "Azure Blob Storage",
+        "Cloudinary",
+        "JWT",
+        "App Center",
+        "Lottie",
+        "Play Store",
+        "App Store",
+        "WebRTC",
+        "Stripe",
+        "Redis",
+        "Heroku",
+        "Notifee",
+        "Apple Sign In",
+        "Google Sign-In",
+        "Node.js",
+        "Google Cloud (Firebase)"
       ],
       "achievements": [
         {
@@ -1188,7 +1400,8 @@
         "src_cv_frontend_en",
         "src_cv_fullstack_en",
         "src_cv_rn_en",
-        "src_cv_historical"
+        "src_cv_historical",
+        "src_hoppi_repos_2026_12_15"
       ],
       "evidenceLevel": "verified",
       "current": false,
@@ -1200,7 +1413,56 @@
           "Mejoré la calidad del código con SonarQube y métricas DORA",
           "Definí estándares y patrones de arquitectura"
         ],
-        "source": "Declarado por el usuario el 2026-10-30"
+        "source": "Confirmado por el usuario el 2026-12-15"
+      },
+      "notes": [
+        "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive.",
+        "2026-12-15: hechos reescritos desde los repos desarollo-hoppi/hoppi-app (408 de 1,409 commits suyos, ene 2022 – may 2023) y hoppi-wallet (236 de 621). Hoppi existía desde ago 2021; él entró en ene 2022 y fue el autor principal. Tras salir en may 2023 siguió dando mantenimiento freelance hasta nov 2023 (paginado, Android 13, Firebase); no se muestra como periodo aparte.",
+        "2026-12-15: Desansiedad fue cliente de Monkey Cave, desarrollada por él solo (repos darksoul333666/react-native-javascript-desansiedad-frontend, 53 commits, y express-javascript-desansiedad-backend, 30 commits; oct 2022 – abr 2023). Publicada en tiendas. No confirmó cobros reales con Stripe (clave de prueba), ni la cifra de 3,000 usuarios, ni que todos los logins sociales operaran.",
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+      ],
+      "companyContext": "Agencia de desarrollo; clientes principales Hoppi (app social de planes, 5,000 descargas) y Desansiedad (atención psicológica por videollamada)",
+      "laneVariants": {
+        "react_native": {
+          "role": "React Native Developer / Technical Leader",
+          "technologies": [
+            "React Native",
+            "JavaScript",
+            "Redux",
+            "React Navigation",
+            "Firebase",
+            "Google Maps",
+            "WebRTC",
+            "Express.js",
+            "MongoDB"
+          ],
+          "responsibilities": [
+            "Dirigí las reuniones con el cliente y gestioné las publicaciones de las apps en Play Store y App Store",
+            "Fui el desarrollador principal de Hoppi, app social para publicar planes y unirse a ellos, en React Native (JavaScript, Redux, React Navigation, UI Kitten) con API REST en Node.js (Express.js) y MongoDB",
+            "Desarrollé el mapa de planes con Google Maps, la geolocalización, la búsqueda de lugares con Google Places y el orden por el plan más cercano con consultas geoespaciales en MongoDB",
+            "Implementé el chat en tiempo real con Firebase (Google Cloud) Realtime Database y Gifted Chat, el inbox y las notificaciones push con Firebase Cloud Messaging y badges",
+            "Desarrollé las stories con collage y la subida de fotos y video con compresión, almacenadas en Azure Blob Storage y Cloudinary",
+            "Migré el modelo de datos de PostgreSQL/Sequelize a MongoDB con Mongoose (usuarios, hoppis, stories, grupos, likes y notificaciones)",
+            "Publiqué las versiones en Play Store y App Store (cuenta de revisión para las tiendas, Android API 33) y actualicé Firebase y las librerías de React Native",
+            "Manejé el estado global con Redux: acciones y reducers de chat, grupos, hoppis, notificaciones y usuarios",
+            "Desarrollé solo, de punta a punta, Desansiedad (cliente de Monkey Cave): app de atención psicológica con videollamada 1 a 1 en React Native con react-native-webrtc, con la señalización (oferta, respuesta y candidatos ICE) por Firebase Realtime Database y timbre con InCallManager",
+            "Construí el botón de atención inmediata: la API en Express guarda la solicitud en MongoDB y avisa por push (Firebase Cloud Messaging) a los especialistas disponibles; más chat en tiempo real con Gifted Chat, biblioteca de videos y audios de relajación y modo oscuro",
+            "Construí las pantallas de Hoppi y Desansiedad a partir de diseños de Figma, con estilos responsive en React Native"
+          ]
+        },
+        "lead": {
+          "role": "Technical Leader",
+          "technologies": [],
+          "responsibilities": [
+            "Lideré técnicamente al equipo de 5 personas: definí la arquitectura, el stack y los estándares de desarrollo, organicé los sprints, asigné actividades y revisé el código",
+            "Dirigí las reuniones con el cliente y gestioné las publicaciones de las apps en Play Store y App Store",
+            "Mentoreé al equipo de 5: onboarding, pair programming y revisión de su código con estándares que definí"
+          ]
+        }
+      },
+      "cvContext": "Agencia de apps móviles: líder técnico de un equipo de 5; apps Hoppi y Desansiedad en React Native con API en Node.js y MongoDB.",
+      "factKinds": {
+        "Fui el desarrollador principal de Hoppi, app social para publicar planes y unirse a ellos, en React Native (JavaScript, Redux, React Navigation, UI Kitten) con API REST en Node.js (Express.js) y MongoDB": "overview"
       }
     },
     {
@@ -1241,7 +1503,12 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 6
+      "sortOrder": 6,
+      "showInCv": false,
+      "showInCvNote": "Decisión del usuario 2026-12-15: estuvo dos semanas (renunció; era muy junior). No sale en CVs. Se conserva el registro.",
+      "notes": [
+        "Decisión del usuario 2026-12-15: estuvo dos semanas (renunció; era muy junior). No sale en CVs. Se conserva el registro."
+      ]
     },
     {
       "id": "exp_multiplica",
@@ -1293,17 +1560,22 @@
       ],
       "evidenceLevel": "verified",
       "current": false,
-      "sortOrder": 7
+      "sortOrder": 7,
+      "showInCv": false,
+      "showInCvNote": "Decisión del usuario 2026-12-15: estuvo una semana (renunció; era muy junior). No sale en CVs: una estancia así no se puede sostener en entrevista. Se conserva el registro.",
+      "notes": [
+        "Decisión del usuario 2026-12-15: estuvo una semana (renunció; era muy junior). No sale en CVs: una estancia así no se puede sostener en entrevista. Se conserva el registro."
+      ]
     },
     {
       "id": "exp_nano_degree",
       "company": "Nano Degree",
       "roles": [
-        "Ionic Developer"
+        "Ionic / Angular Developer"
       ],
       "employmentType": "remote",
-      "startDate": "2020-01",
-      "endDate": "2021-02",
+      "startDate": "2020-09",
+      "endDate": "2022-01",
       "dateStatus": "verified",
       "userValidated": true,
       "conflicts": [],
@@ -1314,16 +1586,34 @@
         "mobile"
       ],
       "responsibilities": [
-        "Diseñé, planeé, desarrollé y desplegué la app móvil HVAC",
-        "Implementé la gestión de inventario, las estadísticas de rentabilidad y el envío de productos a e-commerce",
-        "Maqueté la UX de la app",
-        "Implementé la subida de archivos multimedia al servidor",
-        "Implementé la generación y lectura de códigos QR y de barras"
+        "Diseñé, desarrollé y desplegué la app móvil Saldo HVAC (Ionic, Angular, Capacitor, TypeScript) en un equipo de 2 a 3 desarrolladores, consumiendo la API REST en Laravel que mantenía el líder técnico",
+        "Construí el inventario por cámara con lectura y generación de códigos de barras y QR mediante plugins de Capacitor, para más de 1,100 productos",
+        "Diseñé la app offline first: el inventario se guarda en SQLite en el teléfono y se sincroniza con la API en Laravel al recuperar la conexión, para contar en almacenes sin internet",
+        "Construí el módulo de activos y el catálogo de productos: altas, bajas y fichas de producto con fotos",
+        "Implementé el envío de productos del inventario al e-commerce de la empresa (web en Laravel hecha por el líder técnico), integrándome con su API, y la subida de fotos, videos y documentos al servidor",
+        "Desarrollé en Angular el panel de administración del e-commerce: productos y precios, estado de los pedidos y métricas de ventas",
+        "Construí el dashboard con gráficas de Chart.js (ng2-charts) y la exportación del inventario y los movimientos a Excel/CSV y a PDF con jsPDF",
+        "Implementé el inicio de sesión y los permisos por rol en la app",
+        "Maqueté la UX de las pantallas y las construí con Bootstrap y componentes de Ionic",
+        "Publiqué la app en Play Store y App Store: firmas, certificados y revisiones de las tiendas",
+        "Desarrollé después la versión web de la misma app en Angular, reutilizando los módulos de la versión móvil, y la desplegué junto con el panel en Firebase Hosting",
+        "Trabajé por sprints en Trello, con pull requests y revisión de código en Git"
       ],
       "technologies": [
         "Ionic",
         "Angular",
-        "Capacitor"
+        "Capacitor",
+        "TypeScript",
+        "Bootstrap",
+        "REST APIs",
+        "Play Store",
+        "App Store",
+        "SQLite",
+        "Chart.js",
+        "jsPDF",
+        "Firebase Hosting",
+        "Git",
+        "Trello"
       ],
       "achievements": [
         {
@@ -1355,22 +1645,64 @@
         }
       ],
       "sourceRefs": [
-        "src_cv_historical"
+        "src_cv_historical",
+        "src_nano_questions_2026_12_22"
       ],
       "evidenceLevel": "verified",
       "current": false,
       "sortOrder": 8,
       "roleScope": {
-        "teamSize": 5,
+        "teamSize": 3,
         "highlights": [
-          "Desarrollé la app móvil con Ionic",
-          "Desarrollé con Angular",
-          "Publiqué la app en Play Store",
-          "Publiqué la app en App Store",
-          "Implementé la captura de fotos, videos y documentos desde Ionic",
-          "Usé Capacitor en la app Ionic"
+          "Llevé la app móvil en un equipo de 2 a 3 desarrolladores",
+          "Publiqué la app en Play Store y App Store",
+          "Desarrollé la versión web en Angular y el panel de administración del e-commerce después de la móvil"
         ],
-        "source": "Declarado por el usuario el 2026-10-31"
+        "source": "Confirmado por el usuario el 2026-12-15 y ampliado el 2026-12-22"
+      },
+      "notes": [
+        "Decisión del usuario 2026-12-15 (versión final): Nano Degree del 29 de septiembre de 2020 a enero de 2022; de ahí entró a Monkey Cave (ene 2022). Las fechas anteriores (ene 2020 – feb 2021) eran incorrectas.",
+        "2026-12-15: hechos reescritos con respuestas del usuario (sin repo, se perdió). No marcó «P&L y estadísticas», así que la rentabilidad salió de los hechos aunque sigue en el proyecto; tampoco dijo qué e-commerce era. Hubo «otros proyectos» sin detallar.",
+        "2026-12-15: el e-commerce era una web en Laravel del líder técnico; su app móvil hacía el inventario y mandaba los productos a esa tienda.",
+        "2026-12-22: el usuario amplió por preguntas (el repo sigue perdido): app offline first: inventario en SQLite con sincronización a la API al recuperar conexión (corregido por el usuario el 2026-12-22: sí hubo sincronización), módulo de activos y catálogo, panel admin del e-commerce en Angular (productos y precios, pedidos, métricas de ventas), dashboard con Chart.js/ng2-charts, exportación a Excel/CSV y PDF con jsPDF (no dijo la librería del Excel), despliegue web en Firebase Hosting, sprints en Trello con PRs y code review. Fue 100% app/frontend: no tocó la API en Laravel ni la base de datos. Sigue sin confirmar el P&L y no escribió pruebas unitarias ahí.",
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+      ],
+      "companyContext": "Empresa de software; cliente Saldo HVAC: e-commerce web en Laravel (del líder técnico), app móvil de inventario que alimentaba la tienda y panel de administración del e-commerce (los suyos)",
+      "laneVariants": {
+        "angular": {
+          "role": "Ionic / Angular Developer",
+          "technologies": [
+            "Ionic",
+            "Angular",
+            "Capacitor",
+            "TypeScript",
+            "Bootstrap",
+            "SQLite",
+            "Chart.js",
+            "jsPDF",
+            "Firebase Hosting",
+            "Git",
+            "Trello"
+          ],
+          "responsibilities": [
+            "Diseñé, desarrollé y desplegué la app móvil Saldo HVAC (Ionic, Angular, Capacitor, TypeScript) en un equipo de 2 a 3 desarrolladores, consumiendo la API REST en Laravel que mantenía el líder técnico",
+            "Construí el inventario por cámara con lectura y generación de códigos de barras y QR mediante plugins de Capacitor, para más de 1,100 productos",
+            "Diseñé la app offline first: el inventario se guarda en SQLite en el teléfono y se sincroniza con la API en Laravel al recuperar la conexión, para contar en almacenes sin internet",
+            "Construí el módulo de activos y el catálogo de productos: altas, bajas y fichas de producto con fotos",
+            "Implementé el envío de productos del inventario al e-commerce de la empresa (web en Laravel hecha por el líder técnico), integrándome con su API, y la subida de fotos, videos y documentos al servidor",
+            "Desarrollé en Angular el panel de administración del e-commerce: productos y precios, estado de los pedidos y métricas de ventas",
+            "Construí el dashboard con gráficas de Chart.js (ng2-charts) y la exportación del inventario y los movimientos a Excel/CSV y a PDF con jsPDF",
+            "Implementé el inicio de sesión y los permisos por rol en la app",
+            "Maqueté la UX de las pantallas y las construí con Bootstrap y componentes de Ionic",
+            "Publiqué la app en Play Store y App Store: firmas, certificados y revisiones de las tiendas",
+            "Desarrollé después la versión web de la misma app en Angular, reutilizando los módulos de la versión móvil, y la desplegué junto con el panel en Firebase Hosting",
+            "Trabajé por sprints en Trello, con pull requests y revisión de código en Git"
+          ]
+        }
+      },
+      "cvContext": "App móvil Saldo HVAC (Ionic, Angular, Capacitor) de inventario y e-commerce en un equipo de 2 a 3; después su versión web y panel admin en Angular.",
+      "factKinds": {
+        "Diseñé, desarrollé y desplegué la app móvil Saldo HVAC (Ionic, Angular, Capacitor, TypeScript) en un equipo de 2 a 3 desarrolladores, consumiendo la API REST en Laravel que mantenía el líder técnico": "overview"
       }
     },
     {
@@ -1436,7 +1768,12 @@
         "teamSize": 3,
         "highlights": [],
         "source": "Declarado por el usuario el 2026-10-31"
-      }
+      },
+      "showInCv": false,
+      "showInCvNote": "Decisión del usuario 2026-12-15: no trabajó ahí; el registro venía de un CV viejo. No sale en ningún CV ni cuenta para los años de experiencia.",
+      "notes": [
+        "Decisión del usuario 2026-12-15: no trabajó ahí; el registro venía de un CV viejo. No sale en ningún CV ni cuenta para los años de experiencia."
+      ]
     }
   ],
   "projects": [
@@ -1469,7 +1806,7 @@
         "Neonet",
         "Bitrise"
       ],
-      "scale": "high-traffic fintech (claim en summaries de CV; no hay cifra de usuarios en fuentes)",
+      "scale": "2,000 usuarios activos",
       "status": "verified",
       "evidenceLevel": "documented",
       "userValidated": true,
@@ -1507,7 +1844,7 @@
         "Historial de compras y mis boletos",
         "Notificaciones",
         "Administración básica de sorteos",
-        "Pagos seguros (alcance descrito en README)"
+        "Pagos con Stripe e inicio de sesión con Apple y Google"
       ],
       "technologies": [
         "React Native",
@@ -1527,7 +1864,11 @@
         "Zod",
         "Helmet",
         "Firebase Cloud Messaging",
-        "Cloudinary"
+        "Cloudinary",
+        "Stripe",
+        "Apple Sign In",
+        "Google Sign-In",
+        "Firebase Admin"
       ],
       "scale": "200 usuarios",
       "status": "claimed",
@@ -1552,7 +1893,9 @@
         "Prisma",
         "payments",
         "authentication",
-        "mobile + web"
+        "mobile + web",
+        "Stripe",
+        "OAuth"
       ],
       "contribution": "full",
       "engagement": "freelance",
@@ -1561,7 +1904,137 @@
       "notes": [
         "Confirmado por el usuario el 2026-10-31: el backend está hecho solo con NestJS (sin Express.js).",
         "Confirmado por el usuario el 2026-10-31: proyecto freelance para un cliente, sin relación laboral.",
-        "Confirmado por el usuario el 2026-10-31: 200 usuarios."
+        "Confirmado por el usuario el 2026-10-31: 200 usuarios.",
+        "Confirmado por el usuario el 2026-12-14 sobre los commits de sortalia-api (jun–oct 2026): Stripe, Apple Sign In, Google Sign In y Firebase Admin."
+      ]
+    },
+    {
+      "id": "project_aprendiendo_con_olmos",
+      "name": "Aprendiendo con Olmos",
+      "type": "web-application",
+      "description": "Plataforma de cursos en línea para un instructor independiente: registro con Google, compra de cursos con Stripe, videos con miniaturas en Bunny CDN, evaluaciones, tickets de soporte y promociones. API en Express con Mongoose y JWT por roles; frontend en Next.js con MUI.",
+      "domain": [
+        "edtech",
+        "e-commerce",
+        "payments"
+      ],
+      "platforms": [
+        "Web"
+      ],
+      "features": [
+        "Registro e inicio de sesión con Google OAuth y JWT con roles (estudiante/instructor)",
+        "Compra de cursos con Stripe",
+        "Cursos con secciones y videos alojados en Bunny CDN, con miniaturas generadas",
+        "Evaluaciones, tickets de soporte y promociones",
+        "Recibos en PDF (pdfmake)"
+      ],
+      "technologies": [
+        "Node.js",
+        "Express.js",
+        "TypeScript",
+        "MongoDB",
+        "Mongoose",
+        "JWT",
+        "Stripe",
+        "Bunny CDN",
+        "Google OAuth",
+        "Zod",
+        "Next.js",
+        "React",
+        "Material UI",
+        "TailwindCSS"
+      ],
+      "scale": null,
+      "status": "in_production",
+      "evidenceLevel": "verified",
+      "userValidated": true,
+      "sourceRefs": [
+        "src_personal_repos_2026_12_14"
+      ],
+      "isEmployment": false,
+      "relevantForRoles": [
+        "Senior Full Stack Engineer",
+        "Senior Frontend Developer",
+        "Senior Backend Developer (Node.js)"
+      ],
+      "relevantWhenVacancyNeeds": [
+        "Node.js",
+        "Express",
+        "MongoDB",
+        "Stripe",
+        "payments",
+        "Next.js",
+        "OAuth",
+        "e-learning"
+      ],
+      "contribution": "full",
+      "engagement": "freelance",
+      "experienceId": null,
+      "cvLine": "Plataforma de cursos en línea en producción para un cliente: compra con Stripe, videos en Bunny CDN, evaluaciones y tickets; Express + MongoDB y Next.js.",
+      "notes": [
+        "Confirmado por el usuario el 2026-12-15: cliente freelance, en producción. Repos revisados el 2026-12-14 (66 commits, jul 2025 – jun 2026)."
+      ]
+    },
+    {
+      "id": "project_english_engineering_lab",
+      "name": "English Engineering Lab",
+      "type": "personal-product",
+      "description": "Herramienta propia, construida con Claude Code, para entrenar inglés técnico de ingeniería: importa el perfil profesional con validación y versionado, catálogo de 72 recursos verificados con reproductor de YouTube y transcripciones (yt-dlp, VTT/SRT), y ejercicios adaptativos. Next.js, Prisma y PostgreSQL, con pruebas en Vitest y Playwright.",
+      "domain": [
+        "edtech",
+        "AI",
+        "personal tooling"
+      ],
+      "platforms": [
+        "Web"
+      ],
+      "features": [
+        "Importador del perfil profesional con vista previa, validación y versionado",
+        "Catálogo de recursos con búsqueda, filtros, reproductor y transcripciones",
+        "Entrenamiento adaptativo de inglés técnico",
+        "Pruebas end-to-end con Playwright y de accesibilidad con axe"
+      ],
+      "technologies": [
+        "Next.js",
+        "TypeScript",
+        "React",
+        "Prisma",
+        "PostgreSQL",
+        "TailwindCSS",
+        "shadcn/ui",
+        "Zod",
+        "Vitest",
+        "Playwright",
+        "Claude Code"
+      ],
+      "scale": null,
+      "status": "claimed",
+      "evidenceLevel": "verified",
+      "userValidated": true,
+      "sourceRefs": [
+        "src_personal_repos_2026_12_14"
+      ],
+      "isEmployment": false,
+      "relevantForRoles": [
+        "Senior Full Stack Engineer",
+        "Senior Frontend Developer"
+      ],
+      "relevantWhenVacancyNeeds": [
+        "Next.js",
+        "Prisma",
+        "PostgreSQL",
+        "Playwright",
+        "Vitest",
+        "testing",
+        "Claude Code",
+        "AI-assisted development"
+      ],
+      "contribution": "full",
+      "engagement": "personal",
+      "experienceId": null,
+      "cvLine": "Herramienta propia de entrenamiento de inglés técnico, construida con Claude Code: Next.js, Prisma y PostgreSQL con pruebas en Vitest y Playwright.",
+      "notes": [
+        "Confirmado por el usuario el 2026-12-14 sobre su repo (nov 2026). Uso personal; no en producción para terceros."
       ]
     },
     {
@@ -1628,25 +2101,33 @@
         "Android"
       ],
       "features": [
-        "Publicación de planes",
-        "Mapa para unirse a planes",
-        "Chat entre usuarios",
-        "Teams por intereses",
-        "Notificaciones push",
-        "Chat en tiempo real con Firebase",
-        "Actualizaciones push de la app",
-        "Mapa con Google Maps",
-        "Subida de videos e imágenes"
+        "Publicación de planes y mapa para unirse, ordenados por cercanía",
+        "Chat en tiempo real y notificaciones push",
+        "Grupos (teams) por intereses",
+        "Stories con collage, fotos y video",
+        "Verificación por SMS y correos transaccionales",
+        "Publicación en Play Store y App Store"
       ],
       "technologies": [
         "React Native",
+        "JavaScript",
+        "Redux",
+        "React Navigation",
+        "UI Kitten",
         "Express.js",
         "MongoDB",
         "MongoDB Atlas",
         "Mongoose",
-        "Firebase",
+        "JWT",
+        "Firebase Realtime Database",
+        "Firebase Cloud Messaging",
         "Google Maps",
-        "PostgreSQL"
+        "Google Places",
+        "Twilio",
+        "SendGrid",
+        "Azure Blob Storage",
+        "Cloudinary",
+        "App Center"
       ],
       "scale": "5,000 descargas y más de 4,000 usuarios (Play Store y App Store)",
       "status": "mentioned",
@@ -1671,7 +2152,7 @@
       "id": "project_desansiedad",
       "name": "Desansiedad",
       "type": "mobile-app",
-      "description": "App iOS/Android de videollamada con especialistas, biblioteca de contenido y ejercicios de relajación.",
+      "description": "Monkey Cave. App iOS/Android de atención psicológica: videollamada 1 a 1 con especialistas por WebRTC, botón de atención inmediata con aviso push, chat en tiempo real, biblioteca de videos y audios de relajación y pagos con Stripe.",
       "domain": [
         "health",
         "telemedicine",
@@ -1682,43 +2163,56 @@
         "Android"
       ],
       "features": [
-        "Videollamada con especialista",
-        "Biblioteca de contenido",
-        "Ejercicios de relajación"
+        "Videollamada 1 a 1 con WebRTC y señalización por Firebase",
+        "Botón de atención inmediata con push a especialistas disponibles",
+        "Chat en tiempo real",
+        "Biblioteca de contenido y ejercicios de relajación",
+        "Pagos con Stripe",
+        "Login social (Google, Apple, Facebook, Twitter)",
+        "Modo oscuro"
       ],
       "technologies": [
-        "React Native 0.74",
+        "React Native",
+        "JavaScript",
+        "react-native-webrtc",
+        "Firebase Realtime Database",
+        "Firebase Cloud Messaging",
+        "Gifted Chat",
+        "Stripe",
         "Express.js",
-        "TypeScript",
-        "WebSockets",
-        "WebRTC",
-        "Figma"
+        "MongoDB",
+        "Mongoose",
+        "Redis",
+        "Heroku",
+        "UI Kitten"
       ],
-      "scale": "3,000 usuarios",
+      "scale": "Publicada en Play Store y App Store",
       "status": "mentioned",
-      "evidenceLevel": "mentioned",
+      "evidenceLevel": "verified",
       "userValidated": true,
       "sourceRefs": [
         "src_cv_historical",
-        "src_user_project_update_2026_10_27"
+        "src_user_project_update_2026_10_27",
+        "src_desansiedad_repos_2026_12_15"
       ],
-      "isEmployment": false,
+      "isEmployment": true,
       "contribution": "full",
-      "engagement": "freelance",
-      "experienceId": null,
+      "engagement": "employment",
+      "experienceId": "exp_monkey_cave",
       "cvLine": "App iOS/Android de videollamadas con especialistas y ejercicios de relajación, con 3,000 usuarios.",
       "notes": [
         "Confirmado por el usuario el 2026-10-27: desarrollo completo. No se inventó stack adicional.",
         "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo.",
         "Confirmado por el usuario el 2026-10-31: proyecto freelance para un cliente, sin relación laboral.",
-        "Confirmado por el usuario el 2026-10-31: 3,000 usuarios."
+        "Confirmado por el usuario el 2026-10-31: 3,000 usuarios.",
+        "2026-12-15: antes decía React Native 0.74, TypeScript y WebSockets; el repo es RN 0.68 en JavaScript y la señalización va por Firebase. Cifra de 3,000 usuarios retirada por no confirmada."
       ]
     },
     {
       "id": "project_saldo_hvac",
       "name": "Saldo HVAC",
       "type": "mobile-app",
-      "description": "Nano Degree. App HVAC: activos, productos, P&L, inventario por cámara o código de barras y rezago en e-commerce.",
+      "description": "Nano Degree. App HVAC (móvil y web) con panel de administración del e-commerce: activos y catálogo, inventario por cámara o código de barras offline first con sincronización, P&L, dashboard y exportación a Excel y PDF, y envío de rezago al e-commerce.",
       "domain": [
         "HVAC",
         "inventory",
@@ -1726,20 +2220,32 @@
         "analytics"
       ],
       "platforms": [
-        "iOS",
-        "Android"
+        "Android",
+        "Web",
+        "iOS"
       ],
       "features": [
-        "Gestión de activos, productos y servicios",
+        "Inventario con cámara y códigos de barras y QR",
+        "Publicación de inventario rezagado en e-commerce",
+        "Subida de fotos, videos y documentos",
+        "Login y permisos por rol",
         "Balance de ganancias y pérdidas semanal y mensual",
-        "Inventario con cámara y códigos de barra",
-        "Publicación de inventario rezagado en e-commerce"
+        "Versión web en Angular",
+        "Módulo de activos y catálogo de productos",
+        "Offline first: inventario en SQLite con sincronización a la API",
+        "Panel de administración del e-commerce: productos, precios, pedidos y métricas de ventas",
+        "Dashboard con Chart.js y exportación a Excel/CSV y PDF"
       ],
       "technologies": [
         "Ionic",
         "Angular",
+        "Capacitor",
         "TypeScript",
-        "Bootstrap"
+        "Bootstrap",
+        "SQLite",
+        "Chart.js",
+        "jsPDF",
+        "Firebase Hosting"
       ],
       "scale": "Más de 1,100 productos en inventario",
       "status": "mentioned",
@@ -1757,7 +2263,9 @@
       "notes": [
         "Confirmado por el usuario el 2026-10-27: desarrollo completo. No se inventó stack adicional.",
         "Confirmado por el usuario el 2026-10-31: app desarrollada para la empresa Nano Degree.",
-        "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo."
+        "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo.",
+        "2026-12-15: el usuario no confirmó haber hecho el P&L; se deja como función del producto, no como hecho suyo.",
+        "2026-12-22: ampliado con las respuestas del usuario (ver exp_nano_degree)."
       ]
     },
     {
@@ -1810,7 +2318,7 @@
       "id": "project_volaris_manifest",
       "name": "Volaris Manifest",
       "type": "web-application",
-      "description": "Lumston, cliente Volaris. Frontend principal en Angular 16: manifiestos de vuelo, formularios dinámicos, validación, APIs y PDF con pdfmake.",
+      "description": "Lumston, cliente Volaris. Frontend principal en Angular 15: manifiestos de vuelo con formularios dinámicos, roles y permisos por módulo, Gantt de vuelos, dashboard de retrasos, push con Firebase y descarga del PDF del manifiesto.",
       "domain": [
         "aviation"
       ],
@@ -1825,10 +2333,14 @@
         "Generación y descarga de PDF con pdfmake para impresión y firma"
       ],
       "technologies": [
-        "Angular 16",
+        "Angular 15",
         "TypeScript",
         "REST APIs",
-        "pdfmake"
+        "AWS Cognito",
+        "Firebase Cloud Messaging",
+        "ApexCharts",
+        "Jasmine",
+        "Karma"
       ],
       "scale": null,
       "status": "claimed",
@@ -1925,7 +2437,7 @@
       "id": "project_drizline_dona_tota",
       "name": "Drizline",
       "type": "web-application",
-      "description": "Lumston, Drizline para Doña Tota. Angular 18: frontend, backend, Redux, login Microsoft con Amplify y 2FA.",
+      "description": "Lumston, Drizline para Doña Tota. Angular 17 con componentes standalone y NgRx: multiempresa y sucursales, sincronización de menús y pedidos con DiDi, Uber Eats y Rappi, códigos QR, login de Microsoft con Cognito/Amplify y MFA TOTP; backend en NestJS sobre AWS Lambda.",
       "domain": [
         "restaurant_technology"
       ],
@@ -1941,12 +2453,15 @@
         "Estado de la aplicación con Redux"
       ],
       "technologies": [
-        "Angular 18",
+        "Angular 17",
+        "TypeScript",
         "TailwindCSS",
-        "Redux",
+        "NgRx",
         "NestJS",
         "AWS Lambda",
-        "AWS Amplify"
+        "AWS Amplify",
+        "AWS Cognito",
+        "ngx-translate"
       ],
       "scale": null,
       "status": "claimed",
@@ -2975,14 +3490,54 @@
       ]
     }
   },
-  "conflicts": [],
+  "conflicts": [
+    {
+      "id": "conflict_jobs_removed_2026_12_15",
+      "field": "experience",
+      "values": [
+        "Zongolica, Multiplica y Deva visibles en el CV",
+        "Zongolica, Multiplica y Deva ocultos del CV"
+      ],
+      "preferredValue": "Zongolica, Multiplica y Deva ocultos del CV",
+      "resolution": "Zongolica no existió; Multiplica (1 semana) y Deva (2 semanas) fueron estancias mínimas. Ocultos del CV por decisión del usuario el 2026-12-15 (showInCv: false). Queda un hueco de mar 2021 a dic 2021 entre Nano Degree y Monkey Cave.",
+      "userValidated": true,
+      "impact": "high",
+      "evidenceLevel": "verified"
+    },
+    {
+      "id": "conflict_career_start_2026_12_15",
+      "field": "yearsOfExperience",
+      "values": [
+        "Inicio en enero de 2020 (fechas anteriores)",
+        "Inicio el 29 de septiembre de 2020 en Nano Degree"
+      ],
+      "preferredValue": "Inicio el 29 de septiembre de 2020 en Nano Degree",
+      "resolution": "El usuario aclaró el 2026-12-15 que empezó como desarrollador el 29 sep 2020 en Nano Degree (hasta ene 2022), luego Monkey Cave (ene 2022), Lumston, Grainchain y UffPay. Años reales: 6.2.",
+      "userValidated": true,
+      "impact": "critical",
+      "evidenceLevel": "verified"
+    },
+    {
+      "id": "conflict_skills_removed_2026_12_15",
+      "field": "skills",
+      "values": [
+        "Java y Vue en el inventario",
+        "Java y Vue fuera del inventario"
+      ],
+      "preferredValue": "Java y Vue fuera del inventario",
+      "resolution": "Java y Vue salieron del inventario por decisión del usuario el 2026-12-15: ningún hecho los respalda y entraban a la sección de skills cuando la vacante los pedía.",
+      "userValidated": true,
+      "impact": "medium",
+      "evidenceLevel": "verified"
+    }
+  ],
   "yearsOfExperience": {
-    "value": 7.4,
+    "value": 6.2,
     "source": "computed_from_user_validated_dates",
     "status": "computed",
     "evidenceLevel": "verified",
     "userValidated": true,
-    "note": "Valor del perfil completo (incluye 2019). El CV usa el menor entre este valor y lo que muestran las fechas visibles."
+    "note": "Desde Nano Degree (29 sep 2020) hasta hoy: 6 años. El usuario corrigió el año el 2026-12-15. El CV usa el menor entre este valor y lo que muestran las fechas visibles."
   },
   "userValidation": {
     "pending": [
@@ -3192,6 +3747,73 @@
       "language": "es",
       "scope": [
         "experience"
+      ]
+    },
+    {
+      "id": "src_uffpay_commits_2026_12_14",
+      "name": "Commits y PRs del usuario en los repos de UffPago (311 commits, 129 PRs), revisados el 2026-12-14",
+      "type": "git-history",
+      "language": "es",
+      "scope": [
+        "experience"
+      ]
+    },
+    {
+      "id": "src_personal_repos_2026_12_14",
+      "name": "Repos personales en GitHub (sortalia-api, api-aprendiendo-con-olmos, nextjs-aprende-con-olmos-frontend, english-engineering-lab), revisados el 2026-12-14",
+      "type": "git-history",
+      "language": "es",
+      "scope": [
+        "projects"
+      ]
+    },
+    {
+      "id": "src_lumston_repos_2026_12_15",
+      "name": "Copias locales de los frontends de Volaris Manifest y Drizline (package.json, changelog, código), revisadas el 2026-12-15",
+      "type": "source-snapshot",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects"
+      ]
+    },
+    {
+      "id": "src_hoppi_repos_2026_12_15",
+      "name": "Repos desarollo-hoppi/hoppi-app y hoppi-wallet (commits del usuario), revisados el 2026-12-15",
+      "type": "git-history",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects"
+      ]
+    },
+    {
+      "id": "src_desansiedad_repos_2026_12_15",
+      "name": "Repos darksoul333666/react-native-javascript-desansiedad-frontend y express-javascript-desansiedad-backend, revisados el 2026-12-15",
+      "type": "git-history",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects"
+      ]
+    },
+    {
+      "id": "src_gaps_2026_12_15",
+      "name": "Respuestas del usuario el 2026-12-15 sobre huecos medidos en 90 vacantes (Node.js, mentoría, seguridad, microservicios, GitHub Actions)",
+      "type": "user",
+      "language": "es",
+      "scope": [
+        "experience"
+      ]
+    },
+    {
+      "id": "src_nano_questions_2026_12_22",
+      "name": "Respuestas del usuario el 2026-12-22 sobre Nano Degree (offline SQLite, activos, panel admin, dashboard, exportaciones, Firebase Hosting, Trello)",
+      "type": "user",
+      "language": "es",
+      "scope": [
+        "experience",
+        "projects"
       ]
     }
   ],

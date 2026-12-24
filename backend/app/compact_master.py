@@ -390,6 +390,12 @@ def build_compact_profile(raw: dict) -> dict:
                 "technologies": _canonical_list(item.get("technologies"), known),
                 "achievements": achievements,
                 "scope": _role_scope(item),
+                # Tipo fijado a mano por hecho (texto → result | delivery | process | overview); el resto se infiere.
+                "fact_kinds": dict(item.get("factKinds") or {}),
+                # Línea de descripción del empleo en el CV (bajo el cargo). La escribe el código, no el modelo.
+                "cv_context": str(item.get("cvContext") or "").strip(),
+                # Clientes del empleo: nombres propios que no se traducen ni votan en la detección de idioma.
+                "clients": [str(c).strip() for c in item.get("clients") or [] if str(c).strip()],
                 "kind": "employment",
             }
         )
@@ -715,12 +721,13 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
     budgets = bullet_budgets(compact, vacancy_text) if vacancy_text else {}
     lane = vacancy_lane_for(vacancy_text) if vacancy_text else ""
     experience = []
+    taken: list[str] = []  # hechos ya elegidos para un empleo más reciente: no se repiten en otro
     for item in compact.get("experience") or []:
         if visible is not None and _norm(item.get("company") or "") not in visible:
             continue
         if vacancy_text:
             # Con vacante: solo los hechos que importan para ella, mejor primero (fact_rank).
-            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets))
+            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets, taken))
             continue
         # Sin filtrar aquí: el índice de cada logro es su id (tag_job_facts quita los vacíos).
         achievements = [_prompt_achievement(ach) for ach in item.get("achievements") or []]
@@ -739,7 +746,15 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
         ))
 
     projects = []
+    chosen = None
+    if vacancy_text:
+        # Los proyectos los elige el código (cv_projects); el modelo solo necesita ver esos, no los 19.
+        from .llm.cv_projects import _freelance_projects
+
+        chosen = {p.name for p in _freelance_projects(compact, vacancy_text)}
     for item in compact.get("projects") or []:
+        if chosen is not None and item.get("name") not in chosen:
+            continue
         desc = str(item.get("description") or "").strip()
         if len(desc) > 180:
             desc = desc[:177] + "…"
@@ -782,26 +797,50 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
     return out
 
 
-def _prompt_job_for_vacancy(item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict) -> dict:
+def _prompt_job_for_vacancy(
+    item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict, taken: Optional[list[str]] = None
+) -> dict:
     """Un empleo para el prompt de una vacante: sus mejores hechos, en orden, y su presupuesto de viñetas.
 
-    No van las variantes de otros carriles ni el alcance como hecho suelto (el modelo lo escribía
-    tal cual: «Lideré el backoffice en un equipo de 4 personas.»); ``team_size`` va aparte para que
-    entre dentro de la viñeta principal.
+    Van exactamente ``budget`` hechos, los mejores para la vacante: el modelo escribe una viñeta por
+    hecho y no elige. Antes iban ``budget + 2`` para que escogiera, y escogía mal (en el CV de Hitachi
+    del 15 dic tiró el hecho de los módulos de React Native y fundió dos en una línea genérica).
+    No van las variantes de otros carriles, ni el alcance ni ``team_size``: con el tamaño del equipo
+    suelto, el modelo escribía «Led a 4-person team» en 5 de 6 CVs aunque ningún hecho lo diga.
     """
     from .llm.cv_roles import _norm
     from .llm.fact_rank import rank_job_facts
     from .skill_stack import _alias_index, _in_vacancy, _norm as _skill_norm
 
+    from .cv_gate import _same_fact
+    from .llm.fact_owner import same_topic
+
     budget = budgets.get(_norm(item.get("company") or ""), 2)
     ranked = [f for f in rank_job_facts(item, compact, vacancy_text, lane) if f.kind != "scope"]
+    # El mismo hecho en dos empleos (las pantallas desde Figma están en cuatro) va solo en el más
+    # reciente, y dos hechos del mismo tema en un empleo no van juntos: la compuerta quitaba la
+    # viñeta repetida sin reponerla y el empleo quedaba corto (Multiplica, 15 dic: Lumston 2 de 3).
+    chosen_texts: list[str] = []
+    picked = []
+    for fact in ranked:
+        if len(picked) >= budget:
+            break
+        if any(_same_fact(fact.text, other) for other in (taken or [])):
+            continue
+        if any(same_topic(fact.text, other) for other in chosen_texts):
+            continue
+        picked.append(fact)
+        chosen_texts.append(fact.text)
+    if taken is not None:
+        taken.extend(chosen_texts)
     facts: list[dict] = []
-    for fact in ranked[: budget + 2]:
+    for fact in picked:
         if fact.kind == "achievement":
             ach = _prompt_achievement(fact.payload) or {"result": fact.text}
             facts.append({"id": fact.id, **ach})
         else:
-            facts.append({"id": fact.id, "text": fact.text})
+            # Una línea por hecho, con el id al frente: menos tokens que un objeto por hecho.
+            facts.append(f"[{fact.id}] {fact.text}")
     aliases = _alias_index(compact)
     vacancy_norm = _skill_norm(vacancy_text)
     variant = (item.get("lane_variants") or {}).get(lane) or {}
@@ -820,11 +859,8 @@ def _prompt_job_for_vacancy(item: dict, compact: dict, vacancy_text: str, lane: 
         "dates": item.get("dates") if item.get("dates_verified", True) else "",
         "technologies": techs[:12],
         "facts": facts,
-        "bullets_required": budget,
+        "bullets_required": len(facts),
     }
-    team = (item.get("scope") or {}).get("team_size")
-    if team not in (None, ""):
-        out["team_size"] = team
     return out
 
 
@@ -854,6 +890,8 @@ def protected_terms(compact: dict) -> list[str]:
         add(item.get("company"))
         for tech in item.get("technologies") or []:
             add(tech)
+        for client in item.get("clients") or []:
+            add(client)  # «Doña Tota», «Tec de Monterrey»: sin esto votaban como español en un CV en inglés
     for name in compact.get("project_names") or []:
         add(name)
     for item in compact.get("projects") or []:
