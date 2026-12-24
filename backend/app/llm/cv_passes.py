@@ -7,7 +7,7 @@ import re
 from typing import Callable, Optional
 
 from ..language_guard import LanguageItem, Translator, detect_language, repair_language
-from ..locale_util import localize_skill_label
+from ..locale_util import localize_skill_label, localize_skill_terms
 from ..text_quality import ERROR, Issue, clean_text, find_issues, kind_for_path, quality_score
 from .cv_roles import _FAMILY_LABEL
 from .cv_claims import _job_metric_values, _labels, _mentions, _metric_values, _project_metric_problem
@@ -69,7 +69,7 @@ def _apply_language(
     ]
     final, report = repair_language(items, locale, translator, protected)
     merged = dict(fields)
-    merged.update(final)
+    merged.update({path: localize_skill_terms(text, locale) for path, text in final.items()})
     return merged, report.as_dict()
 
 

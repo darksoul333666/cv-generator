@@ -323,8 +323,11 @@ def test_e2e_english_generation(monkeypatch):
     assert sent_jobs["UffPay"]["dates"] == "Apr 2026 – Present · Jan 2024 – Jul 2024"
     assert sent_jobs["Monkey Cave"]["dates"] == "Jan 2022 – May 2023"
     assert "Corus" not in sent_jobs
-    # Corus sigue oculta; Safra Bank y Altos Aceros ya tienen stack declarado por el usuario.
-    assert {"Safra Bank", "Altos Aceros"} <= {p["name"] for p in sent["projects"]}
+    # Al prompt solo van los proyectos que el CV mostrará (los elige cv_projects): nunca los de empleo,
+    # cuyo contenido ya viaja en los hechos del empleo, y a lo más 3.
+    assert len(sent["projects"]) <= 3
+    assert not any(p["is_employment"] for p in sent["projects"])
+    assert not ({"Safra Bank", "Altos Aceros"} & {p["name"] for p in sent["projects"]})
 
     # Ningún hecho del modelo se duplicó al rellenar con el maestro.
     grain = jobs["Grainchain Inc"].bullets
@@ -726,3 +729,41 @@ def test_ollama_provider_is_gone(monkeypatch):
     for path in (ROOT / "app").rglob("*.py"):
         assert "ollama" not in path.read_text(encoding="utf-8").lower(), path
     assert not (ROOT / "app" / "llm" / "ollama_backend.py").exists()
+
+
+def test_a_spanish_skill_name_translated_to_its_english_label_is_not_a_missing_term():
+    # «Microservicios» es skill del perfil (término protegido); traducida a «microservices» no se perdió.
+    source = "Fintech de billetera y tarjetas: backoffice de operaciones, app móvil y microservicios en AWS."
+    candidate = "Wallet and card fintech: operations back office, mobile app and microservices on AWS."
+    assert translation_problem(source, candidate, "en", ["Microservicios", "AWS"]) is None
+    assert translation_problem("App offline first con SQLite", "Offline-first app with SQLite", "en", ["Offline first", "SQLite"]) is None
+    dropped = "Wallet and card fintech: operations back office and mobile app on AWS."
+    assert translation_problem(source, dropped, "en", ["Microservicios", "AWS"]).startswith("terms_missing")
+
+
+def test_client_names_are_protected_so_they_do_not_vote_as_spanish():
+    from app.compact_master import protected_terms
+
+    compact = {"experience": [{"company": "Lumston", "technologies": [], "clients": ["Doña Tota", "Tec de Monterrey"]}]}
+    protected = protected_terms(compact)
+    assert "Doña Tota" in protected and "Tec de Monterrey" in protected
+    source = "Agencia de software: proyectos para Volaris, Doña Tota, Tec de Monterrey, Baker Tilly y Acolyte en Angular, React y NestJS."
+    candidate = "Software agency: projects for Volaris, Doña Tota, Tec de Monterrey, Baker Tilly and Acolyte in Angular, React and NestJS."
+    assert translation_problem(source, candidate, "en", protected + ["Angular", "React", "NestJS"]) is None
+
+
+def test_spanish_skill_names_match_the_vacancy_in_english_and_come_out_translated():
+    from app.cv_review import _vacancy_terms
+    from app.llm.cv_passes import _apply_language
+
+    master = {"skill_inventory": ["Mentoría", "Microservicios", "AWS Lambda"], "skill_aliases": {}}
+    terms = _vacancy_terms(master, "We need mentoring, microservices and AWS Lambda", [])
+    assert set(terms) == {"Mentoría", "Microservicios", "AWS Lambda"}
+
+    def translator(texts, locale):
+        return [t.replace("Fintech de billetera: ", "Wallet fintech: ").replace(" en AWS", " on AWS") for t in texts]
+
+    fields = {"experience[0].context": "Fintech de billetera: Microservicios en AWS"}
+    out, report = _apply_language(fields, "en", ["Microservicios", "AWS"], translator)
+    assert out["experience[0].context"] == "Wallet fintech: Microservices on AWS"
+    assert not report["unresolved"]

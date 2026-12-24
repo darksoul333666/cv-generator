@@ -214,7 +214,15 @@ def _appears(needle: str, haystack: str) -> bool:
 
 
 def _alias_index(master: dict) -> dict[str, list[str]]:
+    from .locale_util import localize_skill_label
+
     out: dict[str, list[str]] = {k: list(v) for k, v in _DEFAULT_ALIASES.items()}
+    # Una skill escrita en español («Mentoría») también cuenta cuando la vacante la pide en inglés
+    # («mentoring»); sin esto la nota decía que no estaba en el perfil (23 dic 2026).
+    for skill in master.get("skill_inventory") or []:
+        label = localize_skill_label(str(skill), "en")
+        if label != skill:
+            out.setdefault(str(skill), []).append(label)
     raw = master.get("skill_aliases") or master.get("skillAliases") or {}
     if isinstance(raw, dict):
         for key, val in raw.items():

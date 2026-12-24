@@ -435,10 +435,28 @@ def localize_cv_wording(text: str, locale: Locale) -> str:
     return text
 
 
+# Skills del perfil escritas en español y su nombre en inglés. Es la única tabla: la usan la
+# sección de skills del CV (cv_passes) y el validador de traducciones (language_guard), que sin
+# ella daba «terms_missing=['Microservicios']» al traducir «microservicios en AWS» (23 dic 2026:
+# dos CVs en inglés no se generaron). Las tecnologías y marcas no van aquí: no se traducen.
 _SKILL_PHRASES_EN = {
     "virtualización de tablas": "Table virtualization",
     "virtualizacion de tablas": "Table virtualization",
     "ecosistema sap": "SAP ecosystem",
+    "microservicios": "Microservices",
+    "offline first": "Offline-first",
+    "observabilidad": "Observability",
+    "mentoría": "Mentoring",
+    "mentoria": "Mentoring",
+    "liderazgo técnico": "Technical leadership",
+    "liderazgo tecnico": "Technical leadership",
+    "gestión de proyectos": "Project management",
+    "gestion de proyectos": "Project management",
+    "gestión de sprints": "Sprint management",
+    "gestion de sprints": "Sprint management",
+    "adaptabilidad": "Adaptability",
+    "innovación": "Innovation",
+    "innovacion": "Innovation",
 }
 
 
@@ -447,3 +465,33 @@ def localize_skill_label(name: str, locale: Locale) -> str:
     if locale == "en":
         return _SKILL_PHRASES_EN.get(key, name)
     return name
+
+
+_SKILL_WORD_RE = re.compile(
+    "|".join(r"\b" + re.escape(k) + r"\b" for k in sorted(_SKILL_PHRASES_EN, key=len, reverse=True)),
+    re.IGNORECASE,
+)
+
+
+def localize_skill_terms(text: str, locale: Locale) -> str:
+    """Pone en inglés las skills del perfil escritas en español que queden en un texto traducido.
+
+    El traductor conserva los términos protegidos tal cual, y las skills lo son: «microservicios en
+    AWS» salía como «Microservicios on AWS». Conserva la caja: en minúsculas si así iba."""
+    if locale != "en" or not text:
+        return text
+
+    def swap(match: re.Match) -> str:
+        label = _SKILL_PHRASES_EN[" ".join(match.group(0).lower().split())]
+        return label.lower() if match.group(0)[0].islower() else label
+
+    return _SKILL_WORD_RE.sub(swap, text)
+
+
+def skill_label_forms(name: str, locale: Locale) -> set[str]:
+    """Formas (en minúsculas) en que ``name`` puede aparecer traducido a ``locale``: con y sin guion."""
+    label = localize_skill_label(name, locale)
+    if label == name:
+        return set()
+    low = " ".join(label.lower().split())
+    return {low, low.replace("-", " "), low.replace(" ", "-")}
