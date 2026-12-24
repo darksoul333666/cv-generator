@@ -305,3 +305,54 @@ def test_the_cv_shows_the_context_line_under_the_role_and_translates_it():
     cv_en, _ = _build_cv(data, CvDocument(id="b", name="x", email=""), master, "en", BACKEND_VACANCY, translator)
     uff_en = next(j for j in cv_en.experience if j.company == "UffPay")
     assert uff_en.context.startswith("Card and wallet fintech")
+
+
+# --- Resumen: solo tecnologías que alguna viñeta respalda (2026-12-24) ------------------------------
+
+
+def test_the_summary_drops_a_tech_no_bullet_backs_and_keeps_the_rest():
+    from app.llm.cv_builder import _summary_without_unbacked_tech
+    from app.models import CvDocument, ExperienceItem
+
+    master = {**_tool_master(), "skills": {"backend": ["NestJS"], "databases": ["PostgreSQL"], "devops": ["Docker"], "testing": ["Jest"], "payments": ["payments"]}}
+    cv = CvDocument(
+        id="s", name="x", email="",
+        summary="Backend developer con NestJS, PostgreSQL y Docker. Pruebas con Jest. Foco en payments.",
+        experience=[ExperienceItem(company="UffPay", role="Backend", period="", context="Fintech de pagos.",
+                                   bullets=["Modelé la base en PostgreSQL con 26 migraciones.", "Construí la API en NestJS."])],
+    )
+    out, fixed = _summary_without_unbacked_tech(cv, master)
+    assert out.summary == "Backend developer con NestJS y PostgreSQL. Foco en payments."
+    assert fixed[0]["part"] == "summary" and "Docker" in fixed[0]["action"] and "Jest" in fixed[0]["action"]
+    assert "payments" not in fixed[0]["action"]  # concepto, no producto: se queda
+
+
+def test_the_summary_keeps_a_tech_the_context_line_or_a_project_backs():
+    from app.llm.cv_builder import _summary_without_unbacked_tech
+    from app.models import CvDocument, ExperienceItem
+
+    master = {**_tool_master(), "skills": {"cloud": ["AWS"], "backend": ["NestJS"]}}
+    cv = CvDocument(
+        id="s", name="x", email="", summary="Backend con NestJS y microservicios en AWS.",
+        experience=[ExperienceItem(company="UffPay", role="Backend", period="", context="Fintech: microservicios en AWS.",
+                                   bullets=["Construí la API en NestJS."])],
+    )
+    out, fixed = _summary_without_unbacked_tech(cv, master)
+    assert out.summary == cv.summary and fixed == []
+
+
+def test_dropping_a_term_leaves_no_oxford_comma_double_conjunction_or_dangling_preposition():
+    from app.llm.cv_claims import _drop_terms
+
+    assert _drop_terms("Focused on Angular, Python, and AWS Lambda.", ["Python"])[0] == "Focused on Angular and AWS Lambda."
+    assert _drop_terms("Implemented APIs, clean architecture, and scalable flows with Docker.", ["Docker"])[0] == (
+        "Implemented APIs, clean architecture, and scalable flows."  # la coma de Oxford de una lista de 3 se queda
+    )
+    assert _drop_terms("Reduced load time, while testing with Jest and debugging with Sentry.", ["Jest"])[0] == (
+        "Reduced load time, while debugging with Sentry."
+    )
+    assert _drop_terms("Skills: React. Pruebas con Jest. Foco en pagos.", ["Jest"])[0] == "Skills: React. Foco en pagos."
+    assert _drop_terms("Integrated Figma designs, REST APIs, and responsive UI patterns.", ["REST APIs"])[0] == (
+        "Integrated Figma designs and responsive UI patterns."
+    )
+    assert _drop_terms("Construí flujos con APIs, Docker, CI/CD y OpenAPI.", ["Docker", "OpenAPI"])[0] == "Construí flujos con APIs y CI/CD."

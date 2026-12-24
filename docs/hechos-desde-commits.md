@@ -204,3 +204,16 @@ del mismo defecto cerrados con la misma tabla: «Microservicios» quedaba sin tr
 traducidos (`localize_skill_terms` tras cada traducción) y la cobertura no reconocía «mentoring» o
 «adaptability» como skills del perfil (`_alias_index` agrega el nombre en inglés). 510 pruebas.
 Pendiente visto: `match_percent` 0 en los CVs nuevos (el modelo ya no lo devuelve; era solo referencia).
+
+## 2026-12-24: el resumen solo nombra tecnologías que alguna viñeta respalda
+
+Medido en 28 CVs del 21 al 23: 10 decían en el resumen Docker, Jest, GitHub Actions, PostgreSQL,
+OpenAPI o NestJS sin una viñeta que lo mostrara. El prompt lo pedía; ahora lo hace el código
+(`_summary_without_unbacked_tech`, tras la compuerta y la reposición): skills de categorías de
+producto (lenguajes, frontend, backend, móvil, bases de datos, nube, devops, pruebas) que están en
+el resumen y en ninguna viñeta, línea de descripción ni proyecto se quitan; una tecnología cuenta
+como respaldada si otra la implica (TypeScript por Angular, Node.js por NestJS: la tabla `_IMPLIES`
+del ranking). Conceptos (payments, Clean Architecture, liderazgo) no se tocan. Queda registrado en
+`gate_fixed` con antes y después. `_drop_terms` ahora quita todas las apariciones y deja limpias
+las listas (coma de Oxford, «and and», «with.», «testing with Jest and debugging with Sentry»,
+oraciones que quedarían en una palabra). 513 pruebas.

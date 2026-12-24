@@ -492,6 +492,7 @@ def _drop_terms(text: str, terms: list[str]) -> tuple[str, list[str]]:
 
     «with Node.js, NestJS and .NET» → «with Node.js and NestJS». Si el término no está en una
     lista, se quita la oración entera (siempre que quede otra). Devuelve (texto, términos quitados).
+    Todas las apariciones: «Jest» puede estar en la lista de skills y luego en «testing with Jest».
     """
     dropped: list[str] = []
     for term in sorted({t for t in terms if t}, key=len, reverse=True):
@@ -499,36 +500,91 @@ def _drop_terms(text: str, terms: list[str]) -> tuple[str, list[str]]:
         if not re.search(t, text, re.IGNORECASE):
             continue
         dropped.append(term)
-        # «…, X and T» → «…, X» y la coma anterior pasa a ser la conjunción.
-        paren = re.sub(rf"\s*\(\s*{t}\s*\)", "", text, count=1, flags=re.IGNORECASE)
-        if paren == text:  # «AWS/Azure» → «AWS»
-            paren = re.sub(rf"/\s*{t}|{t}\s*/", "", text, count=1, flags=re.IGNORECASE)
-        if paren != text:
-            text = paren
-            continue
-        m = re.search(rf"\s+({_CONJ})\s+{t}", text, re.IGNORECASE)
-        if m:
-            conj = m.group(1)
-            head, tail = text[: m.start()], text[m.end():]
-            clause_start = max(head.rfind("."), head.rfind(";"), head.rfind(":"))
-            comma = head.rfind(", ")
-            if comma > clause_start and comma >= len(head) - 60:
-                head = f"{head[:comma]} {conj} {head[comma + 2:]}"
-            text = head + tail
-            continue
-        new = re.sub(rf"\s*,\s*{t}", "", text, count=1, flags=re.IGNORECASE)
-        if new == text:
-            new = re.sub(rf"{t}\s*(?:,\s*|\s+{_CONJ}\s+)", "", text, count=1, flags=re.IGNORECASE)
-        if new == text:
-            sentences = re.split(r"(?<=[.!?])\s+", text)
-            kept = [s for s in sentences if not re.search(t, s, re.IGNORECASE)]
-            new = " ".join(kept) if kept and len(kept) < len(sentences) else text
+        for _ in range(4):  # una pasada por aparición
+            new = _drop_once(text, t)
             if new == text:
-                dropped.pop()
-        text = new
+                break
+            text = new
+            if not re.search(t, text, re.IGNORECASE):
+                break
+        else:
+            pass
+        if re.search(t, text, re.IGNORECASE) and new == text:
+            dropped.pop()
     text = re.sub(r"\(\s*\)", "", text)
+    text = _tidy_after_drop(text)
     text = re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", text)).strip()
     return text, dropped
+
+
+def _drop_once(text: str, t: str) -> str:
+    """Quita una aparición del término ``t`` (regex) y devuelve el texto; igual si no pudo."""
+    # «(T)» → nada; «AWS/T» → «AWS».
+    new = re.sub(rf"\s*\(\s*{t}\s*\)", "", text, count=1, flags=re.IGNORECASE)
+    if new == text:
+        new = re.sub(rf"/\s*{t}|{t}\s*/", "", text, count=1, flags=re.IGNORECASE)
+    if new != text:
+        return new
+    # «…, X and T» → «…, X», y la coma anterior pasa a ser la conjunción si pertenece a la misma lista.
+    m = re.search(rf"\s+({_CONJ})\s+{t}", text, re.IGNORECASE)
+    if m:
+        conj = m.group(1)
+        head, tail = text[: m.start()], text[m.end():]
+        if head.endswith(","):  # coma de Oxford: «A, B, and T»
+            head = head[:-1]
+        clause_start = max(head.rfind("."), head.rfind(";"), head.rfind(":"))
+        comma = head.rfind(", ")
+        same_list = comma > clause_start and comma >= len(head) - 60 and not re.search(
+            rf"\s{_CONJ}\s", head[comma:], re.IGNORECASE
+        )
+        if same_list:
+            head = f"{head[:comma]} {conj} {head[comma + 2:]}"
+        return head + tail
+    new = re.sub(rf"\s*,\s*{t}", "", text, count=1, flags=re.IGNORECASE)
+    if new != text:
+        return new
+    # Estructura paralela «testing with T and debugging with S» → «debugging with S» (y al revés).
+    new = re.sub(
+        rf"\b\w+\s+{_DANGLING_PREP}\s+{t}\s+{_CONJ}\s+(?=\w+\s+{_DANGLING_PREP}\s)", "", text, count=1, flags=re.IGNORECASE
+    )
+    if new == text:
+        new = re.sub(rf"\s+{_CONJ}\s+\w+\s+{_DANGLING_PREP}\s+{t}(?=\s*[.;,]|\s*$)", "", text, count=1, flags=re.IGNORECASE)
+    if new != text:
+        return new
+    new = re.sub(rf"{t}\s*(?:,\s*|\s+{_CONJ}\s+)", "", text, count=1, flags=re.IGNORECASE)
+    if new != text:
+        return new
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    kept = [s for s in sentences if not re.search(t, s, re.IGNORECASE)]
+    without_sentence = " ".join(kept) if kept and len(kept) < len(sentences) else text
+    # «…flows with T.» → «…flows.»; pero «Pruebas con T.» → se va la oración, no queda «Pruebas.».
+    new = re.sub(rf"\s+{_DANGLING_PREP}\s+{t}(?=\s*[.;,]|\s*$)", "", text, count=1, flags=re.IGNORECASE)
+    if new != text:
+        touched = next((s for s in re.split(r"(?<=[.!?])\s+", new) if s not in sentences), "")
+        if len(touched.split()) >= 3 or without_sentence == text:
+            return new
+    return without_sentence
+
+
+_DANGLING_PREP = r"(?:with|using|in|on|con|usando|en|mediante)"
+
+
+def _tidy_after_drop(text: str) -> str:
+    """Restos que deja quitar un término de una lista en inglés con coma de Oxford o al final de una frase.
+
+    «Angular, and AWS Lambda» → «Angular and AWS Lambda»; «and and» → «and»; «flows with.» → «flows.».
+    """
+    # Coma de Oxford huérfana: «A, and B» cuando antes de la coma ya no queda otra coma en la cláusula.
+    def oxford(m: re.Match) -> str:
+        head = text[: m.start()]
+        clause = head[max(head.rfind("."), head.rfind(";"), head.rfind(":")) + 1 :]
+        return f" {m.group(1)} " if "," not in clause else m.group(0)
+
+    text = re.sub(rf",\s+({_CONJ})\s+", oxford, text)
+    text = re.sub(rf"\b({_CONJ})\s+\1\b", r"\1", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\s+{_DANGLING_PREP}\s*([.;,]|$)", r"\1", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\s+{_CONJ}\s*([.;]|$)", r"\1", text, flags=re.IGNORECASE)  # «…, KYC and.» → «…, KYC.»
+    return text
 
 
 _EQUIV_RES = (

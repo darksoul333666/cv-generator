@@ -150,7 +150,8 @@ def test_proofreader_fixes_are_applied_and_validated(master):
         return out
 
     cv, report = _build(master, data, proofreader=proofreader)
-    assert cv.summary == "Builds end-to-end features with React and Node.js."
+    # Node.js sale del resumen: ninguna viñeta de este CV lo respalda (React sí: Grainchain es frontend).
+    assert cv.summary == "Builds end-to-end features with React."
     grain = next(j for j in cv.experience if j.company == "Grainchain Inc")
     assert any("from 8 s to 3 s" in b for b in grain.bullets)
     proof = report["quality"]["proofread"]

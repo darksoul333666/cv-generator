@@ -138,6 +138,55 @@ def _lane_position(source: dict, lane: str) -> str:
     return str(variant.get("position") or "").strip()
 
 
+_PRODUCT_SKILL_CATEGORIES = ("languages", "frontend", "backend", "mobile", "databases", "cloud", "devops", "testing")
+
+
+def _summary_without_unbacked_tech(cv: CvDocument, master: dict) -> tuple[CvDocument, list[dict]]:
+    """Quita del resumen las tecnologías que ninguna viñeta, línea de descripción ni proyecto respalda.
+
+    El prompt pide que resumen y viñetas cuenten la misma historia; medido (21–23 dic 2026), 13 de 28
+    CVs decían en el resumen Docker, Jest, GitHub Actions o PostgreSQL sin una sola viñeta que lo
+    mostrara. Solo las skills de categorías de producto (lenguajes, frontend, backend, móvil, bases
+    de datos, nube, devops, pruebas): un concepto («payments», «Clean Architecture», «Liderazgo») puede
+    estar dicho de otra forma. Se corre con las viñetas ya finales (tras la compuerta y la reposición).
+    """
+    from ..cv_review import _experience_text
+    from ..skill_stack import _alias_index, _in_vacancy, _norm as _norm_text
+
+    summary = cv.summary or ""
+    if not summary.strip():
+        return cv, []
+    aliases = _alias_index(master)
+    backing = _experience_text(cv)
+    in_summary = _norm_text(summary)
+    skills = master.get("skills") or {}
+    products: list[str] = []
+    if isinstance(skills, dict):
+        for category in _PRODUCT_SKILL_CATEGORIES:
+            products.extend(str(t) for t in skills.get(category) or [])
+    else:
+        products = [str(t) for t in (master.get("skill_inventory") or []) if _looks_like_tech(str(t))]
+    from .fact_rank import _IMPLIES
+
+    def backed(term: str) -> bool:
+        # «TypeScript» lo respalda una viñeta de Angular; «Node.js», una de NestJS (misma tabla del ranking).
+        return _in_vacancy(term, backing, aliases) or any(tok in backing for tok in _IMPLIES.get(term.lower(), ()))
+
+    stray = [term for term in dict.fromkeys(products) if _in_vacancy(term, in_summary, aliases) and not backed(term)]
+    if not stray:
+        return cv, []
+    new_summary, dropped = _drop_terms(summary, stray)
+    if not dropped or new_summary == summary:
+        return cv, []
+    fixed = [{
+        "part": "summary",
+        "action": f"se quitó {', '.join(dropped)} del resumen: ninguna viñeta lo respalda",
+        "before": summary,
+        "after": new_summary,
+    }]
+    return cv.model_copy(update={"summary": new_summary}), fixed
+
+
 def _context_line(source: dict, locale: str) -> str:
     """La línea de descripción del empleo (``cvContext`` del perfil), bajo el cargo.
 
@@ -564,6 +613,10 @@ def _build_cv(
                 cv, master, None, repeated_metrics=report["repeated_metrics"], language_unresolved=[]
             )
             gate = GateResult(blocked=again.blocked, problems=again.problems, fixed=gate.fixed + refilled + again.fixed)
+    if not gate.blocked:
+        cv, summary_fixed = _summary_without_unbacked_tech(cv, master)
+        if summary_fixed:
+            gate = GateResult(blocked=gate.blocked, problems=gate.problems, fixed=gate.fixed + summary_fixed)
     report["gate"] = gate.as_dict()
     if gate.blocked:
         report["notes"].append(f"CV bloqueado por la compuerta: {gate.reason()}")
