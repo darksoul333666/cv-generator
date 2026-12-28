@@ -2833,7 +2833,7 @@
       "id": "project_cv_generator",
       "name": "CV Generator",
       "type": "personal-product",
-      "description": "Plataforma de IA propia, construida sobre todo con Claude Code (empezó con Cursor), que evalúa vacantes y genera CVs a la medida: extracción estructurada con LLMs (OpenAI y Gemini), pipeline de varias pasadas con validación automática de lo que genera el modelo y más de 400 pruebas automatizadas.",
+      "description": "Plataforma de IA propia, construida sobre todo con Claude Code (empezó con Cursor), que evalúa vacantes y genera CVs a la medida: el código elige los hechos del perfil y el modelo solo redacta; compuerta que bloquea y repara lo no respaldado, con reposición; extracción de vacantes con citas verificadas; rúbrica y cobertura por CV; más de 500 pruebas automatizadas.",
       "domain": [
         "AI",
         "HR tech"
@@ -2843,9 +2843,11 @@
         "Chrome extension"
       ],
       "features": [
-        "Extracción estructurada de vacantes con LLMs (OpenAI y Gemini) y JSON schema",
+        "Extracción estructurada de vacantes con LLMs (OpenAI y Gemini) y JSON schema, con citas verificadas contra el texto original",
         "Evaluación con filtros y puntaje deterministas sobre lo extraído",
-        "Generación de CVs en varias pasadas con verificación contra el perfil (sin inventar tecnologías ni métricas)",
+        "Selección de hechos del perfil por relevancia en código; el modelo solo redacta",
+        "Compuerta que rastrea cada viñeta a su hecho y bloquea o repara tecnologías, métricas y títulos sin respaldo, con reposición",
+        "Rúbrica de calidad y cobertura de lo pedido por CV",
         "Búsqueda diaria de vacantes y extensión de Chrome que asiste la postulación"
       ],
       "technologies": [
@@ -2888,10 +2890,11 @@
       "contribution": "full",
       "experienceId": null,
       "engagement": "personal",
-      "cvLine": "Plataforma propia de IA, construida con Claude Code, que evalúa vacantes y genera CVs a la medida: extracción estructurada con LLMs (OpenAI y Gemini), validación automática de lo que genera el modelo (bloquea tecnologías, métricas y títulos que el perfil no respalda) y más de 400 pruebas automatizadas.",
+      "cvLine": "Plataforma propia que evalúa vacantes y genera CVs a la medida con LLMs (OpenAI y Gemini), diseñada para que el modelo no invente: el código elige los hechos del perfil por relevancia y el modelo solo redacta; cada viñeta se rastrea a su hecho de origen y una compuerta bloquea y repara tecnologías, métricas y títulos sin respaldo, con reintento y reposición automática. La extracción de vacantes exige citas verificadas contra el texto original, y la calidad se mide por CV con rúbrica y cobertura de lo pedido. Más de 500 pruebas automatizadas; FastAPI, Next.js y extensión de Chrome.",
       "notes": [
         "Proyecto propio del usuario, 2026. Evidencia: este repositorio.",
-        "Confirmado por el usuario el 2026-12-02: lo empezó con Cursor y la gran mayoría la hizo con Claude Code. 406 pruebas al 2026-12-02."
+        "Confirmado por el usuario el 2026-12-02: lo empezó con Cursor y la gran mayoría la hizo con Claude Code. 406 pruebas al 2026-12-02.",
+        "Descripción reescrita el 2026-12-28 con foco en la ingeniería (aprobada por el usuario); 519 pruebas al 2026-12-28."
       ]
     }
   ],
