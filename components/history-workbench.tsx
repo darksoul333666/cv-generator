@@ -1154,7 +1154,7 @@ export function HistoryWorkbench() {
                     </p>
                   ) : (
                     <p className="text-zinc-700">
-                      <span className="font-medium">Match:</span>{" "}
+                      <span className="font-medium" title="De las tecnologías que pide la vacante, el porcentaje que respalda una viñeta">Cobertura en viñetas:</span>{" "}
                       {detail.match_percent.toFixed(0)}%
                       {detail.reason ? ` · ${detail.reason}` : ""}
                     </p>

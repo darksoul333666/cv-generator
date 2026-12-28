@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, List
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class MatcherOut(BaseModel):
@@ -91,12 +91,8 @@ def normalize_optimizer_item(raw: Any) -> dict[str, Any]:
     exp = raw.get("experience") or []
     if isinstance(exp, dict):
         exp = [exp]
-    score = raw.get("match_score")
-    if score is None:
-        score = raw.get("match_percent") or 0
     return {
         "target_role": _first_text(raw.get("target_role"), raw.get("title")),
-        "match_score": score,
         "summary": _summary_text(raw.get("summary")),
         "skills": _as_str_list(raw.get("skills")),
         "keywords": _as_str_list(raw.get("keywords")),
@@ -129,7 +125,6 @@ class OptimizerOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     target_role: str = ""
-    match_score: float = 0
     summary: str = ""
     skills: List[str] = Field(default_factory=list)
     keywords: List[str] = Field(default_factory=list)
@@ -139,14 +134,6 @@ class OptimizerOut(BaseModel):
     @classmethod
     def _aliases(cls, value: Any) -> Any:
         return normalize_optimizer_item(value) if isinstance(value, dict) else value
-
-    @field_validator("match_score", mode="before")
-    @classmethod
-    def _score(cls, value: Any) -> float:
-        try:
-            return float(value or 0)
-        except (TypeError, ValueError):
-            return 0.0
 
 
 class TranslationOut(BaseModel):

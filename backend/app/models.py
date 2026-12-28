@@ -112,7 +112,7 @@ class MatchResponse(BaseModel):
 
 class TailorResponse(BaseModel):
     cv: CvDocument
-    match_percent: float = Field(description="Estimación (0-100) del alineamiento")
+    match_percent: float = Field(description="% de tecnologías pedidas que respalda una viñeta (lo calcula el código)")
     reason: str = ""
     notes_to_verify: List[str] = Field(default_factory=list)
     gaps: List[str] = Field(default_factory=list)

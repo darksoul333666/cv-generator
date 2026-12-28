@@ -175,7 +175,8 @@ export function VacancyWorkbench() {
               <span className="font-medium">Perfil:</span> {result.cv.title || result.cv.label}
             </p>
             <p className="text-zinc-700">
-              <span className="font-medium">Match:</span> {result.match_percent.toFixed(0)}%
+              <span className="font-medium" title="De las tecnologías que pide la vacante, el porcentaje que respalda una viñeta">Cobertura en viñetas:</span>{" "}
+              {result.match_percent.toFixed(0)}%
             </p>
             {result.company_name ? (
               <p className="text-zinc-700">

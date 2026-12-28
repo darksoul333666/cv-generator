@@ -230,3 +230,14 @@ certificación de Stripe sobre la cobertura de pruebas en un puesto de QA, las p
 sobre el ciclo de vida de tarjetas, «versión web en Angular» sobre «5 días → 1 día» en Nano Degree.
 Ahora el carril solo desempata (a igual puntaje va antes y conserva su id). Prueba nueva en
 `test_fact_rank.py`. 514 pruebas.
+
+## 2026-12-28: el «match» del historial lo calcula el código (cobertura en viñetas)
+
+Desde el 22 dic todos los CVs decían «Match: 0 %»: el número venía de un ``match_score`` que
+devolvía el modelo y el prompt medido ya no lo pide. El código ya calculaba por CV la cobertura de
+las tecnologías pedidas: la total (la palabra está en el CV) da casi siempre 100 porque la sección
+de skills lo trae todo; la de viñetas (una viñeta o proyecto la respalda) es la que varía, 21–100 %
+en los CVs del 21 al 25 dic. Ahora ``match_percent`` es esa cobertura en viñetas (`coverage_match`
+en `result_pack.py`), la UI la llama «Cobertura en viñetas» y el campo muerto ``match_score`` salió
+del esquema del optimizer. Los 100 CVs guardados se recalcularon desde la cobertura que ya tenían
+(93 cambiaron; respaldo en `.cache/generated_cvs.json.bak-20261228`). Mediana 60 %. 515 pruebas.

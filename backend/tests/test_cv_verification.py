@@ -290,6 +290,11 @@ def test_e2e_english_generation(monkeypatch):
     wrong = [t for t in _visible_text(cv) if detect_language(t, protected) not in {"en", "unknown"}]
     assert wrong == [], "\n".join(wrong)
     assert tailored.raw_meta["verification"]["language"]["status"] == "repaired"
+    # El match lo calcula el código: % de tecnologías pedidas con una viñeta que las respalde
+    # (el modelo mandó match_score 8.5 y no cuenta; hasta el 28 dic salía 85 o, sin el campo, 0).
+    coverage = tailored.raw_meta["verification"]["coverage"]
+    assert coverage["experience_percent"] is not None
+    assert tailored.match_percent == coverage["experience_percent"] != 85
 
     jobs = {job.company: job for job in cv.experience}
     # El bullet que el modelo dejó en español se tradujo; no desapareció.

@@ -33,10 +33,7 @@ def pack_optimizer(
     cv_out, report = _build_cv(data, cv, master, locale, vacancy_text, translator, proofreader)
     for note in report.get("notes") or []:
         logger.warning("[verify] %s", note)
-    match_percent = float(data.get("match_score") or 0)
-    if match_percent <= 10:
-        match_percent *= 10
-    match_percent = max(0.0, min(100.0, match_percent))
+    match_percent = coverage_match(report.get("coverage") or {})
     reason = str(data.get("target_role") or cv_out.title or f"CV optimizado con {provider}")
     raw_meta: Dict[str, Any] = {
         "llm_provider": provider,
@@ -52,6 +49,21 @@ def pack_optimizer(
     if extra_meta:
         raw_meta.update(extra_meta)
     return cv_out, match_percent, reason, list(report.get("notes") or []), [], [], raw_meta
+
+
+def coverage_match(coverage: dict) -> float:
+    """El «match» del historial: de las tecnologías que pide la vacante, el % que respalda una viñeta.
+
+    Hasta el 2026-12-28 era un número que el modelo devolvía (``match_score``); el prompt dejó de
+    pedirlo y desde el 22 dic todos los CVs decían 0 %. La cobertura total (la palabra está en el
+    CV) casi siempre da 100 porque la sección de skills lo trae todo; la de viñetas es la que varía
+    (21–100 % en los 30 CVs del 21 al 25 dic) y la que ve quien lee el CV.
+    """
+    for key in ("experience_percent", "percent"):
+        value = coverage.get(key)
+        if value is not None:
+            return max(0.0, min(100.0, float(value)))
+    return 0.0
 
 
 def make_translator(
