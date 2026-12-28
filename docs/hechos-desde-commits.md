@@ -274,3 +274,14 @@ Laravel), SQL Server en Volaris Manifest (consultas y stored procedures), OpenSe
 completo hecho por él. El hecho «Eliminé falsos positivos del KYC» pasa a logro con cifra: 70 %
 menos falsos positivos, ajustando el umbral de InsightFace y los casos de borde. Con eso UffPay
 tiene tres logros con cifra y en la vacante «Full Stack con IA» el KYC va primero. 519 pruebas.
+
+## 2026-12-28: hechos de IA profundizados con el usuario
+
+Tres rondas de preguntas sobre los huecos que el propio perfil tenía anotados. Baker Tilly: los
+embeddings del modelo en SageMaker se indexaban en Amazon OpenSearch (k-NN) y la respuesta la
+redactaba un LLM vía Amazon Bedrock (modelo no recordado; sin cifras). Stebot: catálogo de 600
+productos; el agente usaba GPT-3.5 Turbo, pero en el CV se deja «API de OpenAI» sin el modelo para no
+envejecer el proyecto. UffPay: la comparación Gemini/OpenAI/Qwen para el OCR fue sobre un lote de
+documentos reales etiquetados, solo para elegir el modelo, sin cifra que recuerde; con agentes de
+Claude Code también revisa los PRs del equipo y corre varios en paralelo en ramas distintas.
+Blackeagle es UffPay y su reconocimiento facial es el mismo KYC. Esquema válido, 519 pruebas.
