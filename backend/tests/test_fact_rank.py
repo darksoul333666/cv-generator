@@ -84,8 +84,9 @@ def test_ai_vacancy_puts_kyc_first_and_the_tool_fact_last():
     assert ranked[0].score > ranked[-1].score
     ids = [f.id for f in ranked]
     # «Uso Claude Code…» es un hecho de proceso: va al final aunque la vacante hable de agentes;
-    # la cifra de pagos (resultado) queda detrás del KYC pero delante de la herramienta.
-    assert ids.index("uffpay.a0") > ids.index("uffpay.r2")
+    # la cifra de pagos (resultado) va en segundo lugar, detrás del KYC (desde el 28 dic: antes
+    # quedaba fuera del presupuesto y el empleo actual salía sin cifra en 19 de 31 CVs).
+    assert ids[0] == "uffpay.ai.r0" and ids[1] == "uffpay.a0"
     assert ids[-1] == "uffpay.r3" and ranked[-1].strength == "process"
     assert not any(i.startswith("uffpay.react_native.") or i.startswith("uffpay.react.") for i in ids)
 
@@ -376,3 +377,26 @@ def test_being_in_the_lane_adds_no_points_so_a_result_beats_a_lane_responsibilit
     assert ranked[1].kind == "lane"
     as_main = rank_job_facts({**job, "lane_variants": {}}, _master(), vacancy, "angular")
     assert ranked[1].score == next(f.score for f in as_main if f.id == "nano_degree.r0")  # el carril no suma puntos
+
+
+def test_the_best_result_goes_second_even_when_tech_rich_facts_outscore_it():
+    job = {
+        "company": "UffPay", "technologies": ["NestJS", "Next.js", "PostgreSQL", "Docker"], "positions": ["Dev"],
+        "responsibilities": [
+            "Lideré el backoffice de operaciones en NestJS y Next.js con PostgreSQL",
+            "Diseñé el modelo de datos con 26 migraciones en PostgreSQL y lo desplegué con Docker",
+            "Configuré pipelines de Docker y GitHub Actions para NestJS",
+        ],
+        "achievements": [{"description": "Reduje los errores en los flujos de pago", "metric": {"value": 25, "unit": "percent"},
+                          "detail": {"action": "Validaciones y depuración en producción"}}],
+    }
+    vacancy = "Backend Developer\nNestJS, Next.js, PostgreSQL, Docker, GitHub Actions."
+    ids = [f.id for f in rank_job_facts(job, _master(), vacancy)]
+    assert ids[1] == "uffpay.a0" and ids[0] != "uffpay.a0"  # el más relevante primero, la cifra segunda
+
+
+def test_a_job_without_results_keeps_its_order():
+    job = {"company": "Acme", "technologies": ["React"], "positions": ["Dev"],
+           "responsibilities": ["Desarrollé el frontend en React con hooks", "Construí el backend en Node.js y Express"]}
+    ids = [f.id for f in rank_job_facts(job, _master(), REACT_VACANCY)]
+    assert ids == ["acme.r0", "acme.r1"]

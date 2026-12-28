@@ -70,3 +70,24 @@ def test_mobile_first_is_not_a_mobile_vacancy():
     master = {**MASTER, "skills": {**MASTER["skills"], "mobile": ["Firebase"]}}
     stack = build_stack_from_master(master, "Frontend\nDiseño responsive con enfoque Mobile First.", shown_text="Firebase")
     assert stack.mobile == ""
+
+
+def test_a_skill_shows_only_the_vacancy_wording_without_the_profile_name_in_parentheses():
+    from app.skill_stack import _alias_index, _display_name, _norm
+
+    master = {"skills": {"backend": ["REST APIs"], "ai": ["function calling"]}, "skill_inventory": []}
+    aliases = _alias_index(master)
+    aliases.setdefault("REST APIs", []).append("APIs REST")
+    aliases.setdefault("function calling", []).append("tool calling")
+    vacancy = "Buscamos experiencia con APIs REST y tool calling."
+    assert _display_name("REST APIs", _norm(vacancy), aliases, vacancy) == "APIs REST"
+    assert _display_name("function calling", _norm(vacancy), aliases, vacancy) == "tool calling"
+    assert _display_name("REST APIs", _norm("Nada relacionado"), aliases, "Nada relacionado") == "REST APIs"
+
+
+def test_redux_toolkit_and_context_share_the_state_row_with_redux():
+    from app.skill_stack import _collect_by_row
+
+    rows = _collect_by_row({"skills": {"frontend": ["React", "Redux", "Redux Toolkit", "Context API"]}})
+    assert rows["state"] == ["Redux", "Redux Toolkit", "Context API"]
+    assert rows["frontend"] == ["React"]

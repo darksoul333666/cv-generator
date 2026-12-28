@@ -241,3 +241,20 @@ en los CVs del 21 al 25 dic. Ahora ``match_percent`` es esa cobertura en viñeta
 en `result_pack.py`), la UI la llama «Cobertura en viñetas» y el campo muerto ``match_score`` salió
 del esquema del optimizer. Los 100 CVs guardados se recalcularon desde la cobertura que ya tenían
 (93 cambiaron; respaldo en `.cache/generated_cvs.json.bak-20261228`). Mediana 60 %. 515 pruebas.
+
+## 2026-12-28: el mejor logro con cifra de cada empleo va en segundo lugar; skills sin paréntesis
+
+Una evaluación externa del CV «Desarrollador Full Stack con IA» (23 dic) señaló UffPay sin ninguna
+cifra. Causa: un hecho con dos o tres tecnologías pedidas (6–9 puntos) le gana siempre a un logro
+con una (3 + 4); los dos logros de UffPay quedaban en las posiciones 8 y 9 con presupuesto 5.
+Medido en 31 CVs del 21 al 28 dic: el empleo actual sin cifra en 19, y 65 de 130 empleos sin cifra.
+Ahora `_result_second` pone el mejor logro con cifra del empleo, como tarde, en segundo lugar (el
+presupuesto mínimo es 2). Simulado en 90 vacantes: empleos con cifra 240 → 368 de 368; empleo
+actual 55 → 90 de 90.
+
+De la misma evaluación, en la sección de skills: «REST APIs (APIs REST)», «function calling (tool
+calling)» y «AI agents (agentes de IA)» salían con el nombre del perfil más la grafía de la vacante;
+ahora solo la grafía de la vacante (`_display_name`). «Redux» iba solo en «Gestión de estado» y
+«Redux Toolkit» en Frontend: Redux Toolkit y Context API pasan a la fila de estado. Scrum, Agile,
+SOLID y patrones viven en la fila «Arquitectura», que ahora se llama «Arquitectura y prácticas»
+(«Architecture & practices»). 519 pruebas.

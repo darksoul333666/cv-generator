@@ -294,7 +294,22 @@ def rank_job_facts(job: dict, master: dict, vacancy_text: str, lane: str = "") -
         else:
             main.append(fact)
     main.sort(key=lambda f: (-f.score, 0 if f.kind == "lane" else 1))
-    return _cover_first(main) + overview + tools
+    return _result_second(_cover_first(main)) + overview + tools
+
+
+def _result_second(facts: list[RankedFact]) -> list[RankedFact]:
+    """El mejor logro con cifra del empleo va, como tarde, en segundo lugar.
+
+    Un hecho con dos o tres tecnologías pedidas (6–9 puntos) le gana siempre a un resultado con una
+    (3 + 4), así que el empleo actual salía sin ninguna cifra: 19 de 31 CVs del 21 al 28 dic, y 65
+    de 130 empleos. El presupuesto mínimo es 2, luego en segundo lugar entra en todos los empleos.
+    El primero sigue siendo el hecho más relevante para la vacante.
+    """
+    best = next((f for f in facts if f.strength == "result"), None)
+    if best is None or facts.index(best) <= 1:
+        return facts
+    rest = [f for f in facts if f is not best]
+    return rest[:1] + [best] + rest[1:]
 
 
 def _cover_first(facts: list[RankedFact]) -> list[RankedFact]:

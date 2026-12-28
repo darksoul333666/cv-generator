@@ -42,6 +42,9 @@ _STYLING = {
 
 _STATE = {
     "redux",
+    "redux toolkit",
+    "context api",
+    "context",
     "ngrx",
     "zustand",
     "mobx",
@@ -354,11 +357,13 @@ def _display_name(
     ]
     if not hits:
         return name
+    # Se muestra solo como lo escribe la vacante: es lo que compara el ATS y lo que lee la persona.
+    # Hasta el 28 dic salía «REST APIs (APIs REST)», «function calling (tool calling)».
     for alias in hits:
         if original and alias in original:
-            return f"{name} ({alias})"
+            return alias
     hits.sort(key=lambda a: -len(a))
-    return f"{name} ({hits[0]})"
+    return hits[0]
 
 
 def _is_duplicate_version(name: str, kept_norms: set[str]) -> bool:
