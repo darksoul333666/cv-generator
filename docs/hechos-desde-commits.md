@@ -258,3 +258,19 @@ ahora solo la grafía de la vacante (`_display_name`). «Redux» iba solo en «G
 «Redux Toolkit» en Frontend: Redux Toolkit y Context API pasan a la fila de estado. Scrum, Agile,
 SOLID y patrones viven en la fila «Arquitectura», que ahora se llama «Arquitectura y prácticas»
 («Architecture & practices»). 519 pruebas.
+
+## 2026-12-28: skills sin evidencia, decididas por el usuario; el KYC pasa a logro con cifra
+
+De las 25 tecnologías que las vacantes pedían y ninguna viñeta respaldaba (30 CVs desde el 21 dic),
+todas estaban en el perfil: el modelo no coló ninguna. Las que sí tienen respaldo con otras palabras
+(Unit Testing ↔ pruebas unitarias, observabilidad ↔ Crashlytics y CloudWatch, Sass ↔ SCSS, BD
+vectoriales ↔ Pinecone) quedan para la tabla única de evidencia. Las 12 sin ningún hecho se
+preguntaron una por una. Salen del perfil: GitHub Copilot (el usuario no lo usa), ChatGPT, Zapier.
+Se quedan sin viñeta, por decisión del usuario: DynamoDB, GraphQL, GCP (Firebase es producto de
+Google Cloud), machine learning. Hechos nuevos: MySQL y PHP en Nano Degree (sí modificó la API en
+Laravel), SQL Server en Volaris Manifest (consultas y stored procedures), OpenSearch en Stebot
+(conversaciones y búsquedas; Pinecone guarda el catálogo). El chatbot de Baker Tilly ya no dice
+«entrenamiento en SageMaker»: embeddings con un modelo desplegado en SageMaker y el pipeline
+completo hecho por él. El hecho «Eliminé falsos positivos del KYC» pasa a logro con cifra: 70 %
+menos falsos positivos, ajustando el umbral de InsightFace y los casos de borde. Con eso UffPay
+tiene tres logros con cifra y en la vacante «Full Stack con IA» el KYC va primero. 519 pruebas.

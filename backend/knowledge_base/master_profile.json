@@ -199,7 +199,6 @@
       "Zod",
       "web scraping",
       "API Tokens",
-      "Zapier",
       "webhooks",
       "Pydantic",
       "Sequelize",
@@ -367,13 +366,11 @@
       "machine learning",
       "Claude Code",
       "Cursor",
-      "GitHub Copilot",
       "LLM",
       "Codeium",
       "AI",
       "Inteligencia Artificial",
       "Claude",
-      "ChatGPT",
       "InsightFace",
       "Anthropic",
       "Amazon Bedrock",
@@ -490,7 +487,6 @@
         "Digitalicé la contabilidad que los contadores llevaban a mano en Excel: libro mayor, operaciones de tesorería, lotes de transferencias SWIFT, comisiones y reportes exportables de ingresos y egresos",
         "Propuse y automaticé la conciliación diaria de compensaciones con el procesador de tarjetas, que se hacía a mano, con un pipeline de S3 a SQS procesado en NestJS",
         "Implementé límites semanales de transacciones para prevenir fraude y lavado de dinero (AML), con excepciones por usuario, validados en la API (Node.js con AdonisJS en JavaScript + PostgreSQL) y en el motor de transacciones (Lambdas en Python)",
-        "Eliminé falsos positivos en la verificación de identidad (KYC, Python/FastAPI): simplifiqué el pipeline de reconocimiento facial y agregué coincidencia de nombres por tokens para conciliar diferencias con el registro civil",
         "Por iniciativa propia comparé Gemini, OpenAI y Qwen (en Ollama) para el OCR de los documentos del KYC y elegí Gemini por costo y precisión, con function calling para extraer los datos del documento de forma estructurada",
         "Implementé el ciclo de vida completo de tarjetas físicas y virtuales en la app móvil (React Native, TypeScript, con hooks propios) y en el backoffice: emisión, activación cifrada, reemisión, cancelación y envío",
         "Definí infraestructura en AWS con CDK: colas SQS, pipelines de S3 y alarmas de CloudWatch, incluida una que avisa antes de que venzan los certificados mTLS de los webhooks del procesador",
@@ -613,6 +609,31 @@
             },
             "distinctMeasurement": true,
             "distinctNote": "Confirmado por el usuario el 2026-11-24: la mejora de 8 s a 3 s en UffPay y en Grainchain son dos mediciones distintas."
+          }
+        },
+        {
+          "description": "Reduje 70 % los falsos positivos de la verificación de identidad (KYC) en Python/FastAPI",
+          "metric": {
+            "value": 70.0,
+            "unit": "percent",
+            "type": "user_metric"
+          },
+          "detail": {
+            "action": "Ajusté el umbral de similitud de InsightFace y los casos de borde midiendo falsos positivos y negativos, y simplifiqué el pipeline de reconocimiento facial y agregué coincidencia de nombres por tokens para conciliar diferencias con el registro civil"
+          },
+          "status": "user_validated",
+          "evidenceLevel": "claimed",
+          "safeForCV": true,
+          "requiresUserValidation": false,
+          "evidenceDetail": {
+            "action": "Ajusté el umbral de similitud de InsightFace y los casos de borde midiendo falsos positivos y negativos, y simplifiqué el pipeline de reconocimiento facial y agregué coincidencia de nombres por tokens para conciliar diferencias con el registro civil",
+            "technologies": [
+              "InsightFace",
+              "Python",
+              "FastAPI"
+            ],
+            "measurement": "Falsos positivos del KYC antes y después del ajuste",
+            "source": "Declarado por el usuario el 2026-12-28"
           }
         }
       ],
@@ -754,7 +775,8 @@
         "Usuario 2026-12-15: 2,000 usuarios activos; comparó Gemini, OpenAI y Qwen (Ollama) para el OCR del KYC y usó function calling. Bedrock lo nombró sin decir dónde: solo en skills. SageMaker fue en Lumston; LangChain en Stebot; Ollama/Qwen también por su cuenta.",
         "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive. Cursor antes de Claude Code; no usa Copilot. Propuso la conciliación automática y la comparación de modelos para KYC.",
         "Usuario 2026-12-15: Postman para probar las APIs.",
-        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta.",
+        "2026-12-28: el usuario confirmó que los falsos positivos del KYC bajaron 70 % y que él ajustó el umbral de similitud de InsightFace y los casos de borde midiendo falsos positivos y negativos."
       ],
       "cvContext": "Fintech de billetera y tarjetas: backoffice de operaciones, app móvil y microservicios en AWS."
     },
@@ -950,7 +972,7 @@
         "Internacionalicé ambos proyectos con ngx-translate (español e inglés)",
         "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
         "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
-        "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+        "Diseñé e implementé de punta a punta el chatbot legal de Baker Tilly (Angular 15): documentos de casos en S3 vectorizados con un modelo de embeddings desplegado en Amazon SageMaker, búsqueda semántica sobre cientos de documentos y respuesta al usuario",
         "Desarrollé el frontend en React de Acolyte con Context API para el estado, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
         "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
         "Desarrollé aplicaciones web con React y Next.js (SSR, routing, performance)",
@@ -958,7 +980,8 @@
         "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización",
         "Construí las interfaces de Volaris, Drizline y otros clientes a partir de diseños de Figma, con SCSS, TailwindCSS y Bootstrap responsive",
         "Documenté las APIs REST en Node.js del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman",
-        "Implementé la seguridad de Drizline: inicio de sesión de Microsoft con Cognito/Amplify, MFA con TOTP y guards e interceptores por rol en Angular"
+        "Implementé la seguridad de Drizline: inicio de sesión de Microsoft con Cognito/Amplify, MFA con TOTP y guards e interceptores por rol en Angular",
+        "Escribí y ajusté consultas y stored procedures en SQL Server para Volaris Manifest"
       ],
       "technologies": [
         "Angular",
@@ -994,7 +1017,8 @@
         "Swagger",
         "OpenAPI",
         "REST APIs",
-        "Node.js"
+        "Node.js",
+        "SQL Server"
       ],
       "achievements": [
         {
@@ -1093,9 +1117,10 @@
             "Construí Drizline con Angular moderno: componentes standalone, inject(), OnPush, lazy loading y NgRx para el estado",
             "Internacionalicé ambos proyectos con ngx-translate (español e inglés)",
             "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
-            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+            "Diseñé e implementé de punta a punta el chatbot legal de Baker Tilly (Angular 15): documentos de casos en S3 vectorizados con un modelo de embeddings desplegado en Amazon SageMaker, búsqueda semántica sobre cientos de documentos y respuesta al usuario",
             "Construí las interfaces de Volaris, Drizline y otros clientes a partir de diseños de Figma, con SCSS, TailwindCSS y Bootstrap responsive",
-            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
+            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman",
+            "Escribí y ajusté consultas y stored procedures en SQL Server para Volaris Manifest"
           ]
         },
         "react": {
@@ -1127,7 +1152,8 @@
             "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
             "Desarrollé el frontend y el backend de una plataforma de gestión de tareas y actividades para el Tec de Monterrey (Angular 16, Redux, NestJS, AWS Lambda), con acceso por rol, route guards e interceptores HTTP",
             "Integré Stripe Payments en aplicaciones de clientes; ahí obtuve la certificación Stripe Professional Payments Developer",
-            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
+            "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman",
+            "Escribí y ajusté consultas y stored procedures en SQL Server para Volaris Manifest"
           ]
         },
         "ai": {
@@ -1138,7 +1164,7 @@
             "Codeium"
           ],
           "responsibilities": [
-            "Desarrollé un chatbot legal para Baker Tilly (Angular 15) que consulta información de casos sobre cientos de documentos vectorizados, con entrenamiento en Amazon SageMaker y S3",
+            "Diseñé e implementé de punta a punta el chatbot legal de Baker Tilly (Angular 15): documentos de casos en S3 vectorizados con un modelo de embeddings desplegado en Amazon SageMaker, búsqueda semántica sobre cientos de documentos y respuesta al usuario",
             "Desarrollé el frontend en React de Acolyte con Context API para el estado, una plataforma que genera videos a partir de prompts y los edita con imágenes, video, música y evaluaciones",
             "Usé Codeium desde 2024 para autocompletado de código, generación de pruebas y refactorización",
             "Documenté las APIs REST del chatbot de Baker Tilly con Swagger (OpenAPI) y las probé con colecciones de Postman"
@@ -1150,7 +1176,8 @@
             "Fui el desarrollador frontend principal de Volaris Manifest (Angular 15, TypeScript): manifiestos de vuelo con formularios dinámicos y validación por campo, integración con APIs REST, y descarga e impresión del PDF del manifiesto para firma",
             "Propuse y lideré subir la cobertura de pruebas unitarias de Volaris Manifest (Jasmine/Karma) a 80–95 % por componente y reducir la deuda técnica, con más de 140 archivos de prueba entre Volaris y Drizline",
             "Configuré los pipelines de CI/CD en AWS CodePipeline y corté las releases a dev, QA, UAT y producción con conventional commits, husky y standard-version (más de 380 versiones publicadas entre Volaris y Drizline), con los servicios corriendo en contenedores Docker en local",
-            "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)"
+            "Definí y di seguimiento a métricas de calidad del equipo con DORA y story points (deuda técnica, retrabajo, mantenibilidad)",
+            "Escribí y ajusté consultas y stored procedures en SQL Server para Volaris Manifest"
           ]
         }
       },
@@ -1160,7 +1187,8 @@
         "Usuario 2026-12-15: pantallas desde diseños de Figma con CSS/SCSS responsive. Context API en Acolyte; propuso la cobertura de pruebas en Volaris.",
         "Usuario 2026-12-15: Swagger en las APIs REST de Baker Tilly; Postman.",
         "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta.",
-        "2026-12-23: clients (nombres propios de clientes): términos protegidos, no se traducen ni votan en la detección de idioma. «Doña Tota» y «Tec de Monterrey» hacían que la línea de descripción traducida se viera «mixta»."
+        "2026-12-23: clients (nombres propios de clientes): términos protegidos, no se traducen ni votan en la detección de idioma. «Doña Tota» y «Tec de Monterrey» hacían que la línea de descripción traducida se viera «mixta».",
+        "2026-12-28: el usuario confirmó SQL Server en Volaris Manifest (consultas y stored procedures) y que en Baker Tilly hizo todo el pipeline de IA."
       ],
       "cvContext": "Agencia de software: proyectos para Volaris, Doña Tota, Tec de Monterrey, Baker Tilly y Acolyte en Angular, React y NestJS.",
       "clients": [
@@ -1597,7 +1625,8 @@
         "Maqueté la UX de las pantallas y las construí con Bootstrap y componentes de Ionic",
         "Publiqué la app en Play Store y App Store: firmas, certificados y revisiones de las tiendas",
         "Desarrollé después la versión web de la misma app en Angular, reutilizando los módulos de la versión móvil, y la desplegué junto con el panel en Firebase Hosting",
-        "Trabajé por sprints en Trello, con pull requests y revisión de código en Git"
+        "Trabajé por sprints en Trello, con pull requests y revisión de código en Git",
+        "Hice ajustes en la API REST en Laravel (PHP) y en su base de datos MySQL para los módulos de la app Saldo HVAC"
       ],
       "technologies": [
         "Ionic",
@@ -1613,7 +1642,10 @@
         "jsPDF",
         "Firebase Hosting",
         "Git",
-        "Trello"
+        "Trello",
+        "Laravel",
+        "PHP",
+        "MySQL"
       ],
       "achievements": [
         {
@@ -1665,7 +1697,8 @@
         "2026-12-15: hechos reescritos con respuestas del usuario (sin repo, se perdió). No marcó «P&L y estadísticas», así que la rentabilidad salió de los hechos aunque sigue en el proyecto; tampoco dijo qué e-commerce era. Hubo «otros proyectos» sin detallar.",
         "2026-12-15: el e-commerce era una web en Laravel del líder técnico; su app móvil hacía el inventario y mandaba los productos a esa tienda.",
         "2026-12-22: el usuario amplió por preguntas (el repo sigue perdido): app offline first: inventario en SQLite con sincronización a la API al recuperar conexión (corregido por el usuario el 2026-12-22: sí hubo sincronización), módulo de activos y catálogo, panel admin del e-commerce en Angular (productos y precios, pedidos, métricas de ventas), dashboard con Chart.js/ng2-charts, exportación a Excel/CSV y PDF con jsPDF (no dijo la librería del Excel), despliegue web en Firebase Hosting, sprints en Trello con PRs y code review. Fue 100% app/frontend: no tocó la API en Laravel ni la base de datos. Sigue sin confirmar el P&L y no escribió pruebas unitarias ahí.",
-        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta."
+        "2026-12-23: cvContext (línea de descripción del empleo en el CV, la escribe el código) y factKinds «overview» para el hecho que solo describe el puesto: ya no ocupa viñeta.",
+        "2026-12-28: el usuario confirmó que sí modificó la API en Laravel (PHP) y que su base era MySQL."
       ],
       "companyContext": "Empresa de software; cliente Saldo HVAC: e-commerce web en Laravel (del líder técnico), app móvil de inventario que alimentaba la tienda y panel de administración del e-commerce (los suyos)",
       "laneVariants": {
@@ -1696,7 +1729,8 @@
             "Maqueté la UX de las pantallas y las construí con Bootstrap y componentes de Ionic",
             "Publiqué la app en Play Store y App Store: firmas, certificados y revisiones de las tiendas",
             "Desarrollé después la versión web de la misma app en Angular, reutilizando los módulos de la versión móvil, y la desplegué junto con el panel en Firebase Hosting",
-            "Trabajé por sprints en Trello, con pull requests y revisión de código en Git"
+            "Trabajé por sprints en Trello, con pull requests y revisión de código en Git",
+            "Hice ajustes en la API REST en Laravel (PHP) y en su base de datos MySQL para los módulos de la app Saldo HVAC"
           ]
         }
       },
@@ -2504,7 +2538,7 @@
       "id": "project_bakertilly_legal_chatbot",
       "name": "Baker Tilly Legal Chatbot",
       "type": "web-application",
-      "description": "Lumston, Baker Tilly. Chatbot legal en Angular 15; entrenamiento con Amazon SageMaker y buckets de S3.",
+      "description": "Lumston, Baker Tilly. Chatbot legal en Angular 15 con pipeline completo de RAG: documentos de casos en S3, embeddings con un modelo desplegado en Amazon SageMaker, búsqueda semántica y respuesta.",
       "domain": [
         "legal_technology"
       ],
@@ -2515,7 +2549,7 @@
         "Consulta de información de casos en un chatbot",
         "Frontend Angular 15",
         "Documentos legales vectorizados para recuperar información",
-        "Entrenamiento con Amazon SageMaker y buckets de S3"
+        "Embeddings de los documentos con un modelo desplegado en Amazon SageMaker; documentos en buckets de S3"
       ],
       "technologies": [
         "Angular 15",
@@ -2541,7 +2575,7 @@
       "contribution": "full",
       "experienceId": "exp_lumston",
       "engagement": "employment",
-      "cvLine": "",
+      "cvLine": "Chatbot legal para Baker Tilly: pipeline completo de RAG con documentos de casos en S3, embeddings con un modelo desplegado en Amazon SageMaker y búsqueda semántica sobre cientos de documentos; frontend en Angular 15.",
       "openQuestions": [
         "base de datos vectorial o servicio de vectorización",
         "modelo o proveedor del chatbot",
@@ -2551,7 +2585,8 @@
       "notes": [
         "Empresa Lumston y cliente Baker Tilly son entidades distintas.",
         "Confirmado por el usuario el 2026-10-27: desarrollo completo; entrenamiento con SageMaker y buckets de S3.",
-        "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo."
+        "Confirmado por el usuario el 2026-10-31 (revisión de contribuciones): desarrollo completo.",
+        "2026-12-28: el usuario precisó que SageMaker sirvió un modelo de embeddings para vectorizar los documentos y que él hizo todo el pipeline (vectorización, búsqueda y respuesta), no solo el frontend."
       ]
     },
     {
@@ -2773,7 +2808,7 @@
       "id": "project_stebot",
       "name": "Stebot",
       "type": "web-application",
-      "description": "Steren (freelance). Asistente conversacional en producción para consultar el catálogo de productos: React, FastAPI, RAG con Pinecone y un agente con LangChain y function calling sobre PostgreSQL.",
+      "description": "Steren (freelance). Asistente conversacional en producción para consultar el catálogo de productos: React, FastAPI, RAG con Pinecone y un agente con LangChain y function calling sobre PostgreSQL; registro de conversaciones y búsquedas en OpenSearch.",
       "domain": [
         "retail",
         "conversational AI"
@@ -2785,7 +2820,8 @@
         "Chat web para consultar productos del catálogo",
         "Catálogo oficial en PDF convertido en embeddings e indexado en Pinecone",
         "Agente con LangChain y function calling de OpenAI",
-        "Consultas a PostgreSQL para cantidades de productos y categorías disponibles"
+        "Consultas a PostgreSQL para cantidades de productos y categorías disponibles",
+        "Registro de conversaciones y búsquedas indexado en OpenSearch"
       ],
       "technologies": [
         "Python",
@@ -2794,7 +2830,8 @@
         "OpenAI",
         "Pinecone",
         "PostgreSQL",
-        "React"
+        "React",
+        "OpenSearch"
       ],
       "sourceRefs": [
         "src_user_ai_update_2026_11_30"
@@ -2818,9 +2855,10 @@
       "contribution": "full",
       "experienceId": "exp_steren",
       "engagement": "freelance",
-      "cvLine": "Asistente de IA en producción para el catálogo de productos de Steren: app en React, backend en FastAPI, RAG con Pinecone y agente con LangChain y function calling sobre PostgreSQL.",
+      "cvLine": "Asistente de IA en producción para el catálogo de productos de Steren: app en React, backend en FastAPI, RAG con Pinecone y agente con LangChain y function calling sobre PostgreSQL, y registro de conversaciones y búsquedas en OpenSearch.",
       "notes": [
-        "Confirmado por el usuario el 2026-11-30: desarrollo full stack completo y en producción."
+        "Confirmado por el usuario el 2026-11-30: desarrollo full stack completo y en producción.",
+        "2026-12-28: el usuario confirmó OpenSearch con LangChain en Stebot: Pinecone guarda los embeddings del catálogo y OpenSearch indexa conversaciones y búsquedas."
       ]
     },
     {
