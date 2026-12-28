@@ -285,3 +285,20 @@ envejecer el proyecto. UffPay: la comparación Gemini/OpenAI/Qwen para el OCR fu
 documentos reales etiquetados, solo para elegir el modelo, sin cifra que recuerde; con agentes de
 Claude Code también revisa los PRs del equipo y corre varios en paralelo en ramas distintas.
 Blackeagle es UffPay y su reconocimiento facial es el mismo KYC. Esquema válido, 519 pruebas.
+
+## 2026-12-28: los hechos que más entran, reescritos como acción, cambio y cómo
+
+Medido simulando la selección actual sobre las 90 vacantes guardadas: los 24 hechos que más entran.
+Tres rondas con el usuario. Cambios: «Reduje los tiempos de desarrollo con entrega continua» (80 de
+90 CVs, sin cifra en el texto) → 20 % en Volaris y Drizline con CodePipeline, medido con story
+points y DORA; la carga de vuelos 10 s → 3 s ya dice cómo (paginación, lazy loading, menos llamadas,
+OnPush, virtualización); el Tec de Monterrey con 3,000 usuarios en 3 campus; los límites AML como
+requisito regulatorio (PLD); los errores de pago con el 25 % y la medición (Sentry, CloudWatch);
+«Trabajé en una arquitectura de microservicios» → «Desarrollé y mantuve servicios…»; el sprint con
+el 25 % y la causa; el carrusel 28 s → 2 s con su causa (MongoDB, paginación, imágenes); la
+publicación en tiendas y las 5,000 descargas juntas en un logro; el inventario 5 días → 1 nombra la
+app offline first y su stack. Se quitaron el genérico «Desarrollé aplicaciones web con React y
+Next.js» (era solo Acolyte) y la responsabilidad de publicar duplicada. Corregido el texto corrupto
+«TailwindHTML y CSS y CSS». El ajuste a la API en Laravel se fija como proceso: por nombrar Laravel,
+PHP, MySQL y REST entraba en 47 de 90 vacantes sobre el panel admin (ahora 52). Sin cifra: escala
+de Volaris; el backoffice lo usan 6 personas y se anota pero no va en la viñeta. 519 pruebas.
