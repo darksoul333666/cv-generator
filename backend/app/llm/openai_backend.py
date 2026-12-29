@@ -161,7 +161,7 @@ class OpenAICvLlmBackend:
         master = load_compact_profile()
         locale = detect_vacancy_locale(vacancy_text)
         prompt = build_optimizer_prompt(
-            vacancy_text, profile_for_prompt(master, vacancy_text), locale
+            vacancy_text, profile_for_prompt(master, vacancy_text, locale), locale
         )
         raw = self._chat_json(prompt, max_tokens=16384, n=1, kind="tailor")
         data = OptimizerOut.model_validate(parse_json_object(raw, context="openai")).model_dump()

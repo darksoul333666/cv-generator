@@ -236,7 +236,9 @@ def _fact_entries(source: dict) -> list[tuple[str, str]]:
         # entre paréntesis. Solo si la frase no la dice ya (p. ej. «20,000 usuarios»).
         number = re.sub(r"\D", "", own_metric.split(" ")[0]) if own_metric else ""
         before_after = re.search(r"\bde\s+\d+(?:[.,]\d+)?\s*\w*\s+a\s+\d", desc)
-        if own_metric and own_metric not in desc and not before_after and not (
+        # «25 %» (con el espacio del español) es la misma cifra que «25%»: no se teje dos veces.
+        says_metric = own_metric and re.sub(r"\s+%", "%", own_metric) in re.sub(r"\s+%", "%", desc)
+        if own_metric and not says_metric and not before_after and not (
             number and not own_metric.endswith("%") and number in re.sub(r"[,.\s]", "", desc)
         ):
             verb = _CHANGE_VERB.match(desc) if own_metric.endswith("%") else None

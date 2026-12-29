@@ -532,6 +532,11 @@ def build_compact_profile(raw: dict) -> dict:
         "skills": skills,
         "skill_inventory": inventory,
         "skill_aliases": skill_aliases,
+        # Textos del perfil ya escritos en otro idioma (fact_i18n): {locale: {texto es: texto}}.
+        "translations": {
+            str(loc): {" ".join(str(k).split()): str(v) for k, v in table.items() if str(v).strip()}
+            for loc, table in (raw.get("translations") or {}).items() if isinstance(table, dict)
+        },
         "experience": experience_out,
         "allowed_companies": allowed_companies,
         "hidden_experience": hidden_experience,
@@ -702,11 +707,13 @@ def _prompt_achievement(ach: dict) -> dict:
     return out
 
 
-def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dict:
+def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None, locale: str = "es") -> dict:
     """Mínimo de hechos para el modelo. El JSON maestro completo no entra al prompt.
 
     Con ``vacancy_text`` solo van los empleos que saldrán en el CV de esa vacante, y sus métricas:
-    el modelo no puede citar en el resumen un empleo que el CV no muestra.
+    el modelo no puede citar en el resumen un empleo que el CV no muestra. Con ``locale`` distinto
+    de «es», cada hecho va en su versión revisada en ese idioma si el perfil la tiene (fact_i18n):
+    el modelo redacta sobre texto ya traducido en vez de traducir.
     """
     from .llm.cv_facts import vacancy_lane_for, visible_companies
     from .llm.cv_roles import _norm
@@ -727,7 +734,7 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
             continue
         if vacancy_text:
             # Con vacante: solo los hechos que importan para ella, mejor primero (fact_rank).
-            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets, taken))
+            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets, taken, locale))
             continue
         # Sin filtrar aquí: el índice de cada logro es su id (tag_job_facts quita los vacíos).
         achievements = [_prompt_achievement(ach) for ach in item.get("achievements") or []]
@@ -798,7 +805,8 @@ def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None) -> dic
 
 
 def _prompt_job_for_vacancy(
-    item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict, taken: Optional[list[str]] = None
+    item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict, taken: Optional[list[str]] = None,
+    locale: str = "es",
 ) -> dict:
     """Un empleo para el prompt de una vacante: sus mejores hechos, en orden, y su presupuesto de viñetas.
 
@@ -833,14 +841,19 @@ def _prompt_job_for_vacancy(
         chosen_texts.append(fact.text)
     if taken is not None:
         taken.extend(chosen_texts)
+    from .fact_i18n import curated_or_same
+
     facts: list[dict] = []
     for fact in picked:
         if fact.kind == "achievement":
             ach = _prompt_achievement(fact.payload) or {"result": fact.text}
+            for field in ("result", "how"):
+                if ach.get(field):
+                    ach[field] = curated_or_same(compact, str(ach[field]), locale)
             facts.append({"id": fact.id, **ach})
         else:
             # Una línea por hecho, con el id al frente: menos tokens que un objeto por hecho.
-            facts.append(f"[{fact.id}] {fact.text}")
+            facts.append(f"[{fact.id}] {curated_or_same(compact, fact.text, locale)}")
     aliases = _alias_index(compact)
     vacancy_norm = _skill_norm(vacancy_text)
     variant = (item.get("lane_variants") or {}).get(lane) or {}

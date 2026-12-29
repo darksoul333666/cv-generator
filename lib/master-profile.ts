@@ -353,6 +353,8 @@ export type MasterProfile = {
   skillCatalog?: Skill[];
   experience: Experience[];
   projects: Project[];
+  /** { en: { "texto en español": "text in English" } }: lo usa el backend para no traducir en el momento. */
+  translations?: Record<string, Record<string, string>>;
   education: Education[];
   certifications: Certification[];
   languages: Language[];

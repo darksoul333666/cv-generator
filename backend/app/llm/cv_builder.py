@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ..compact_master import protected_terms
+from ..fact_i18n import curated_or_same
 from ..language_guard import Translator, detect_language
 from ..locale_util import (
     attach_percent_signs,
@@ -187,7 +188,7 @@ def _summary_without_unbacked_tech(cv: CvDocument, master: dict) -> tuple[CvDocu
     return cv.model_copy(update={"summary": new_summary}), fixed
 
 
-def _context_line(source: dict, locale: str) -> str:
+def _context_line(source: dict, locale: str, master: Optional[dict] = None) -> str:
     """La línea de descripción del empleo (``cvContext`` del perfil), bajo el cargo.
 
     Sin ella, el hecho que describe el puesto entero («Diseñé, desarrollé y desplegué la app X con
@@ -197,6 +198,8 @@ def _context_line(source: dict, locale: str) -> str:
     text = " ".join(str(source.get("cv_context") or "").split()).strip()
     if not text:
         return ""
+    if master is not None:
+        text = curated_or_same(master, text, locale)  # la versión revisada en el idioma del CV, si existe
     return localize_cv_wording(text.rstrip(".") + ".", locale)
 
 
@@ -361,7 +364,7 @@ def _build_cv(
             company=source.get("company") or company,
             role=role,
             period=period,
-            context=_context_line(source, locale),
+            context=_context_line(source, locale, master),
             bullets=_bullets_for_job(
                 source,
                 bullets,
@@ -397,7 +400,7 @@ def _build_cv(
             company=source.get("company") or key,
             role=role,
             period=period_for(source),
-            context=_context_line(source, locale),
+            context=_context_line(source, locale, master),
             bullets=_bullets_for_job(
                 source, [], vacancy_text, role, locale, master=master, rejected=rejected, weak=weak,
                 budget=budget_for(budgets, source.get("company") or key, 0), taken=taken,
@@ -446,7 +449,7 @@ def _build_cv(
         summary = trimmed_summary
     summary, summary_dropped = _drop_terms(summary, [t for t in missing_skills if _looks_like_tech(t)])
     summary, equivalence_removed = _strip_equivalence(summary)
-    projects = _freelance_projects(master, vacancy_text)
+    projects = _freelance_projects(master, vacancy_text, locale)
     # Habilidades: solo lo que pide la vacante o lo que aparece en los empleos y proyectos del CV.
     shown_parts: list[str] = []
     for job in experience:

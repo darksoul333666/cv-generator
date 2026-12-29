@@ -218,6 +218,9 @@ export const masterProfileSchema = z
     skillCatalog: z.array(skillSchema).optional(),
     experience: z.array(experienceSchema),
     projects: z.array(projectSchema),
+    // Textos del perfil ya escritos en otro idioma: { en: { "texto en español": "text in English" } }.
+    // Los usa el backend (fact_i18n) para no traducir en el momento. Clave: el texto en español exacto.
+    translations: z.record(z.string(), z.record(z.string(), z.string())).optional(),
     education: z.array(
       z.object({
         id: z.string(),

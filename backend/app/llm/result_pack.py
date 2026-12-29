@@ -7,6 +7,7 @@ import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..compact_master import protected_terms
+from ..fact_i18n import curated_translator
 from ..language_guard import Translator
 from ..models import CvDocument
 from .cv_builder import Proofreader, _build_cv
@@ -30,6 +31,7 @@ def pack_optimizer(
     translator: Optional[Translator] = None,
     proofreader: Optional[Proofreader] = None,
 ) -> Tuple[CvDocument, float, str, List[str], List[str], List[str], Dict[str, Any]]:
+    translator = curated_translator(master, translator)  # responde desde el perfil; el modelo solo para lo que falta
     cv_out, report = _build_cv(data, cv, master, locale, vacancy_text, translator, proofreader)
     for note in report.get("notes") or []:
         logger.warning("[verify] %s", note)

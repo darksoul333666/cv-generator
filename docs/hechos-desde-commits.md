@@ -302,3 +302,21 @@ Next.js» (era solo Acolyte) y la responsabilidad de publicar duplicada. Corregi
 «TailwindHTML y CSS y CSS». El ajuste a la API en Laravel se fija como proceso: por nombrar Laravel,
 PHP, MySQL y REST entraba en 47 de 90 vacantes sobre el panel admin (ahora 52). Sin cifra: escala
 de Volaris; el backoffice lo usan 6 personas y se anota pero no va en la viñeta. 519 pruebas.
+
+## 2026-12-28: hechos bilingües, el CV en inglés deja de traducir en el momento
+
+Hasta hoy un CV en inglés mandaba al modelo los hechos en español y traducía después, con otra
+llamada al modelo, la línea de descripción de cada empleo, las líneas de proyecto, las viñetas
+repuestas tras la compuerta y lo que el modelo dejara en español; de ahí salían frases torpes y dos
+generaciones habían fallado por «perder» términos protegidos al traducir. Ahora el perfil guarda en
+`translations.en` la versión en inglés de cada texto que un CV puede mostrar (129: hechos
+principales y de carril, logros con su «cómo», líneas de descripción y líneas de proyecto de los
+cinco empleos visibles), redactadas una vez y revisables en el JSON. El prompt en inglés lleva los
+hechos ya en inglés con el mismo id; la línea de descripción y la de proyecto salen del perfil; y el
+traductor del pipeline responde desde esa tabla (tolera el punto final y la forma compuesta
+«resultado mediante cómo») y solo llama al modelo para lo que no está. Comprobado sin API: cuatro
+CVs en inglés (React Native, Angular, IA, Full Stack) construidos solo con reposición y sin ningún
+texto sin resolver. `backend/scripts/hechos_en.py` genera `docs/hechos-en.md` con la tabla y lista lo
+que falte; una prueba exige que no falte nada de lo visible, en ningún carril. De paso se arregló un
+bug de la reescritura de ayer: con «25 %» (con espacio) el código que teje la cifra no la reconocía y
+repetía «Reduje en 25% 25 %». 526 pruebas, esquema OK, tsc limpio.

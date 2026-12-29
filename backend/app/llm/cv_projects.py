@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..fact_i18n import curated_or_same
 from ..models import ProjectItem
 from .cv_roles import _norm
 from .cv_facts import _tech_in_vacancy
@@ -27,7 +28,7 @@ def _project_tech_hit(tech: str, vacancy: str) -> bool:
     return _tech_in_vacancy(base, haystack)
 
 
-def _freelance_projects(master: dict, vacancy: str) -> list[ProjectItem]:
+def _freelance_projects(master: dict, vacancy: str, locale: str = "es") -> list[ProjectItem]:
     """Hasta 3 proyectos freelance que más aportan a la vacante; ninguno si no tienen relación.
 
     Entra un proyecto si comparte al menos 2 tecnologías con la vacante. Puntaje: 2 por cada
@@ -43,6 +44,7 @@ def _freelance_projects(master: dict, vacancy: str) -> list[ProjectItem]:
         name = str(project.get("name") or "").strip()
         if not line or not name:
             continue
+        line = curated_or_same(master, line, locale)  # la línea revisada en el idioma del CV, si existe
         techs: list[str] = []
         for tech in project.get("technologies") or []:
             clean = _TECH_VERSION_RE.sub("", str(tech).strip()).strip()

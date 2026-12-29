@@ -187,7 +187,7 @@ class GeminiCvLlmBackend:
         master = load_compact_profile()
         locale = detect_vacancy_locale(vacancy_text)
         prompt = build_optimizer_prompt(
-            vacancy_text, profile_for_prompt(master, vacancy_text), locale
+            vacancy_text, profile_for_prompt(master, vacancy_text, locale), locale
         )
         response = self._generate(
             prompt, OptimizerOut, max_output_tokens=8192, n=1, kind="tailor"
