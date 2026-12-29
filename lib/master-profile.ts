@@ -28,13 +28,6 @@ export type ValidationStatus =
   | "inferred"
   | "conflicted";
 
-export type Evidence = {
-  evidenceLevel: EvidenceLevel;
-  sourceCount?: number | null;
-  userValidated?: boolean;
-  sourceRefs?: string[];
-};
-
 export type ContactCandidate = {
   value: string;
   evidenceLevel: EvidenceLevel;
@@ -101,25 +94,19 @@ export type Achievement = {
   requiresUserValidation?: boolean;
 };
 
-export type EmploymentType =
-  | "full-time"
-  | "freelance"
-  | "contract"
-  | "remote"
-  | "onsite"
-  | null;
-
 export type Experience = {
   id: string;
   company: string;
   roles: string[];
+  /** Etiquetas que el título puede llevar si la vacante las pide (p. ej. «Fintech»). */
+  titleQualifiers?: string[];
   employmentType: string | null;
   startDate: string | null;
   endDate: string | null;
   current?: boolean;
   sortOrder?: number;
   dateStatus: DateStatus | string;
-  sourceValues: Record<string, unknown>;
+  sourceValues?: Record<string, unknown>;
   originalValues?: Record<string, unknown>;
   userValidated: boolean;
   conflicts: string[];
@@ -127,10 +114,18 @@ export type Experience = {
   responsibilities: string[];
   technologies: string[];
   achievements: Achievement[];
-  evidence: string[];
+  /** Línea de descripción del empleo para el CV (bajo el cargo); la escribe el código, no el modelo. */
+  cvContext?: string;
+  /** Clientes del empleo: nombres propios, protegidos en la traducción. */
+  clients?: string[];
+  evidence?: string[];
+  /** Lo que falta saber; va al modelo como «no lo afirmes». */
+  openQuestions?: string[];
+  /** Aclaraciones y confirmaciones del usuario. */
+  notes?: string[];
   sourceRefs: string[];
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
 };
 
 export type ProjectContribution = "" | "full" | "frontend" | "backend" | "lead";
@@ -141,6 +136,15 @@ export const PROJECT_CONTRIBUTION_LABELS: Record<ProjectContribution, string> = 
   frontend: "Solo frontend",
   backend: "Solo backend",
   lead: "Liderazgo técnico",
+};
+
+export type ProjectEngagement = "" | "employment" | "freelance" | "personal";
+
+export const PROJECT_ENGAGEMENT_LABELS: Record<ProjectEngagement, string> = {
+  "": "Sin definir",
+  employment: "Dentro de un empleo",
+  freelance: "Freelance (cliente, sin relación laboral)",
+  personal: "Proyecto personal",
 };
 
 export type Project = {
@@ -155,12 +159,20 @@ export type Project = {
   scale: string | null;
   status: string;
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
   userValidated: boolean;
-  evidence: string[];
+  evidence?: string[];
+  /** Lo que falta saber; va al modelo como «no lo afirmes». */
+  openQuestions?: string[];
+  /** Aclaraciones y confirmaciones del usuario. */
+  notes?: string[];
   sourceRefs: string[];
   isEmployment: boolean;
   contribution?: ProjectContribution;
+  experienceId?: string | null;
+  engagement?: ProjectEngagement;
+  /** Línea para el CV de un proyecto freelance (español). */
+  cvLine?: string;
   relevantForRoles?: string[];
   relevantWhenVacancyNeeds?: string[];
 };
@@ -168,16 +180,22 @@ export type Project = {
 export type Education = {
   id: string;
   degree: string;
+  /** Nombre oficial en inglés para los CVs en inglés. */
+  degreeEn?: string;
   institution: string;
   startDate: string | null;
   endDate: string | null;
   graduationYear: number | null;
   status: string;
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
   userValidated: boolean;
   sourceRefs: string[];
   evidence?: string[];
+  /** Lo que falta saber; va al modelo como «no lo afirmes». */
+  openQuestions?: string[];
+  /** Aclaraciones y confirmaciones del usuario. */
+  notes?: string[];
   showInCv?: boolean;
   showInCvNote?: string;
 };
@@ -187,9 +205,13 @@ export type Certification = {
   name: string;
   issuer: string;
   year: number | null;
+  issuedOn?: string;
+  expires?: string | null;
+  credentialId?: string;
+  url?: string;
   status: string;
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
   userValidated: boolean;
   sourceRefs: string[];
 };
@@ -200,7 +222,7 @@ export type Language = {
   level: string | null;
   status: string;
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
   userValidated: boolean;
   conflicts: string[];
   sourceValues?: string[];
@@ -219,7 +241,7 @@ export type Metric = {
   status: string;
   confidence: string;
   evidenceLevel: EvidenceLevel;
-  sourceCount: number;
+  sourceCount?: number;
   userValidated: boolean;
   safeForCV: boolean;
   requiresUserValidation: boolean;
@@ -237,7 +259,7 @@ export type CareerTimelineEntry = {
   startDate: string | null;
   endDate: string | null;
   dateStatus: string;
-  sourceValues: Record<string, unknown>;
+  sourceValues?: Record<string, unknown>;
   userValidated: boolean;
   kind: string;
   current?: boolean;
@@ -279,8 +301,9 @@ export type UserValidationResolved = {
 
 export type UserValidation = {
   pending: string[];
-  resolved: UserValidationResolved[];
-  lastUpdated: string | null;
+  /** Formato viejo: el historial vive en profile_history.json. */
+  resolved?: UserValidationResolved[];
+  lastUpdated?: string | null;
 };
 
 export type CvGenerationRules = {
@@ -326,26 +349,27 @@ export type MasterProfile = {
     summary: string;
   };
   skills: MasterSkills;
-  skillCatalog: Skill[];
+  /** Formato viejo: ya no se guarda; los alias viven en skillAliases. */
+  skillCatalog?: Skill[];
   experience: Experience[];
   projects: Project[];
+  /** { en: { "texto en español": "text in English" } }: lo usa el backend para no traducir en el momento. */
+  translations?: Record<string, Record<string, string>>;
   education: Education[];
   certifications: Certification[];
   languages: Language[];
-  metrics: Metric[];
-  skillAliases: Record<string, SkillAliasEntry>;
+  metrics?: Metric[];
+  /** Skill → otras formas de escribirla («Node.js»: ["NodeJS"]). El objeto es el formato viejo. */
+  skillAliases?: Record<string, string[] | SkillAliasEntry>;
   positioningProfiles: Record<string, PositioningProfile>;
   conflicts: Conflict[];
-  careerTimeline: CareerTimelineEntry[];
+  careerTimeline?: CareerTimelineEntry[];
   yearsOfExperience: YearsOfExperience;
   userValidation: UserValidation;
   cvGenerationRules: CvGenerationRules;
   sources: Source[];
 };
 
-/** Alias used by the skills workbench. */
-export type MasterExperience = Experience;
-export type MasterConflict = Conflict;
 
 export const MASTER_SKILL_KINDS: MasterSkillKind[] = [
   "languages",

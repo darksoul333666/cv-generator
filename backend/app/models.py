@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
 class VacancyRequest(BaseModel):
@@ -23,6 +23,8 @@ class ExperienceItem(BaseModel):
     company: str
     role: str
     period: str = ""
+    # Una línea bajo el cargo: qué es la empresa y en qué trabajó ahí (del perfil, la escribe el código).
+    context: str = ""
     bullets: List[str] = Field(default_factory=list)
 
 
@@ -30,6 +32,9 @@ class StackBlock(BaseModel):
     frontend: str = ""
     styling: str = ""
     backend: str = ""
+    # IA (LLMs, RAG, agentes, bases vectoriales) y bases de datos: antes se perdían o caían en «backend».
+    ai: str = ""
+    databases: str = ""
     state: str = ""
     cloud: str = ""
     mobile: str = ""
@@ -63,6 +68,14 @@ class MasterSkills(BaseModel):
     softSkills: List[str] = Field(default_factory=list)
 
 
+class ProjectItem(BaseModel):
+    """Proyecto freelance en el CV: nombre, una línea con su cifra y el stack."""
+
+    name: str
+    line: str = ""
+    stack: str = ""
+
+
 class CvDocument(BaseModel):
     """Perfil base (plantilla React / PDF) + metadatos para el matcher."""
 
@@ -77,6 +90,7 @@ class CvDocument(BaseModel):
     location: str = ""
     summary: str = ""
     experience: List[ExperienceItem] = Field(default_factory=list)
+    projects: List[ProjectItem] = Field(default_factory=list)
     stack: StackBlock = Field(default_factory=StackBlock)
     tech_skills: TechSkills = Field(default_factory=TechSkills)
     education: str = ""
@@ -96,21 +110,9 @@ class MatchResponse(BaseModel):
     raw_meta: Dict[str, Any] = Field(default_factory=dict)
 
 
-class TailorRequest(BaseModel):
-    """Solicitud para perfilar un CV con IA (vacante y/o instrucciones libres)."""
-
-    vacancy_text: str = Field(default="", description="Texto completo de la oferta")
-    vacancy_url: Optional[str] = Field(default=None, description="URL opcional")
-    custom_instructions: str = Field(
-        default="",
-        description="Instrucciones del usuario para modificar el CV (tono, foco, rol, keywords, etc.)",
-    )
-    cv: CvDocument
-
-
 class TailorResponse(BaseModel):
     cv: CvDocument
-    match_percent: float = Field(description="Estimación (0-100) del alineamiento")
+    match_percent: float = Field(description="% de tecnologías pedidas que respalda una viñeta (lo calcula el código)")
     reason: str = ""
     notes_to_verify: List[str] = Field(default_factory=list)
     gaps: List[str] = Field(default_factory=list)
@@ -128,50 +130,6 @@ class TailorResponse(BaseModel):
     vacancy_url: Optional[str] = Field(default=None)
 
 
-class ExtensionVacancyIn(BaseModel):
-    """Solo descripción de la vacante (la extensión no envía URL). Campos desconocidos se ignoran."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    vacancy_text: str = Field(
-        default="",
-        description="Texto completo de la oferta capturado en el cliente",
-    )
-    vacancy_title: Optional[str] = Field(
-        default=None,
-        description="Título corto para la lista (ej. nombre del puesto); si falta, se infiere del texto",
-    )
-    source_site: Optional[str] = Field(
-        default=None,
-        description="Origen: indeed, linkedin, glassdoor, etc.",
-    )
-
-
-class ExtensionJobSummaryOut(BaseModel):
-    id: str
-    vacancy_title: str
-    source_site: str
-    created_at: str
-    chosen_cv_id: str
-    match_score: float
-    tailor_match_percent: float
-
-
-class ExtensionOptimizeResponse(BaseModel):
-    """Respuesta al generar desde la extensión: mismo dato que guarda la caché."""
-
-    id: str
-    vacancy_title: str
-    source_site: str
-    created_at: str
-    match: MatchResponse
-    tailor: TailorResponse
-
-
-class ExtensionJobListResponse(BaseModel):
-    jobs: List[ExtensionJobSummaryOut]
-
-
 class HistorySummaryOut(BaseModel):
     id: str
     vacancy_title: str
@@ -185,6 +143,14 @@ class HistorySummaryOut(BaseModel):
     error: str = ""
     queue_position: Optional[int] = None
     regenerated_from: Optional[str] = None
+    # Cuándo se abrió el enlace de la vacante desde este CV (= postulada). None = pendiente.
+    applied_at: Optional[str] = None
+    applied_via: Optional[str] = None
+    # Postulación: pending | opened (abriste el enlace, falta confirmar) | applied | blocked | declined
+    application_status: str = "pending"
+    application_reason: Optional[str] = None
+    application_note: Optional[str] = None
+    application_at: Optional[str] = None
 
 
 class HistoryDetailOut(BaseModel):
@@ -203,6 +169,8 @@ class HistoryDetailOut(BaseModel):
     queue_position: Optional[int] = None
     notes_to_verify: List[str] = Field(default_factory=list)
     regenerated_from: Optional[str] = None
+    # Nota de redacción y palabras clave de la vacante (ver app/cv_review.py). None en CVs viejos.
+    review: Optional[Dict[str, Any]] = None
 
 
 class HistoryRegenerateIn(BaseModel):

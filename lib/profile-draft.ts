@@ -7,6 +7,7 @@ import type {
   MasterProfile,
   Project,
   ProjectContribution,
+  ProjectEngagement,
 } from "./master-profile";
 
 export type AchievementDraft = {
@@ -26,6 +27,8 @@ export type ExperienceDraft = {
   responsibilitiesText: string;
   technologiesText: string;
   achievements: AchievementDraft[];
+  /** Línea de descripción del empleo para el CV (bajo el cargo). */
+  cvContext: string;
 };
 
 export type ProjectDraft = {
@@ -34,6 +37,11 @@ export type ProjectDraft = {
   type: string;
   description: string;
   contribution: ProjectContribution;
+  /** Empleo al que pertenece; "" = proyecto propio o freelance. */
+  experienceId: string;
+  engagement: ProjectEngagement;
+  /** Línea para el CV (proyectos freelance): qué es y su cifra. */
+  cvLine: string;
   technologiesText: string;
 };
 
@@ -101,6 +109,9 @@ export type ProfileContentPayload = {
     type: string;
     description: string;
     contribution: ProjectContribution;
+    experienceId: string | null;
+    engagement: ProjectEngagement | null;
+    cvLine: string;
     technologies: string[];
   }>;
   education: Array<{
@@ -181,6 +192,7 @@ export function experienceFromProfile(ex: Experience): ExperienceDraft {
     responsibilitiesText: (ex.responsibilities ?? []).join("\n"),
     technologiesText: (ex.technologies ?? []).join("\n"),
     achievements: (ex.achievements ?? []).map(achievementDraft),
+    cvContext: ex.cvContext ?? "",
   };
 }
 
@@ -191,6 +203,9 @@ export function projectFromProfile(project: Project): ProjectDraft {
     type: project.type ?? "",
     description: project.description ?? "",
     contribution: project.contribution ?? "",
+    experienceId: project.experienceId ?? "",
+    engagement: project.engagement ?? (project.experienceId ? "employment" : ""),
+    cvLine: project.cvLine ?? "",
     technologiesText: (project.technologies ?? []).join("\n"),
   };
 }
@@ -276,6 +291,7 @@ export function contentFromDrafts(input: {
       current: row.current,
       responsibilities: splitLines(row.responsibilitiesText),
       technologies: splitLines(row.technologiesText),
+      cvContext: row.cvContext.trim(),
       achievements: row.achievements
         .map((ach) => ({
           description: ach.description.trim(),
@@ -290,6 +306,9 @@ export function contentFromDrafts(input: {
       type: row.type.trim(),
       description: row.description.trim(),
       contribution: row.contribution,
+      experienceId: row.engagement === "employment" ? row.experienceId || null : null,
+      engagement: row.engagement || null,
+      cvLine: row.cvLine.trim(),
       technologies: splitLines(row.technologiesText),
     })),
     education: input.education.map((row) => ({

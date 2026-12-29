@@ -10,6 +10,11 @@ import {
   retryQueuedCv,
   flushQueueBatch,
   retryFailedQueueBatch,
+  runDiscovery,
+  setCvApplication,
+  getDiscoveryStatus,
+  discoveryPageUrl,
+  type DiscoverySummary,
 } from "@/lib/api";
 import { defaultCvSaveName, docxDownloadName, pdfDownloadName, resolveCvSaveName } from "@/lib/cv-filename";
 import {
@@ -19,9 +24,30 @@ import {
   type HistorySummary,
 } from "@/lib/cv-types";
 import { localDayKey } from "@/lib/daily-goal";
+import { applyWithAssistant, runSavedSearchesNow } from "@/lib/extension-bridge";
 import { downloadCvDocx } from "@/lib/docx-client";
 import { downloadCvPdfWithPuppeteer } from "@/lib/pdf-client";
 import { CVTemplate } from "./cv-template";
+import { CvReviewPanel } from "./cv-review-panel";
+import {
+  ApplicationBadge,
+  ApplicationPanel,
+  ApplicationPrompt,
+  applicationStatus,
+  type ApplicationChoice,
+} from "./application-status";
+import type { ApplicationStatus } from "@/lib/cv-types";
+
+type ApplyFilter = "all" | "pending" | ApplicationStatus;
+const AWAITING_KEY = "cvgen-awaiting-application";
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -59,6 +85,20 @@ function uniqueSorted(values: string[]): string[] {
   );
 }
 
+function discoveryMessage(summary: DiscoverySummary): string {
+  const d = summary.decisions || {};
+  if (!summary.evaluated) return "Búsqueda terminada: no hay vacantes nuevas por ahora.";
+  const parts = [
+    d.ADMITTED ? `${d.ADMITTED} aprobada${d.ADMITTED === 1 ? "" : "s"}` : "",
+    d.REVIEW ? `${d.REVIEW} a revisar` : "",
+    (d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0)
+      ? `${(d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0)} rechazada${(d.REJECTED_GATE || 0) + (d.REJECTED_SCORE || 0) === 1 ? "" : "s"}`
+      : "",
+    d.ERROR ? `${d.ERROR} con error` : "",
+  ].filter(Boolean);
+  return `Búsqueda terminada: ${summary.evaluated} vacante${summary.evaluated === 1 ? "" : "s"} nueva${summary.evaluated === 1 ? "" : "s"} (${parts.join(", ")}).`;
+}
+
 function matchesFilters(
   item: HistorySummary,
   filters: { dateFrom: string; dateTo: string; company: string; role: string },
@@ -85,10 +125,16 @@ export function HistoryWorkbench() {
   const [selectedId, setSelectedId] = useState<string | null>(requestedId);
   const [detail, setDetail] = useState<HistoryDetail | null>(null);
   const [cvName, setCvName] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // Por defecto, solo lo de hoy. Si llegas con ?id= (desde la extensión), se muestra todo.
+  const [dateFrom, setDateFrom] = useState(() => (requestedId ? "" : localDayKey()));
+  const [dateTo, setDateTo] = useState(() => (requestedId ? "" : localDayKey()));
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
+  // Postulación: todas o por estado (pendiente, por confirmar, postulada, no pude, descartada).
+  const [applyFilter, setApplyFilter] = useState<ApplyFilter>("all");
+  // CV cuya vacante abriste: al volver a esta pestaña te pregunto qué pasó.
+  const [awaitingId, setAwaitingId] = useState<string | null>(null);
+  const [promptId, setPromptId] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +148,9 @@ export function HistoryWorkbench() {
   const [regenIds, setRegenIds] = useState<Set<string>>(() => new Set());
   const [regenerating, setRegenerating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const dateFromRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const didAutofocus = useRef(false);
@@ -265,6 +314,175 @@ export function HistoryWorkbench() {
     }
   }, [detail, refreshList]);
 
+  // Registro de la postulación. Abrir el enlace solo la deja «por confirmar»: la marca de
+  // postulada sale de tu respuesta, no de un clic.
+  const setApplication = useCallback(
+    async (id: string, choice: ApplicationChoice, via: "link" | "manual" | "prompt" = "manual") => {
+      const url = items.find((i) => i.id === id)?.vacancy_url || null;
+      const at = new Date().toISOString();
+      const patch = (i: HistorySummary): HistorySummary => ({
+        ...i,
+        application_status: choice.status,
+        application_reason: choice.reason ?? null,
+        application_note: choice.note?.trim() || null,
+        application_at: choice.status === "pending" ? null : at,
+        applied_at: choice.status === "applied" ? at : null,
+        applied_via: choice.status === "applied" ? via : null,
+      });
+      setItems((prev) => prev.map((i) => (i.id === id || (url && i.vacancy_url === url) ? patch(i) : i)));
+      try {
+        await setCvApplication(id, choice.status, { reason: choice.reason, note: choice.note, via });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "No se pudo registrar la postulación");
+        void refreshList(true);
+      }
+    },
+    [items, refreshList],
+  );
+
+  const rememberAwaiting = useCallback((id: string | null) => {
+    setAwaitingId(id);
+    try {
+      if (id) sessionStorage.setItem(AWAITING_KEY, id);
+      else sessionStorage.removeItem(AWAITING_KEY);
+    } catch {
+      /* sin almacenamiento: solo en memoria */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(AWAITING_KEY);
+      if (saved) setAwaitingId(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Abriste la vacante y regresaste a esta pestaña: pregunta qué pasó (si sigue «por confirmar»).
+  useEffect(() => {
+    if (!awaitingId) return;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      // Estado fresco: el asistente de la extensión pudo marcarla «Postulada» mientras no estabas.
+      let list = items;
+      try {
+        list = (await listCvHistory()).items;
+        setItems(list);
+      } catch {
+        /* sin conexión: se usa lo que hay */
+      }
+      const it = list.find((i) => i.id === awaitingId);
+      if (it && applicationStatus(it) === "opened") setPromptId(awaitingId);
+      else if (it || list.length) rememberAwaiting(null);
+    };
+    const onVisible = () => window.setTimeout(() => void check(), 250);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [awaitingId, items, rememberAwaiting]);
+
+  const onOpenVacancy = useCallback(
+    (id: string) => {
+      const it = items.find((i) => i.id === id);
+      const st = applicationStatus(it);
+      if (st === "applied" || st === "declined") return; // ya decidida: abrirla otra vez no cambia nada
+      if (st !== "opened") void setApplication(id, { status: "opened" }, "link");
+      rememberAwaiting(id);
+    },
+    [items, setApplication, rememberAwaiting],
+  );
+
+  const answerPrompt = useCallback(
+    async (choice: ApplicationChoice) => {
+      if (!promptId) return;
+      await setApplication(promptId, choice, "prompt");
+      setPromptId(null);
+      rememberAwaiting(null);
+    },
+    [promptId, setApplication, rememberAwaiting],
+  );
+
+  const onCopyDescription = useCallback(async () => {
+    const text = detail?.vacancy_text;
+    if (!text) return;
+    try {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // Sin permiso de portapapeles: método clásico con un textarea temporal.
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (!ok) throw new Error("copy");
+      }
+      const id = detail.id;
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
+    } catch {
+      setError("No se pudo copiar al portapapeles");
+    }
+  }, [detail]);
+
+  const onSearch = useCallback(async () => {
+    setSearching(true);
+    setSearchNotice("Buscando vacantes en APIs… tarda 1–3 minutos.");
+    try {
+      const started = await runDiscovery();
+      if (!started.started && !started.running) {
+        setSearchNotice(started.error || "No se pudo iniciar la búsqueda.");
+        setSearching(false);
+      }
+    } catch (e) {
+      setSearchNotice(e instanceof Error ? e.message : "No se pudo lanzar la búsqueda");
+      setSearching(false);
+    }
+  }, []);
+
+  // Tus búsquedas guardadas de LinkedIn/Indeed/OCC corren en la extensión (pestaña de fondo).
+  const onSavedSearch = useCallback(async () => {
+    const r = await runSavedSearchesNow();
+    if (!r) setError("No encontré la extensión. Actualízala y recarga esta página.");
+    else if (r.ok) setNotice(`Revisando tus ${r.searches ?? ""} búsquedas guardadas de LinkedIn/Indeed/OCC en una pestaña de fondo. El avance está en Búsquedas.`);
+    else setError(r.message);
+  }, []);
+
+  useEffect(() => {
+    void getDiscoveryStatus()
+      .then((s) => {
+        if (s.running) {
+          setSearching(true);
+          setSearchNotice("Buscando vacantes… tarda 1–3 minutos.");
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!searching) return;
+    const timer = window.setInterval(() => {
+      void getDiscoveryStatus()
+        .then((s) => {
+          if (s.running) return;
+          setSearching(false);
+          if (s.error) setSearchNotice(s.error);
+          else if (s.summary) setSearchNotice(discoveryMessage(s.summary));
+          else setSearchNotice(null);
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [searching]);
+
   const regenerate = useCallback(
     async (ids: string[]) => {
       if (!ids.length) return;
@@ -325,20 +543,37 @@ export function HistoryWorkbench() {
       ]),
     [items],
   );
-  const hasActiveFilters = Boolean(dateFrom || dateTo || company || role);
+  const hasActiveFilters = Boolean(dateFrom || dateTo || company || role || applyFilter !== "all");
+  const today = localDayKey();
+  const showingToday = dateFrom === today && dateTo === today && !company && !role && applyFilter === "all";
+
+  const baseFiltered = useMemo(
+    () => items.filter((item) => matchesFilters(item, { dateFrom, dateTo, company, role })),
+    [items, dateFrom, dateTo, company, role],
+  );
+  const isPending = (i: HistorySummary) => jobStatus(i) === "ready" && applicationStatus(i) === "pending";
+  const countOf = (st: ApplyFilter) =>
+    st === "all" ? baseFiltered.length : st === "pending" ? baseFiltered.filter(isPending).length
+      : baseFiltered.filter((i) => applicationStatus(i) === st).length;
+  // «Por confirmar» se cuenta sin filtros de fecha: que no se te pierda una de ayer.
+  const openedAll = items.filter((i) => applicationStatus(i) === "opened");
 
   const filtered = useMemo(
     () =>
-      items
+      baseFiltered
         .filter((item) =>
-          matchesFilters(item, { dateFrom, dateTo, company, role }),
+          applyFilter === "all"
+            ? true
+            : applyFilter === "pending"
+              ? jobStatus(item) === "ready" && applicationStatus(item) === "pending"
+              : applicationStatus(item) === applyFilter,
         )
         .sort((a, b) => {
           const ta = Date.parse(a.created_at) || 0;
           const tb = Date.parse(b.created_at) || 0;
           return tb - ta;
         }),
-    [items, dateFrom, dateTo, company, role],
+    [baseFiltered, applyFilter],
   );
 
   const readyVisibleIds = useMemo(
@@ -348,11 +583,20 @@ export function HistoryWorkbench() {
   const allVisibleChecked =
     readyVisibleIds.length > 0 && readyVisibleIds.every((id) => regenIds.has(id));
 
+  const showToday = useCallback(() => {
+    setDateFrom(localDayKey());
+    setDateTo(localDayKey());
+    setCompany("");
+    setRole("");
+    setApplyFilter("all");
+  }, []);
+
   const clearFilters = useCallback(() => {
     setDateFrom("");
     setDateTo("");
     setCompany("");
     setRole("");
+    setApplyFilter("all");
     dateFromRef.current?.focus();
   }, []);
 
@@ -395,9 +639,62 @@ export function HistoryWorkbench() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-10">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-          Historial
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
+            Historial
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={discoveryPageUrl()}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
+            >
+              Etiquetar encontradas
+            </a>
+            <button
+              type="button"
+              onClick={() => void onSearch()}
+              disabled={searching}
+              title="Busca en Talenteca, Jobicy, Get on Board y demás APIs, y evalúa las nuevas. Nunca aplica por ti."
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-60"
+            >
+              {searching ? "Buscando en APIs…" : "Buscar en APIs"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSavedSearch()}
+              title="Corre tus búsquedas guardadas de LinkedIn/Indeed/OCC en la extensión y evalúa las nuevas. Nunca aplica por ti."
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-600"
+            >
+              Correr búsquedas guardadas
+            </button>
+          </div>
+        </div>
+        {searchNotice ? (
+          <p className="mt-2 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900" role="status">
+            {searchNotice}
+            {!searching &&
+            searchNotice.startsWith("Búsqueda terminada") &&
+            !searchNotice.includes("no hay vacantes nuevas") ? (
+              <>
+                {" "}
+                <a
+                  href={discoveryPageUrl()}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium underline underline-offset-2"
+                >
+                  Etiquetarlas
+                </a>
+                {" · "}
+                <a href="/busquedas" className="font-medium underline underline-offset-2">
+                  Ver detalle
+                </a>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-600">
           Las vacantes se acumulan en un lote de 5. Al llenarse se generan
           juntas; si hay menos, pulsa Generar lote. Para probar cambios sin
@@ -443,6 +740,28 @@ export function HistoryWorkbench() {
           </div>
         ) : null}
       </header>
+      {openedAll.length ? (
+        <div
+          role="status"
+          className="-mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950"
+        >
+          <span>
+            Tienes <strong>{openedAll.length}</strong> vacante{openedAll.length === 1 ? "" : "s"} que abriste sin confirmar si
+            te postulaste.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setDateFrom("");
+              setDateTo("");
+              setApplyFilter("opened");
+            }}
+            className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-600"
+          >
+            Revisarlas
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
@@ -536,16 +855,56 @@ export function HistoryWorkbench() {
                     ))}
                   </select>
                 </label>
+              <div className="flex flex-col gap-1" role="group" aria-label="Filtrar por postulación">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Postulación</span>
+                <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+                  {(
+                    [
+                      ["all", "Todas"],
+                      ["pending", `Pendientes (${countOf("pending")})`],
+                      ["opened", `Por confirmar (${countOf("opened")})`],
+                      ["applied", `Postuladas (${countOf("applied")})`],
+                      ["blocked", `No pude (${countOf("blocked")})`],
+                      ["declined", `Descartadas (${countOf("declined")})`],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={applyFilter === value}
+                      onClick={() => setApplyFilter(value)}
+                      className={`rounded-lg px-2 py-1.5 text-xs font-medium ${
+                        applyFilter === value
+                          ? "bg-zinc-900 text-white"
+                          : "border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </form>
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="self-start text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
-              >
-                Quitar filtros
-              </button>
-            ) : null}
+            <div className="flex flex-wrap gap-3">
+              {!showingToday ? (
+                <button
+                  type="button"
+                  onClick={showToday}
+                  className="text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
+                >
+                  Solo hoy
+                </button>
+              ) : null}
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-medium text-zinc-600 underline underline-offset-2 hover:text-zinc-900"
+                >
+                  {showingToday ? "Ver todos" : "Quitar filtros"}
+                </button>
+              ) : null}
+            </div>
             {readyVisibleIds.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-2">
                 <label className="flex items-center gap-1.5 text-xs text-zinc-700">
@@ -575,9 +934,15 @@ export function HistoryWorkbench() {
             ) : null}
             {filtered.length === 0 ? (
               <p className="px-1 py-2 text-sm text-zinc-500">
-                {hasActiveFilters
-                  ? "Nada coincide con esos filtros."
-                  : "No hay CVs en el historial."}
+                {applyFilter === "pending"
+                  ? "No hay CVs pendientes de postular con estos filtros. 🎉"
+                  : applyFilter === "opened"
+                  ? "No hay vacantes por confirmar con estos filtros."
+                  : showingToday
+                  ? "Hoy aún no hay CVs. Pulsa «Ver todos» para ver los anteriores."
+                  : hasActiveFilters
+                    ? "Nada coincide con esos filtros."
+                    : "No hay CVs en el historial."}
               </p>
             ) : (
               <ul
@@ -642,6 +1007,7 @@ export function HistoryWorkbench() {
                             {statusLabel(jobStatus(item), item.queue_position)}
                           </span>
                         ) : null}
+                        <ApplicationBadge item={item} active={active} />
                         {item.regenerated_from ? (
                           <span
                             className={`ml-1 mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
@@ -728,11 +1094,51 @@ export function HistoryWorkbench() {
                         href={detail.vacancy_url}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => {
+                          if (detail.cv) onOpenVacancy(detail.id);
+                        }}
+                        onAuxClick={() => {
+                          if (detail.cv) onOpenVacancy(detail.id);
+                        }}
                         className="underline hover:text-zinc-900"
+                        title="Al volver a esta pestaña te pregunto si te postulaste"
                       >
                         {detail.vacancy_url}
                       </a>
                     </p>
+                  ) : null}
+                  {detail.cv && detail.vacancy_url && /(^|\.)indeed\.com$/.test(hostOf(detail.vacancy_url)) &&
+                  !["applied", "declined"].includes(applicationStatus(selected)) ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = detail.vacancy_url || "";
+                          void applyWithAssistant(detail.id, url).then((r) => {
+                            if (!r) {
+                              setError("No encontré la extensión 0.10.0: actualízala en chrome://extensions y recarga esta página.");
+                              return;
+                            }
+                            if (!r.ok) {
+                              setError(r.message);
+                              return;
+                            }
+                            onOpenVacancy(detail.id);
+                            setNotice(r.message);
+                          });
+                        }}
+                        className="rounded-lg bg-blue-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-600"
+                        title="Abre la vacante en Indeed, adjunta este CV y se detiene antes de enviar"
+                      >
+                        Postular con asistente
+                      </button>
+                      <span className="text-xs text-zinc-500">
+                        Adjunta este CV en Indeed y se detiene antes de «Enviar». El envío lo haces tú.
+                      </span>
+                    </div>
+                  ) : null}
+                  {detail.cv && selected ? (
+                    <ApplicationPanel item={selected} onPick={(c) => setApplication(detail.id, c, "manual")} />
                   ) : null}
                   {jobStatus(detail) !== "ready" ? (
                     <p
@@ -748,15 +1154,25 @@ export function HistoryWorkbench() {
                     </p>
                   ) : (
                     <p className="text-zinc-700">
-                      <span className="font-medium">Match:</span>{" "}
+                      <span className="font-medium" title="De las tecnologías que pide la vacante, el porcentaje que respalda una viñeta">Cobertura en viñetas:</span>{" "}
                       {detail.match_percent.toFixed(0)}%
                       {detail.reason ? ` · ${detail.reason}` : ""}
                     </p>
                   )}
                   <div>
-                    <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
-                      Vacante
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                        Vacante
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void onCopyDescription()}
+                        disabled={!detail.vacancy_text}
+                        className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-40"
+                      >
+                        {copiedId === detail.id ? "¡Copiada!" : "Copiar descripción"}
+                      </button>
+                    </div>
                     <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-zinc-200 bg-white p-3 text-xs text-zinc-700">
                       {detail.vacancy_text}
                     </pre>
@@ -771,6 +1187,7 @@ export function HistoryWorkbench() {
                       {retrying ? "Reencolando…" : "Reintentar generación"}
                     </button>
                   ) : null}
+                  {detail.review ? <CvReviewPanel review={detail.review} /> : null}
                   {detail.notes_to_verify && detail.notes_to_verify.length > 0 ? (
                     <details className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                       <summary className="cursor-pointer font-medium">
@@ -829,6 +1246,16 @@ export function HistoryWorkbench() {
           </div>
         </section>
       )}
+      {promptId && items.find((i) => i.id === promptId) ? (
+        <ApplicationPrompt
+          item={items.find((i) => i.id === promptId)!}
+          onPick={answerPrompt}
+          onLater={() => {
+            setPromptId(null);
+            rememberAwaiting(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

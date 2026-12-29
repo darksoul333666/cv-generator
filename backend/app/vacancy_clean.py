@@ -216,6 +216,37 @@ def strip_linkedin_search_chrome(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
+# Texto de botones del portal que la extensión a veces toma como título («Mostrar los detalles» en
+# el diseño nuevo de LinkedIn). Si queda como primera línea, el CV sale con otro puesto y otro carril.
+_UI_LABEL_LINE = re.compile(
+    r"^(mostrar|ver|show|see|hide|ocultar)\s+(los\s+|the\s+)?(detalles|details|m[aá]s|more|menos|less)$",
+    re.IGNORECASE,
+)
+_ROLE_LINE = re.compile(r"^(role|rol|puesto|position|job title|t[ií]tulo del puesto)\s*:\s*(.{3,120})$", re.IGNORECASE)
+
+
+def _title_first(body: str) -> str:
+    """Quita las líneas de botones del inicio y, si la vacante trae «Role: X», pone X de título."""
+    lines = body.splitlines()
+    while lines and (not lines[0].strip() or _UI_LABEL_LINE.match(lines[0].strip())):
+        lines.pop(0)
+    if not lines:
+        return ""
+    first = lines[0].strip()
+    own = _ROLE_LINE.match(first)
+    if own:
+        lines[0] = own.group(2).strip()
+        return "\n".join(lines)
+    for line in lines[:15]:
+        m = _ROLE_LINE.match(line.strip())
+        if m and m.group(2).strip() != first:
+            looks_like_title = len(first) <= 120 and len(first.split()) <= 14 and not first.endswith(".")
+            if not looks_like_title or first.lower().startswith(("before you apply", "antes de postular")):
+                lines.insert(0, m.group(2).strip())
+            break
+    return "\n".join(lines)
+
+
 def parse_pasted_vacancy(text: str) -> dict[str, Optional[str]]:
     """
     Separa metadatos locales (Empresa, URL) del cuerpo que sí entra al modelo.
@@ -240,7 +271,7 @@ def parse_pasted_vacancy(text: str) -> dict[str, Optional[str]]:
     body = strip_indeed_search_chrome(
         strip_linkedin_search_chrome(strip_benefits_and_about("\n".join(kept)))
     )
-    return {"text": body, "company": company, "url": url}
+    return {"text": _title_first(body), "company": company, "url": url}
 
 
 def suggested_cv_name(person_name: str, profile_title: str) -> str:

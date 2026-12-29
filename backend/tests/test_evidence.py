@@ -9,7 +9,9 @@ from fastapi import HTTPException
 
 from app.career_kb import EvidenceIn, apply_evidence, evidence_gaps
 from app.compact_master import build_compact_profile, kb_dir, load_compact_profile, profile_for_prompt
-from app.llm.cv_builder import _build_cv, _bullets_for_job, _fact_sentences
+from app.llm.cv_builder import _build_cv
+from app.llm.cv_bullets import _bullets_for_job
+from app.llm.cv_facts import _fact_sentences
 from app.llm.prompts import tailor_writing_rules
 from app.models import CvDocument
 
@@ -44,7 +46,9 @@ def test_metrics_now_match_the_users_measurements():
     monkey = by_id["exp_monkey_cave"]["achievements"][0]
     assert monkey["description"] == "Aumento de actividades cerradas por sprint"
     # Ya no queda el 35% como cifra de Grainchain en ningún lado que el generador lea.
-    metrics = {m["id"]: m for m in raw["metrics"]}
+    from app.compact_master import all_metrics
+
+    metrics = {m["id"]: m for m in all_metrics(raw)}  # se calculan de los logros
     assert metrics["metric_exp_grainchain_0"]["value"] == 62
     assert metrics["metric_exp_lumston_0"]["project"] == "Volaris Manifest"
 
@@ -73,7 +77,8 @@ def test_prompt_carries_how_measurement_and_scope(compact):
     assert "Sentry" in uff["tools"]
     rules = tailor_writing_rules()
     assert "Never write a metric without its how" in rules
-    assert "For every job with scope, one bullet must show that scope" in rules
+    assert "Never write 'Led a team', 'in a N-person team' or any team size that" in rules
+    assert "never as a trailing '(25%)'" in rules
 
 
 def test_internal_notes_are_not_sent(compact):
@@ -88,8 +93,9 @@ def test_internal_notes_are_not_sent(compact):
 def test_master_facts_include_how_and_only_their_own_metric(compact):
     facts = _fact_sentences(_job(compact, "Grainchain Inc"))
     assert facts[0] == (
+        # Con el antes y el después, el % entre paréntesis sobra.
         "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s "
-        "mediante virtual scroll y paginación (62%)"
+        "mediante virtual scroll y paginación"
     )
     monkey = _fact_sentences(_job(compact, "Monkey Cave"))
     qualitative = next(f for f in monkey if f.startswith("Reducción de bugs"))
@@ -132,7 +138,7 @@ def test_metric_without_how_is_kept_but_reported(compact):
     weak2: list[dict] = []
     _bullets_for_job(
         _job(compact, "Grainchain Inc"),
-        ["Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination."],
+        ["Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination."],
         EN_VACANCY,
         "Senior Frontend Developer",
         "en",
@@ -142,17 +148,25 @@ def test_metric_without_how_is_kept_but_reported(compact):
     assert not [w for w in weak2 if w.get("bullet")]
 
 
-def test_scope_bullet_is_added_when_missing(compact):
+def test_scope_is_neither_forced_nor_reported(compact):
+    # Antes se forzaba «Responsable principal del frontend en un equipo de 4 personas.» como viñeta
+    # propia (13 de 13 CVs el 14 dic); luego se avisaba en weak y el prompt lo pedía dentro de la
+    # viñeta principal, y salía «Led a 4-person team» inventado (5 de 6 CVs el 15 dic). Ahora el
+    # alcance entra solo cuando un hecho del perfil lo dice.
+    weak: list[dict] = []
     bullets = _bullets_for_job(
         _job(compact, "Grainchain Inc"),
         ["Built financial dashboards with Angular and Angular Material.",
-         "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination."],
+         "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination."],
         EN_VACANCY,
         "Senior Frontend Developer",
         "en",
         master=compact,
+        weak=weak,
+        budget=2,
     )
-    assert "Responsable principal del frontend en un equipo de 4 personas." in bullets
+    assert not any("equipo de 4 personas" in b for b in bullets)
+    assert not any(item.get("scope") for item in weak)
 
 
 def test_scope_already_shown_is_not_duplicated(compact):
@@ -258,6 +272,13 @@ def _content_from(raw: dict) -> "object":
              ]}
             for e in raw["experience"]
         ],
+        # La app manda los proyectos al guardar; sin ellos, el guardado los vaciaría.
+        "projects": [
+            {"id": p["id"], "name": p["name"], "type": p.get("type", ""), "description": p.get("description", ""),
+             "technologies": p.get("technologies", []), "contribution": p.get("contribution", ""),
+             "experienceId": p.get("experienceId"), "engagement": p.get("engagement"), "cvLine": p.get("cvLine", "")}
+            for p in raw.get("projects") or []
+        ],
     })
 
 
@@ -271,7 +292,9 @@ def test_saving_profile_from_skills_keeps_evidence_and_project_link():
     assert grain["evidenceDetail"]["action"] == "Virtual scroll y paginación"
     volaris = next(a for a in by_id["exp_lumston"]["achievements"] if a.get("project") == "Volaris Manifest")
     assert volaris["evidenceDetail"]["before"] == {"value": 10, "unit": "s"}
-    metric = next(m for m in raw["metrics"] if m["id"] == "metric_exp_lumston_0")
+    from app.compact_master import all_metrics
+
+    metric = next(m for m in all_metrics(raw) if m["id"] == "metric_exp_lumston_0")
     assert metric["project"] == "Volaris Manifest" and metric["projectId"] == "project_volaris_manifest"
     assert not any(g["kind"] == "achievement" and g["company"] == "Grainchain Inc" for g in evidence_gaps(raw))
 

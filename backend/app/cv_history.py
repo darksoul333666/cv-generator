@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -36,6 +36,8 @@ class GeneratedCvRecord(BaseModel):
     # Fechas omitidas, bullets descartados y textos que no se pudieron traducir.
     notes_to_verify: List[str] = Field(default_factory=list)
     regenerated_from: Optional[str] = None
+    # Nota de redacción y palabras clave de la vacante (app/cv_review.py).
+    review: Optional[Dict[str, Any]] = None
 
 
 class GeneratedCvSummary(BaseModel):
@@ -53,7 +55,11 @@ class GeneratedCvSummary(BaseModel):
 def vacancy_title_from_text(text: str, explicit: Optional[str] = None) -> str:
     if explicit and explicit.strip():
         return explicit.strip()[:200]
-    first = (text or "").strip().split("\n")[0].strip()
+    from .llm.cv_facts import vacancy_heading
+
+    # Misma regla que el encabezado de la vacante: una frase como «Before you apply, please get
+    # familiar with Luxoft:» no es el título.
+    first = vacancy_heading(text or "")
     if len(first) > 160:
         first = first[:157] + "…"
     return first or "Vacante sin título"
@@ -153,6 +159,7 @@ def append_generated_cv(
         company_name=(company_name or "").strip()[:200],
         vacancy_url=(vacancy_url or "").strip()[:2000] or None,
         notes_to_verify=list(tailor.notes_to_verify or []),
+        review=(tailor.raw_meta or {}).get("review"),
     )
     with _LOCK:
         raw_list = _load_raw()
@@ -168,13 +175,19 @@ def mark_regenerated(new_id: str, original_id: str) -> str:
     """
     original = get_generated_cv(original_id)
     base = ((original.cv_name or original.vacancy_title) if original else "").strip()
-    name = ""
-    if base:
-        name = base if base.endswith("(regenerado)") else f"{base} (regenerado)"
+    # Un nombre automático («Persona - Título del CV») sale del CV nuevo: si el título cambió
+    # («Senior Frontend Engineer (React)» → «Software Engineer»), el nombre del original ya no sirve.
+    auto = bool(original) and base == suggested_cv_name(original.cv.name, original.cv.title)
     with _LOCK:
         raw_list = _load_raw()
         for i, item in enumerate(raw_list):
             if item.get("id") == new_id:
+                if auto:
+                    cv = item.get("cv") or {}
+                    base = suggested_cv_name(str(cv.get("name") or ""), str(cv.get("title") or "")) or base
+                name = ""
+                if base:
+                    name = base if base.endswith("(regenerado)") else f"{base} (regenerado)"
                 item["regenerated_from"] = original_id
                 if name:
                     item["cv_name"] = name[:200]

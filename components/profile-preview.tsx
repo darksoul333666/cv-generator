@@ -73,7 +73,7 @@ export function ProfilePreview({
   })).filter((row) => row.values.length > 0);
 
   return (
-    <div className="mx-auto max-w-[8.5in] bg-white px-8 py-10 text-[#222] shadow-sm ring-1 ring-zinc-200 sm:px-12">
+    <div data-pdf-root className="mx-auto max-w-[8.5in] bg-white px-8 py-10 text-[#222] shadow-sm ring-1 ring-zinc-200 sm:px-12">
       <h1 className="text-center text-2xl font-bold uppercase tracking-wide text-[#1A365D]">
         {identity.fullName.trim() || "Sin nombre"}
       </h1>
@@ -109,6 +109,9 @@ export function ProfilePreview({
               </div>
               {roles.length > 1 ? (
                 <p className="text-xs text-zinc-500">{roles.slice(1).join(" · ")}</p>
+              ) : null}
+              {job.cvContext.trim() ? (
+                <p className="text-xs text-[#4A5568]">{job.cvContext.trim()}</p>
               ) : null}
               {lines.length ? (
                 <ul className="mt-1 list-disc pl-5 text-sm">

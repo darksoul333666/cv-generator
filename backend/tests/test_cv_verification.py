@@ -37,12 +37,9 @@ from app.language_guard import (
     repair_language,
     translation_problem,
 )
-from app.llm.cv_builder import (
-    _build_cv,
-    _bullets_for_job,
-    _focus_line,
-    _real_bullets,
-)
+from app.llm.cv_builder import _build_cv
+from app.llm.cv_bullets import _bullets_for_job
+from app.llm.cv_facts import _focus_line, _real_bullets
 from app.models import CvDocument
 
 from fakes import (
@@ -78,7 +75,10 @@ def _run_pipeline(monkeypatch, vacancy: str, fake: FakeLLM):
     monkeypatch.setattr(backend, "_chat_json", fake)
     monkeypatch.setattr(vp, "get_cv_llm_backend", lambda: backend)
     monkeypatch.setattr(vp, "append_generated_cv", lambda **kw: fake_history_record(**kw))
-    return asyncio.run(vp.run_full_optimize_pipeline(vacancy))
+    # El mismo camino que la cola de la app: match local + un CV por petición.
+    match = asyncio.run(vp.run_match_for_blob(vacancy))
+    [(_item, tailored)] = asyncio.run(vp.run_full_optimize_batch([("job", vacancy, None, "")]))
+    return match, tailored
 
 
 def _visible_text(cv: CvDocument) -> list[str]:
@@ -111,7 +111,7 @@ def test_all_english_cv_is_not_sent_to_translator(compact):
                 "position": "Senior Frontend Developer",
                 "bullets": [
                     "Built financial dashboards with Angular and Angular Material.",
-                    "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+                    "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
                     "Managed application state with NgRx and RxJS.",
                 ],
             }
@@ -259,7 +259,7 @@ def test_failed_translation_keeps_content_and_reports(protected):
     def broken(texts, locale):
         raise RuntimeError("429 quota")
 
-    text = "Reducción de errores en flujos de pago mediante validaciones y UX (25%)."
+    text = "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción."
     final, report = repair_language([LanguageItem("b", text, "es")], "en", broken, protected)
     assert final["b"] == text
     assert report.status == "unresolved"
@@ -283,20 +283,25 @@ def test_e2e_english_generation(monkeypatch):
     # La plantilla base sale del maestro (ya no hay cv_*.json).
     assert match.chosen_cv_id == "master_profile"
     assert cv.locale == "en"
-    assert cv.title == "Senior Frontend Developer"
+    assert cv.title == "Senior Frontend Developer (Angular)"  # el título de la vacante, tal cual
 
     # Todo lo visible está en inglés (o es neutral: nombres, tecnologías).
     protected = protected_terms(load_compact_profile())
     wrong = [t for t in _visible_text(cv) if detect_language(t, protected) not in {"en", "unknown"}]
     assert wrong == [], "\n".join(wrong)
     assert tailored.raw_meta["verification"]["language"]["status"] == "repaired"
+    # El match lo calcula el código: % de tecnologías pedidas con una viñeta que las respalde
+    # (el modelo mandó match_score 8.5 y no cuenta; hasta el 28 dic salía 85 o, sin el campo, 0).
+    coverage = tailored.raw_meta["verification"]["coverage"]
+    assert coverage["experience_percent"] is not None
+    assert tailored.match_percent == coverage["experience_percent"] != 85
 
     jobs = {job.company: job for job in cv.experience}
     # El bullet que el modelo dejó en español se tradujo; no desapareció.
-    assert "Reduced errors in payment flows through validations and UX improvements (25%)." in jobs["UffPay"].bullets
+    assert "Reduced payment-flow errors by 25% with validations, UX improvements and debugging of production failures." in jobs["UffPay"].bullets
     # Nombres propios intactos en la traducción y en los bullets del modelo.
     assert any("Doña Tota" in b for b in jobs["Lumston"].bullets)
-    assert any("8 s to 3 s (62%)" in b for b in jobs["Grainchain Inc"].bullets)
+    assert any("8 s to 3 s" in b for b in jobs["Grainchain Inc"].bullets)
 
     # Fechas del maestro (nunca las del modelo, que escribió «Jan 2023 – Jul 2024»).
     # Una sola etapa por empresa en el CV: la más reciente.
@@ -323,8 +328,11 @@ def test_e2e_english_generation(monkeypatch):
     assert sent_jobs["UffPay"]["dates"] == "Apr 2026 – Present · Jan 2024 – Jul 2024"
     assert sent_jobs["Monkey Cave"]["dates"] == "Jan 2022 – May 2023"
     assert "Corus" not in sent_jobs
-    # Corus sigue oculta; Safra Bank y Altos Aceros ya tienen stack declarado por el usuario.
-    assert {"Safra Bank", "Altos Aceros"} <= {p["name"] for p in sent["projects"]}
+    # Al prompt solo van los proyectos que el CV mostrará (los elige cv_projects): nunca los de empleo,
+    # cuyo contenido ya viaja en los hechos del empleo, y a lo más 3.
+    assert len(sent["projects"]) <= 3
+    assert not any(p["is_employment"] for p in sent["projects"])
+    assert not ({"Safra Bank", "Altos Aceros"} & {p["name"] for p in sent["projects"]})
 
     # Ningún hecho del modelo se duplicó al rellenar con el maestro.
     grain = jobs["Grainchain Inc"].bullets
@@ -336,7 +344,7 @@ def test_e2e_spanish_generation(monkeypatch):
     match, tailored = _run_pipeline(monkeypatch, ES_VACANCY, fake)
     cv = tailored.cv
     assert cv.locale == "es"
-    assert cv.title == "Desarrollador Frontend Senior"
+    assert cv.title == "Desarrollador Frontend Senior (Angular)"  # el título de la vacante, tal cual
 
     protected = protected_terms(load_compact_profile())
     wrong = [t for t in _visible_text(cv) if detect_language(t, protected) not in {"es", "unknown"}]
@@ -347,7 +355,7 @@ def test_e2e_spanish_generation(monkeypatch):
     # Titular Frontend → el cargo Frontend validado de Monkey Cave, traducido.
     assert jobs["Monkey Cave"].role == "Desarrollador Frontend Senior / Líder técnico"
     assert (
-        "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación."
+        "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s con virtual scroll y paginación."
         in jobs["Grainchain Inc"].bullets
     )
     # Contenido que ya estaba en español no se reescribe.
@@ -368,7 +376,7 @@ def test_e2e_failed_translation_keeps_content(monkeypatch):
     fake = FakeLLM(optimizer_en(), translate_hook=always_fail)
     _match, tailored = _run_pipeline(monkeypatch, EN_VACANCY, fake)
     jobs = {job.company: job for job in tailored.cv.experience}
-    assert "Reducción de errores en flujos de pago mediante validaciones y UX (25%)." in jobs["UffPay"].bullets
+    assert "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción." in jobs["UffPay"].bullets
     assert tailored.cv.summary.startswith("Senior Frontend Developer with 7+ years")
     assert any(n.startswith("Idioma: ") for n in tailored.notes_to_verify)
     assert len(fake.translation_batches) == 1  # error del proveedor: no se reintenta, se reporta
@@ -384,7 +392,7 @@ def test_e2e_invalid_translation_is_retried_once_then_reported(monkeypatch):
     _match, tailored = _run_pipeline(monkeypatch, EN_VACANCY, fake)
     jobs = {job.company: job for job in tailored.cv.experience}
     assert len(fake.translation_batches) == 2
-    assert "Reducción de errores en flujos de pago mediante validaciones y UX (25%)." in jobs["UffPay"].bullets
+    assert "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción." in jobs["UffPay"].bullets
     unresolved = tailored.raw_meta["verification"]["language"]["unresolved"]
     assert any(u["reason"].startswith("numbers_missing") for u in unresolved)
 
@@ -503,8 +511,9 @@ def test_unresolved_dates_never_reach_prompt_or_cv():
 
 
 def test_saving_profile_with_same_dates_does_not_promote_conflict():
+    from app.profile_history import PENDING_KEY
+
     raw = _raw_with_open_conflict()
-    before = len(raw["userValidation"]["resolved"])
     items = [
         ExperienceEditItem(
             id=e["id"],
@@ -519,7 +528,7 @@ def test_saving_profile_with_same_dates_does_not_promote_conflict():
     by_id = {e["id"]: e for e in raw["experience"]}
     assert date_conflict_open(by_id["exp_uffpay"])
     assert by_id["exp_uffpay"]["dateStatus"] == "conflicted"
-    new = raw["userValidation"]["resolved"][before:]
+    new = raw.get(PENDING_KEY) or []  # decisiones que irían al historial
     assert not any(r["field"] in {"experience.UffPay.startDate", "experience.MonkeyCave.dates"} for r in new)
     assert build_compact_profile(raw)["experience"][0]["dates_verified"] is False
 
@@ -582,8 +591,8 @@ def test_table_metric_is_grainchain_not_safra(compact):
     bullets = _bullets_for_job(
         grain,
         [
-            "Delivered Safra Bank end to end and cut load times from 8 s to 3 s (62%).",
-            "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+            "Delivered Safra Bank end to end and cut load times from 8 s to 3 s.",
+            "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
         ],
         EN_VACANCY,
         "Senior Frontend Developer",
@@ -591,7 +600,7 @@ def test_table_metric_is_grainchain_not_safra(compact):
         master=compact,
         rejected=rejected,
     )
-    assert "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination." in bullets
+    assert "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination." in bullets
     assert not any("Safra" in b for b in bullets)
     assert rejected and "Safra Bank" in rejected[0]["reason"]
     metric = next(m for m in compact["metrics"] if m["company"] == "Grainchain Inc")
@@ -725,3 +734,41 @@ def test_ollama_provider_is_gone(monkeypatch):
     for path in (ROOT / "app").rglob("*.py"):
         assert "ollama" not in path.read_text(encoding="utf-8").lower(), path
     assert not (ROOT / "app" / "llm" / "ollama_backend.py").exists()
+
+
+def test_a_spanish_skill_name_translated_to_its_english_label_is_not_a_missing_term():
+    # «Microservicios» es skill del perfil (término protegido); traducida a «microservices» no se perdió.
+    source = "Fintech de billetera y tarjetas: backoffice de operaciones, app móvil y microservicios en AWS."
+    candidate = "Wallet and card fintech: operations back office, mobile app and microservices on AWS."
+    assert translation_problem(source, candidate, "en", ["Microservicios", "AWS"]) is None
+    assert translation_problem("App offline first con SQLite", "Offline-first app with SQLite", "en", ["Offline first", "SQLite"]) is None
+    dropped = "Wallet and card fintech: operations back office and mobile app on AWS."
+    assert translation_problem(source, dropped, "en", ["Microservicios", "AWS"]).startswith("terms_missing")
+
+
+def test_client_names_are_protected_so_they_do_not_vote_as_spanish():
+    from app.compact_master import protected_terms
+
+    compact = {"experience": [{"company": "Lumston", "technologies": [], "clients": ["Doña Tota", "Tec de Monterrey"]}]}
+    protected = protected_terms(compact)
+    assert "Doña Tota" in protected and "Tec de Monterrey" in protected
+    source = "Agencia de software: proyectos para Volaris, Doña Tota, Tec de Monterrey, Baker Tilly y Acolyte en Angular, React y NestJS."
+    candidate = "Software agency: projects for Volaris, Doña Tota, Tec de Monterrey, Baker Tilly and Acolyte in Angular, React and NestJS."
+    assert translation_problem(source, candidate, "en", protected + ["Angular", "React", "NestJS"]) is None
+
+
+def test_spanish_skill_names_match_the_vacancy_in_english_and_come_out_translated():
+    from app.cv_review import _vacancy_terms
+    from app.llm.cv_passes import _apply_language
+
+    master = {"skill_inventory": ["Mentoría", "Microservicios", "AWS Lambda"], "skill_aliases": {}}
+    terms = _vacancy_terms(master, "We need mentoring, microservices and AWS Lambda", [])
+    assert set(terms) == {"Mentoría", "Microservicios", "AWS Lambda"}
+
+    def translator(texts, locale):
+        return [t.replace("Fintech de billetera: ", "Wallet fintech: ").replace(" en AWS", " on AWS") for t in texts]
+
+    fields = {"experience[0].context": "Fintech de billetera: Microservicios en AWS"}
+    out, report = _apply_language(fields, "en", ["Microservicios", "AWS"], translator)
+    assert out["experience[0].context"] == "Wallet fintech: Microservices on AWS"
+    assert not report["unresolved"]

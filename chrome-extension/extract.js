@@ -70,8 +70,10 @@
 
   function isLinkedinSearchTitle(text) {
     const t = cleanLine(text).replace(/^["«]|["»]$/g, "");
-    return /^(empleos de|empleos en|jobs? (of|for|in)|job search|búsqueda de empleo)\b/i.test(
-      t,
+    // También el texto de botones del diseño nuevo («Mostrar los detalles»): no es el puesto.
+    return (
+      /^(empleos de|empleos en|jobs? (of|for|in)|job search|búsqueda de empleo)\b/i.test(t) ||
+      /^(mostrar|ver|show|see|ocultar|hide)\s+(los\s+|the\s+)?(detalles|details|más|mas|more|menos|less)$/i.test(t)
     );
   }
 
@@ -278,11 +280,19 @@
     });
   }
 
-  function indeedLocation(pane) {
+  // El encabezado de Indeed trae: empresa, calificación, ciudad y modalidad («Home Office (Desde casa)»).
+  // Antes se tomaba solo la última línea y se perdía la ciudad; ahora se conservan ciudad y modalidad.
+  function indeedLocation(pane, company) {
     const meta = pane.querySelector('[data-testid="company-info-metadata"]');
     if (meta) {
-      const lines = indeedMeaningfulLines(meta.innerText || meta.textContent || "");
-      if (lines.length) return lines[lines.length - 1];
+      const comp = String(company || "").trim().toLowerCase();
+      const lines = indeedMeaningfulLines(meta.innerText || meta.textContent || "").filter((line) => {
+        const low = line.toLowerCase();
+        if (comp && (low === comp || comp.startsWith(low) || low.startsWith(comp))) return false;
+        if (/estrellas|stars|rese[nñ]as|reviews|calificaci/i.test(line)) return false;
+        return true;
+      });
+      if (lines.length) return lines.slice(-3).join("\n");
     }
     return firstText(pane, [
       '[data-testid="inlineHeader-companyLocation"]',
@@ -364,10 +374,9 @@
     ];
     if (scoped) companySelectors.push('[data-testid="company-name"]');
     const company = firstText(pane, companySelectors);
-    const location = indeedLocation(pane);
-    const extra = indeedFacts(pane).filter(
-      (line) => line.toLowerCase() !== location.toLowerCase(),
-    );
+    const location = indeedLocation(pane, company);
+    const locLines = new Set(location.toLowerCase().split("\n"));
+    const extra = indeedFacts(pane).filter((line) => !locLines.has(line.toLowerCase()));
     const description = stripIndeedSerp(indeedDescription(pane, doc));
     return { title, company, location, extra, description };
   }
@@ -993,7 +1002,46 @@
     return compose(extractRecord(doc, loc)).slice(0, 40_000);
   }
 
+  // Ficha pública ligera de LinkedIn (jobs-guest/jobs/api/jobPosting/<id>): la misma vacante sin cargar
+  // la página completa. Viene como HTML suelto (sin pintar), así que los saltos de línea se arman aquí.
+  function blockText(el) {
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("script,style,noscript,svg,button").forEach((n) => n.remove());
+    clone.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+    clone.querySelectorAll("li").forEach((li) => li.prepend("\n- "));
+    clone.querySelectorAll("p,div,ul,ol,h1,h2,h3,h4,h5,h6").forEach((n) => n.prepend("\n"));
+    return normalizeBlock(
+      (clone.textContent || "")
+        .split("\n")
+        .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim())
+        .join("\n"),
+    );
+  }
+
+  function linkedinGuestText(html, id) {
+    const doc = new DOMParser().parseFromString(html || "", "text/html");
+    const t = (sel) => cleanLine((doc.querySelector(sel) || {}).textContent || "");
+    const title = t(".top-card-layout__title, .topcard__title");
+    const company = t("a.topcard__org-name-link, .topcard__org-name-link, .topcard__flavor:not(.topcard__flavor--bullet)");
+    const location = t(".topcard__flavor--bullet");
+    const extra = [];
+    const posted = t(".posted-time-ago__text");
+    if (posted) extra.push(`Publicada: ${posted}`);
+    if (doc.querySelector(".closed-job")) extra.push("Ya no se aceptan solicitudes");
+    doc.querySelectorAll(".description__job-criteria-item").forEach((li) => {
+      const k = cleanLine((li.querySelector("h3") || {}).textContent || "");
+      const v = cleanLine((li.querySelector("span") || {}).textContent || "");
+      if (k && v) extra.push(`${k}: ${v}`);
+    });
+    const description = blockText(doc.querySelector(".show-more-less-html__markup, .description__text"));
+    if (!title || description.length < 200) return "";
+    const url = `https://www.linkedin.com/jobs/view/${id}`;
+    return { text: compose({ title, company, location, extra, description, url }).slice(0, 40_000), title, company };
+  }
+
   root.__cvGen = {
+    linkedinGuestText,
     extractVacancy,
     extractRecord,
     elementToText,

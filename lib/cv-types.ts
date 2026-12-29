@@ -2,7 +2,16 @@ export type Experience = {
   company: string;
   role: string;
   period: string;
+  /** Una línea bajo el cargo: qué es la empresa y en qué trabajó ahí. Los CVs viejos no la traen. */
+  context?: string;
   bullets: string[];
+};
+
+/** Proyecto freelance (cliente sin relación laboral): nombre, una línea con su cifra y el stack. */
+export type FreelanceProject = {
+  name: string;
+  line: string;
+  stack: string;
 };
 
 export type TechSkills = {
@@ -29,6 +38,9 @@ export type CVStack = {
   frontend: string;
   styling: string;
   backend: string;
+  /** IA (LLMs, RAG, agentes) y bases de datos. Los CVs viejos no las traen. */
+  ai?: string;
+  databases?: string;
   state: string;
   cloud: string;
   mobile: string;
@@ -46,10 +58,12 @@ export type CVData = {
   location?: string;
   summary: string;
   experience: Experience[];
+  /** Hasta 3, elegidos por la vacante. Vacío = la sección no se muestra. */
+  projects?: FreelanceProject[];
   stack: CVStack;
   tech_skills: TechSkills;
   education: string;
-  certifications: string;
+  certifications: string[];
   languages?: string[];
   locale?: "en" | "es";
 };
@@ -59,15 +73,6 @@ export type CvProfile = CVData & {
   id: string;
   label: string;
   keywords: string[];
-};
-
-export type MatchResponse = {
-  chosen_cv_id: string;
-  match_score: number;
-  match_reason: string;
-  cv: CvProfile;
-  vacancy_excerpt: string;
-  raw_meta?: Record<string, unknown>;
 };
 
 export type TailorResponse = {
@@ -100,6 +105,14 @@ export type HistorySummary = {
   queue_position?: number | null;
   /** Id del CV original cuando esta entrada es una regeneración. */
   regenerated_from?: string | null;
+  /** Cuándo se abrió el enlace de la vacante desde este CV (= postulada). */
+  applied_at?: string | null;
+  applied_via?: string | null;
+  /** pending | opened (abriste el enlace, falta confirmar) | applied | blocked (no pudiste) | declined */
+  application_status?: ApplicationStatus;
+  application_reason?: ApplicationReason | null;
+  application_note?: string | null;
+  application_at?: string | null;
 };
 
 export type HistoryDetail = {
@@ -119,6 +132,24 @@ export type HistoryDetail = {
   regenerated_from?: string | null;
   /** Fechas omitidas, bullets descartados y textos sin traducir (verificación del backend). */
   notes_to_verify?: string[];
+  /** Nota de redacción y palabras clave de la vacante. Ausente en CVs generados antes. */
+  review?: CvReview | null;
+};
+
+/** Revisión que el backend calcula al generar el CV (app/cv_review.py). */
+export type CvReview = {
+  quality_score: number | null;
+  quality_errors: number;
+  quality_warnings: number;
+  quality_issues: string[];
+  coverage: {
+    matched: string[];
+    missing: string[];
+    percent: number | null;
+    /** Palabras clave que respalda un bullet o proyecto, no solo la lista de skills. */
+    in_experience?: string[];
+    experience_percent?: number | null;
+  };
 };
 
 export function pickCvData(profile: CvProfile): CVData {
@@ -133,6 +164,8 @@ export const emptyStack = (): CVStack => ({
   frontend: "",
   styling: "",
   backend: "",
+  ai: "",
+  databases: "",
   state: "",
   cloud: "",
   mobile: "",
@@ -148,23 +181,5 @@ export const emptyTechSkills = (): TechSkills => ({
   test: [],
 });
 
-/** Lista en `/extension-jobs` y respuesta de `POST /v1/extension/optimize`. */
-export type ExtensionJobSummary = {
-  id: string;
-  vacancy_title: string;
-  source_site: string;
-  created_at: string;
-  chosen_cv_id: string;
-  match_score: number;
-  tailor_match_percent: number;
-};
-
-/** Respuesta completa de POST/GET `/v1/extension/...` (incluye CV generado). */
-export type ExtensionOptimizeJob = {
-  id: string;
-  vacancy_title: string;
-  source_site: string;
-  created_at: string;
-  match: MatchResponse;
-  tailor: TailorResponse;
-};
+export type ApplicationStatus = "pending" | "opened" | "applied" | "blocked" | "declined";
+export type ApplicationReason = "link_down" | "needs_signup" | "closed" | "not_interested" | "bad_fit" | "other";

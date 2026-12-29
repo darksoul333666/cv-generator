@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExperienceEditor } from "@/components/experience-editor";
 import { SectionCard } from "@/components/profile-form";
 import { ProfilePreview } from "@/components/profile-preview";
@@ -12,6 +12,8 @@ import {
   ProjectEditor,
 } from "@/components/profile-record-editors";
 import { getMasterProfile, putMasterPatch, putMasterValidation } from "@/lib/api";
+import { pdfDownloadName } from "@/lib/cv-filename";
+import { downloadElementPdf } from "@/lib/pdf-client";
 import {
   emptyMasterSkills,
   MASTER_SKILL_KINDS,
@@ -101,6 +103,8 @@ export function SkillsWorkbench() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const previewRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<MasterProfile | null>(null);
@@ -180,6 +184,20 @@ export function SkillsWorkbench() {
       [kind]: (prev[kind] ?? []).filter((x) => x !== value),
     }));
   }, []);
+
+  const onDownloadPdf = useCallback(async () => {
+    const root = previewRef.current?.querySelector<HTMLElement>("[data-pdf-root]");
+    if (!root) return;
+    setPdfBusy(true);
+    setError(null);
+    try {
+      await downloadElementPdf(root, pdfDownloadName(`${identity.fullName.trim() || "CV"} - Perfil maestro`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error al generar PDF");
+    } finally {
+      setPdfBusy(false);
+    }
+  }, [identity.fullName]);
 
   const onSave = useCallback(async () => {
     setSaving(true);
@@ -286,6 +304,16 @@ export function SkillsWorkbench() {
               Vista previa
             </button>
           </div>
+          {mode === "preview" ? (
+            <button
+              type="button"
+              onClick={onDownloadPdf}
+              disabled={!profile || pdfBusy}
+              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-900 transition hover:bg-zinc-100 disabled:opacity-60"
+            >
+              {pdfBusy ? "Generando PDF…" : "Descargar PDF"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onSave}
@@ -340,7 +368,7 @@ export function SkillsWorkbench() {
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {c.values.map((v, vi) => (
+                      {(c.values ?? []).map((v, vi) => (
                         <button
                           key={v}
                           type="button"
@@ -361,6 +389,7 @@ export function SkillsWorkbench() {
           ) : null}
 
           {mode === "preview" ? (
+            <div ref={previewRef}>
             <ProfilePreview
               identity={identity}
               experience={experience}
@@ -370,11 +399,16 @@ export function SkillsWorkbench() {
               languages={languages}
               skills={draft}
             />
+            </div>
           ) : (
             <>
           <IdentityEditor value={identity} onChange={setIdentity} />
           <ExperienceEditor items={experience} onChange={setExperience} />
-          <ProjectEditor items={projects} onChange={setProjects} />
+          <ProjectEditor
+            items={projects}
+            onChange={setProjects}
+            jobs={experience.map((job) => ({ id: job.id, company: job.company }))}
+          />
           <div className="grid gap-6 lg:grid-cols-2">
             <EducationEditor items={education} onChange={setEducation} />
             <CertificationEditor items={certifications} onChange={setCertifications} />

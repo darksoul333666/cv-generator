@@ -110,11 +110,19 @@ class CleanResult:
     fixes: list[str] = field(default_factory=list)
 
 
+_FULLSTACK_RE = re.compile(r"\bfullstack\b", re.IGNORECASE)
+
+
 def clean_text(text: str, *, capitalize: bool = True) -> CleanResult:
     """Aplica todos los arreglos seguros y dice cuáles cambiaron algo."""
     original = text or ""
     fixes: list[str] = []
     out = fix_spacing(original)
+    # Una sola grafía para el ATS: «Fullstack» → «Full Stack» (como en el perfil).
+    step = _FULLSTACK_RE.sub("Full Stack", out)
+    if step != out:
+        fixes.append("«Fullstack» → «Full Stack»")
+        out = step
     step = fix_repeated_words(out)
     if step != out:
         fixes.append("palabra repetida")
@@ -151,6 +159,7 @@ _EN_IRREGULAR = {
 _ES_IRREGULAR = {
     "reduje", "hice", "mantuve", "propuse", "introduje", "obtuve", "conduje", "dirigí", "construí", "distribuí",
     "produje", "traduje", "compuse", "dispuse", "supe", "tuve", "puse", "rehíce", "rehice", "deduje", "atraje",
+    "fui", "di", "estuve", "anduve", "vine", "quise", "pude",
 }
 _ES_PRETERITE = re.compile(r"^[a-záéíóúñ]+(?:é|ó|í)$", re.IGNORECASE)
 
@@ -167,6 +176,22 @@ def _starts_with_past_verb(text: str, locale: str) -> bool:
     return first in _EN_IRREGULAR or (first.endswith("ed") and len(first) > 3)
 
 
+# Resumen en 3.ª persona: «Ha construido…», «Destaca por…», «redujo…». El CV habla de ti sin sujeto,
+# pero en primera persona («Construí», «Reduje»), igual que las viñetas.
+_ES_THIRD_PERSON = re.compile(
+    r"\b(?:ha|han)\s+(?:construido|desarrollado|liderado|modernizado|trabajado|integrado|implementado|"
+    r"entregado|creado|diseñado|participado|colaborado|automatizado|reducido|mejorado|optimizado|llevado)\b"
+    r"|\bdestaca\s+por\b"
+    r"|\b(?:redujo|lideró|desarrolló|construyó|implementó|entregó|integró|diseñó|creó|automatizó|mejoró|optimizó|llevó|migró)\b",
+    re.IGNORECASE,
+)
+_FORCED_OPENING = re.compile(r"^\s*(?:accumulated|acumul[eé]|desarroll[eé]\s+\d|sum[eé]\s+\d)", re.IGNORECASE)
+
+
+def _forced_years_opening(text: str) -> bool:
+    return bool(_FORCED_OPENING.search(text or ""))
+
+
 @dataclass
 class Issue:
     path: str
@@ -177,6 +202,23 @@ class Issue:
 
     def as_dict(self) -> dict:
         return {"path": self.path, "code": self.code, "severity": self.severity, "message": self.message, "text": self.text}
+
+
+# Palabras que pueden ir antes de un porcentaje en español («en 25%», «un 25%», «del 70%»).
+_ES_BEFORE_PERCENT = {"en", "un", "el", "del", "de", "al", "a", "hasta", "con", "y", "o", "un", "más", "menos",
+                      "casi", "cerca", "aproximadamente", "mas", "por"}
+
+
+def _bare_percent_es(text: str) -> bool:
+    """«Aumenté las actividades cerradas por sprint 25%»: el porcentaje quedó suelto al final de la frase.
+
+    Solo cuando la palabra de antes es un sustantivo y el porcentaje cierra la frase o va antes de
+    «con / mediante»: «Reduje en 25%», «un 25%», «del 70%» están bien.
+    """
+    for m in re.finditer(r"(\w+)\s+\d+(?:[.,]\d+)?\s?%(?=\s*(?:[.,;]|$|con\b|mediante\b))", text or ""):
+        if m.group(1).lower() not in _ES_BEFORE_PERCENT and not m.group(1).isdigit():
+            return True
+    return False
 
 
 def find_issues(path: str, text: str, kind: str, locale: str) -> list[Issue]:
@@ -197,17 +239,26 @@ def find_issues(path: str, text: str, kind: str, locale: str) -> list[Issue]:
         add("unbalanced_parens", ERROR, "paréntesis sin cerrar")
     if re.search(r"\s{2,}|\s[,;:]|\s\.(?![A-Za-z0-9])|,,|\.\.(?!\.)", value):
         add("punctuation", ERROR, "espacios o puntuación mal puestos")
-    if kind in {"summary", "bullet"}:
+    if kind in {"summary", "bullet", "project"}:
         pattern = _FIRST_PERSON.get(locale)
         if pattern and pattern.search(value):
             add("first_person", WARNING, "usa primera persona; en un CV se omite el sujeto")
+    if kind in {"bullet", "summary"} and locale == "es" and _bare_percent_es(value):
+        add("bare_percent", ERROR, "porcentaje suelto sin «en» («por sprint 25%» → «en 25%»)")
     if kind == "bullet":
         if not _starts_with_past_verb(value, locale):
             add("no_leading_verb", WARNING, "no empieza con un verbo en pasado")
+        if re.search(r"\(\s*\d+(?:[.,]\d+)?\s*%\s*\)\s*\.?\s*$", value):
+            add("trailing_metric", ERROR,
+                "la cifra quedó pegada al final entre paréntesis; va dentro de la frase («aumenté en 25%…», «by 25%»)")
         words = len(value.split())
         if words > 30:
             add("too_long", WARNING, f"bullet de {words} palabras (máximo recomendado 30)")
     if kind == "summary":
+        if _forced_years_opening(value):
+            add("forced_opening", ERROR, "empieza con un verbo forzado («Accumulated / Acumulé N años»)")
+        if locale == "es" and _ES_THIRD_PERSON.search(value):
+            add("third_person", ERROR, "resumen en 3.ª persona («Ha construido», «redujo»); usa «Construí», «Reduje» o frases sin verbo conjugado")
         words = len(value.split())
         if words > 90:
             add("too_long", WARNING, f"resumen de {words} palabras (máximo recomendado 90)")
@@ -234,4 +285,6 @@ def kind_for_path(path: str) -> Optional[str]:
         return "title"
     if ".bullets[" in path:
         return "bullet"
+    if path.startswith("projects[") and path.endswith(".line"):
+        return "project"
     return None

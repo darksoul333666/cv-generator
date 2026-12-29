@@ -17,13 +17,6 @@ def _http_code(exc: BaseException) -> int | None:
 
 def is_quota_or_rate_limit(exc: BaseException) -> bool:
     try:
-        from google.api_core import exceptions as gexc
-
-        if isinstance(exc, (gexc.ResourceExhausted, gexc.TooManyRequests)):
-            return True
-    except Exception:
-        pass
-    try:
         from google.genai import errors as gerr
 
         if isinstance(exc, gerr.APIError) and _http_code(exc) == 429:
@@ -69,12 +62,12 @@ def llm_user_message(exc: BaseException) -> str:
 LLM_QUOTA_USER_MESSAGE = (
     "Cuota del proveedor de IA agotada (límite por minuto o por día). "
     "NO reintentes ahora: cada reintento cuenta otra petición. "
-    "Espera un minuto y vuelve a generar el lote completo."
+    "Espera un minuto y vuelve a intentarlo."
 )
 
 LLM_UNAVAILABLE_USER_MESSAGE = (
-    "El modelo está saturado o no disponible (503). El lote fue 1 petición y no se generó. "
-    "Espera 1–2 minutos y reencola las 5 juntas; no las generes de una en una."
+    "El modelo está saturado o no disponible (503) y el CV no se generó. "
+    "Espera 1–2 minutos y vuelve a intentarlo."
 )
 
 # Alias histórico (extension_routes, main)

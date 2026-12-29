@@ -43,6 +43,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
+from .locale_util import skill_label_forms
+
 logger = logging.getLogger(__name__)
 
 Translator = Callable[[list[str], str], list[str]]
@@ -208,6 +210,26 @@ def protected_in(text: str, protected: Iterable[str], *, collapse: bool = True) 
     return {t for t in found if not any(t != o and t.lower() in o.lower() for o in found)}
 
 
+# Términos del perfil que son lenguaje común, no nombres propios: una traducción correcta los
+# cambia («payments» → «pagos»). Se aceptan sus equivalentes en vez de exigir la palabra literal.
+_TRANSLATABLE: dict[str, tuple[str, ...]] = {
+    "payments": ("pagos", "pago"),
+    "pagos": ("payments", "payment"),
+    "ai": ("ia", "inteligencia artificial"),
+    "ia": ("ai", "artificial intelligence"),
+    "queues": ("colas", "cola"),
+    "colas": ("queues", "queue"),
+    "caching": ("caché", "cache"),
+    "lazy loading": ("carga diferida", "carga perezosa"),
+    "observabilidad": ("observability",),
+    "observability": ("observabilidad",),
+    "machine learning": ("aprendizaje automático",),
+    "web scraping": ("scraping", "extracción web"),
+    "vector databases": ("bases de datos vectoriales", "vectoriales"),
+    "webhooks": ("webhook",),
+}
+
+
 def translation_problem(
     source: str, candidate: str, locale: str, protected: Iterable[str]
 ) -> Optional[str]:
@@ -224,7 +246,13 @@ def translation_problem(
     added_numbers = _numbers(cand) - _numbers(source)
     if added_numbers:
         return f"numbers_added={sorted(added_numbers.elements())}"
-    missing_terms = {t for t in protected_in(source, protected) if t.lower() not in cand.lower()}
+    cand_low = " ".join(cand.lower().split())
+    missing_terms = {
+        t for t in protected_in(source, protected)
+        if t.lower() not in cand_low
+        and not any(alt in cand_low for alt in _TRANSLATABLE.get(t.lower(), ()))
+        and not any(form in cand_low for form in skill_label_forms(t, locale))  # «Microservicios» → «microservices»
+    }
     if missing_terms:
         return f"terms_missing={sorted(missing_terms)}"
     if len(source) >= 40:

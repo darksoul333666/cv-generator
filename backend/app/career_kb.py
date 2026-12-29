@@ -7,6 +7,8 @@ from typing import Any, List, Literal, Optional
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
+from .profile_history import remember
+
 
 class UserValidationIn(BaseModel):
     field: str = Field(min_length=1)
@@ -21,45 +23,26 @@ class ExperienceEditItem(BaseModel):
     employmentType: Optional[str] = None
 
 
-class ExperienceEditsIn(BaseModel):
-    items: List[ExperienceEditItem]
+def sync_skill_aliases(raw: dict[str, Any], skills: dict[str, list[str]]) -> None:
+    """Deja en ``skillAliases`` solo los alias de skills que siguen en ``skills``.
 
+    ``skills`` es la única lista de skills. ``skillCatalog`` (formato viejo: las mismas skills
+    repetidas con datos de relleno) se quita; sus alias pasan a ``skillAliases``."""
+    from .compact_master import _skill_aliases
 
-def slug_skill_id(name: str) -> str:
-    s = name.lower().replace(".", "").replace("++", "plus")
-    s = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
-    return f"skill_{s}"[:72]
-
-
-def sync_skill_catalog(raw: dict[str, Any], skills: dict[str, list[str]]) -> None:
-    catalog: list[dict[str, Any]] = list(raw.get("skillCatalog") or [])
-    by_name = {str(s.get("canonical", "")).lower(): s for s in catalog if s.get("canonical")}
-    aliases: dict[str, Any] = raw.get("skillAliases") or {}
-
-    for category, names in skills.items():
+    current = _skill_aliases(raw)
+    by_key = {name.strip().lower(): aliases for name, aliases in current.items()}
+    kept: dict[str, list[str]] = {}
+    for names in skills.values():
         for name in names:
-            key = name.strip().lower()
-            if not key:
-                continue
-            existing = by_name.get(key)
-            if existing:
-                cats = existing.setdefault("categories", [])
-                if category not in cats:
-                    cats.append(category)
-                continue
-            meta = aliases.get(name) or {}
-            entry = {
-                "id": meta.get("id") or slug_skill_id(name),
-                "canonical": name,
-                "aliases": list(meta.get("aliases") or []),
-                "categories": [category],
-                "evidenceLevel": "claimed",
-                "sourceCount": None,
-                "userValidated": False,
-            }
-            catalog.append(entry)
-            by_name[key] = entry
-    raw["skillCatalog"] = catalog
+            aliases = by_key.get(name.strip().lower())
+            if aliases and name not in kept:
+                kept[name] = aliases
+    raw.pop("skillCatalog", None)
+    if kept:
+        raw["skillAliases"] = kept
+    else:
+        raw.pop("skillAliases", None)
 
 
 def _find_exp(raw: dict[str, Any], exp_id: str) -> dict[str, Any]:
@@ -70,13 +53,8 @@ def _find_exp(raw: dict[str, Any], exp_id: str) -> dict[str, Any]:
 
 
 def _sync_timeline(raw: dict[str, Any], exp_id: str) -> None:
-    ex = _find_exp(raw, exp_id)
-    for row in raw.get("careerTimeline") or []:
-        if row.get("experienceId") == exp_id:
-            row["startDate"] = ex.get("startDate")
-            row["endDate"] = ex.get("endDate")
-            row["dateStatus"] = ex.get("dateStatus")
-            row["userValidated"] = True
+    """La línea de tiempo ya no se guarda: se calcula de ``experience``. Se quita si quedó."""
+    raw.pop("careerTimeline", None)
 
 
 def _set_contact(raw: dict[str, Any], key: str, value: str) -> None:
@@ -87,15 +65,6 @@ def _set_contact(raw: dict[str, Any], key: str, value: str) -> None:
     field["userValidated"] = True
     for c in field.get("candidates") or []:
         c["userValidated"] = c.get("value") == value
-
-
-def _parse_range(value: str) -> tuple[str | None, str | None]:
-    parts = re.split(r"\s*[–-]\s*", value.strip())
-    if len(parts) != 2:
-        return None, None
-    start, end = parts[0].strip(), parts[1].strip()
-    date_re = re.compile(r"^\d{4}(-\d{2})?$")
-    return (start if date_re.match(start) else None, end if date_re.match(end) else None)
 
 
 _PRESENT_RE = re.compile(r"^(actualidad|present|presente|current|actual)$", re.IGNORECASE)
@@ -167,22 +136,11 @@ def apply_user_validation(raw: dict[str, Any], field: str, resolved_value: str) 
         yoe["evidenceLevel"] = "verified"
         numeric = re.sub(r"[^\d.]", "", resolved_value)
         yoe["value"] = float(numeric) if numeric else None
-    elif field == "experience.Grainchain.startDate":
-        ex = _find_exp(raw, "exp_grainchain")
-        ex["startDate"] = resolved_value
-        ex["userValidated"] = True
-        if ex.get("endDate"):
-            ex["dateStatus"] = "verified"
-        _sync_timeline(raw, "exp_grainchain")
-    elif field == "experience.UffPay.startDate":
-        # Antes guardaba el rango completo («2024-01 – 2024-07») dentro de startDate.
-        ex = _find_exp(raw, "exp_uffpay")
+    elif _EXP_DATE_FIELD_RE.match(field):
+        # «experience.<Empresa o id>.startDate|dates»: cualquier empleo, sin nombres en el código.
+        ex = _exp_for_field(raw, _EXP_DATE_FIELD_RE.match(field).group("key"))
         _set_validated_range(ex, resolved_value, "PUT /v1/master-profile/validations")
-        _sync_timeline(raw, "exp_uffpay")
-    elif field == "experience.MonkeyCave.dates":
-        ex = _find_exp(raw, "exp_monkey_cave")
-        _set_validated_range(ex, resolved_value, "PUT /v1/master-profile/validations")
-        _sync_timeline(raw, "exp_monkey_cave")
+        _sync_timeline(raw, ex.get("id"))
     elif field == "languages.English.level":
         for lang in raw.get("languages") or []:
             if lang.get("id") == "lang_english":
@@ -199,21 +157,8 @@ def apply_user_validation(raw: dict[str, Any], field: str, resolved_value: str) 
         conflict["userValidated"] = True
         conflict.pop("conflictingResolutions", None)
 
-    uv = raw.setdefault(
-        "userValidation",
-        {"pending": [], "resolved": [], "lastUpdated": None},
-    )
-    uv["pending"] = [p for p in uv.get("pending") or [] if p != field]
-    uv.setdefault("resolved", []).append(
-        {
-            "field": field,
-            "previousValues": previous,
-            "resolvedValue": resolved_value,
-            "resolvedAt": date.today().isoformat(),
-            "source": "user",
-        }
-    )
-    uv["lastUpdated"] = date.today().isoformat()
+    _drop_pending(raw, field)
+    remember(raw, field, resolved_value, previous)
     return raw
 
 
@@ -226,11 +171,36 @@ ALLOWED_EMPLOYMENT = {
     "onsite",
 }
 
-CONFLICT_FIELDS_BY_EXP = {
-    "exp_grainchain": ["experience.Grainchain.startDate"],
-    "exp_uffpay": ["experience.UffPay.startDate"],
-    "exp_monkey_cave": ["experience.MonkeyCave.dates"],
-}
+_EXP_DATE_FIELD_RE = re.compile(r"^experience\.(?P<key>[^.]+)\.(?P<kind>startDate|dates)$")
+
+
+def _compact_key(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
+
+
+def _exp_for_field(raw: dict[str, Any], key: str) -> dict[str, Any]:
+    """Empleo de un campo de validación: por id («exp_uffpay») o por empresa («UffPay», «MonkeyCave»)."""
+    wanted = _compact_key(key)
+    for ex in raw.get("experience") or []:
+        if ex.get("id") == key or _compact_key(ex.get("company")) == wanted or _compact_key(ex.get("id")) == f"exp{wanted}":
+            return ex
+    raise HTTPException(status_code=400, detail=f"Experiencia no encontrada: {key}")
+
+
+def _conflict_fields_for(raw: dict[str, Any], exp_id: str) -> list[str]:
+    """Campos de conflicto de fechas que apuntan a este empleo."""
+    out: list[str] = []
+    for conflict in raw.get("conflicts") or []:
+        field = str((conflict or {}).get("field") or "")
+        m = _EXP_DATE_FIELD_RE.match(field)
+        if not m:
+            continue
+        try:
+            if _exp_for_field(raw, m.group("key")).get("id") == exp_id:
+                out.append(field)
+        except HTTPException:
+            continue
+    return out
 
 
 def _norm_date(value: Optional[str]) -> Optional[str]:
@@ -300,6 +270,14 @@ def _maybe_compute_yoe(raw: dict[str, Any]) -> None:
     yoe["evidenceLevel"] = "verified"
 
 
+def _drop_pending(raw: dict[str, Any], field: str) -> None:
+    uv = raw.get("userValidation")
+    if isinstance(uv, dict):
+        uv["pending"] = [p for p in uv.get("pending") or [] if p != field]
+        uv.pop("resolved", None)  # formato viejo: el historial vive en profile_history.json
+        uv.pop("lastUpdated", None)
+
+
 def _mark_conflict_resolved(raw: dict[str, Any], field: str, resolved_value: str) -> None:
     conflict = next((c for c in raw.get("conflicts") or [] if c.get("field") == field), None)
     previous = list(conflict.get("values") or []) if conflict else []
@@ -307,21 +285,8 @@ def _mark_conflict_resolved(raw: dict[str, Any], field: str, resolved_value: str
         conflict["preferredValue"] = resolved_value
         conflict["resolution"] = "user_validated"
         conflict["userValidated"] = True
-    uv = raw.setdefault(
-        "userValidation",
-        {"pending": [], "resolved": [], "lastUpdated": None},
-    )
-    uv["pending"] = [p for p in uv.get("pending") or [] if p != field]
-    uv.setdefault("resolved", []).append(
-        {
-            "field": field,
-            "previousValues": previous,
-            "resolvedValue": resolved_value,
-            "resolvedAt": date.today().isoformat(),
-            "source": "user",
-        }
-    )
-    uv["lastUpdated"] = date.today().isoformat()
+    _drop_pending(raw, field)
+    remember(raw, field, resolved_value, previous)
 
 
 def apply_experience_edits(raw: dict[str, Any], items: list[ExperienceEditItem]) -> dict[str, Any]:
@@ -350,13 +315,12 @@ def apply_experience_edits(raw: dict[str, Any], items: list[ExperienceEditItem])
                     detail=f"La fecha fin no puede ser anterior al inicio ({ex.get('company')})",
                 )
 
-        orig = ex.setdefault("originalValues", {})
-        orig.setdefault("startDate", ex.get("startDate"))
-        orig.setdefault("endDate", ex.get("endDate"))
-        orig.setdefault("employmentType", ex.get("employmentType"))
-
         # Reenviar las mismas fechas no resuelve un conflicto abierto; cambiarlas sí.
         changed = _dates_changed(ex, start, end, item.current)
+        if changed:
+            before = f"{ex.get('startDate') or '?'} – {'Actualidad' if ex.get('current') else ex.get('endDate') or '?'}"
+            after = f"{start or '?'} – {'Actualidad' if item.current else end or '?'}"
+            remember(raw, f"experience.{ex.get('id')}.dates", after, [before])
         keep_conflict = date_conflict_open(ex) and not changed
         ex["startDate"] = start
         ex["endDate"] = end
@@ -389,7 +353,7 @@ def apply_experience_edits(raw: dict[str, Any], items: list[ExperienceEditItem])
             ]
         )
         if start or end or item.current:
-            for field in CONFLICT_FIELDS_BY_EXP.get(item.id, []):
+            for field in _conflict_fields_for(raw, item.id):
                 _mark_conflict_resolved(raw, field, resolved_range)
 
     for ex in raw.get("experience") or []:
@@ -397,40 +361,9 @@ def apply_experience_edits(raw: dict[str, Any], items: list[ExperienceEditItem])
             ordered.append(ex)
     raw["experience"] = ordered
 
-    by_id = {ex["id"]: ex for ex in ordered if ex.get("id")}
-    tl_by = {row.get("experienceId"): row for row in raw.get("careerTimeline") or []}
-    new_tl: list[dict[str, Any]] = []
-    for ex in ordered:
-        eid = ex.get("id")
-        row = tl_by.get(eid)
-        if not row:
-            continue
-        row["startDate"] = ex.get("startDate")
-        row["endDate"] = ex.get("endDate")
-        row["dateStatus"] = ex.get("dateStatus")
-        row["userValidated"] = True
-        row["current"] = bool(ex.get("current"))
-        new_tl.append(row)
-    for row in raw.get("careerTimeline") or []:
-        if row.get("experienceId") not in by_id:
-            new_tl.append(row)
-    raw["careerTimeline"] = new_tl
+    raw.pop("careerTimeline", None)  # ya no se guarda; se calcula de experience
 
     _maybe_compute_yoe(raw)
-    uv = raw.setdefault(
-        "userValidation",
-        {"pending": [], "resolved": [], "lastUpdated": None},
-    )
-    uv.setdefault("resolved", []).append(
-        {
-            "field": "experience",
-            "previousValues": [],
-            "resolvedValue": "order_dates_employmentType",
-            "resolvedAt": date.today().isoformat(),
-            "source": "user",
-        }
-    )
-    uv["lastUpdated"] = date.today().isoformat()
     return raw
 
 
@@ -454,6 +387,8 @@ class ExperienceContentIn(BaseModel):
     responsibilities: List[str] = Field(default_factory=list)
     technologies: List[str] = Field(default_factory=list)
     achievements: List[AchievementIn] = Field(default_factory=list)
+    # Línea de descripción del empleo para el CV; None = no tocar lo guardado.
+    cvContext: Optional[str] = None
 
 
 class EducationContentIn(BaseModel):
@@ -485,6 +420,11 @@ class ProjectContentIn(BaseModel):
     description: str = ""
     # Tu parte en el proyecto: full, frontend, backend, lead o vacío (sin definir).
     contribution: Literal["", "full", "frontend", "backend", "lead"] = ""
+    # Empleo al que pertenece (id de experience); None = proyecto propio o freelance.
+    experienceId: Optional[str] = None
+    engagement: Optional[Literal["", "employment", "freelance", "personal"]] = None
+    # Línea para el CV de un proyecto freelance (qué es y su cifra).
+    cvLine: str = ""
     technologies: List[str] = Field(default_factory=list)
 
 
@@ -555,7 +495,6 @@ def _set_contact_value(raw: dict[str, Any], key: str, value: str) -> None:
             "value": None,
             "status": "user_validated",
             "evidenceLevel": "verified",
-            "sourceCount": 1,
             "userValidated": True,
             "candidates": [],
         }
@@ -657,18 +596,14 @@ def _blank_experience(item_id: str) -> dict[str, Any]:
         "current": False,
         "sortOrder": 0,
         "dateStatus": "claimed",
-        "sourceValues": {},
-        "originalValues": {},
         "userValidated": True,
         "conflicts": [],
         "domain": [],
         "responsibilities": [],
         "technologies": [],
         "achievements": [],
-        "evidence": [],
         "sourceRefs": ["user"],
         "evidenceLevel": "documented",
-        "sourceCount": 1,
     }
 
 
@@ -717,6 +652,8 @@ def _apply_experience_content(raw: dict[str, Any], items: list[ExperienceContent
         ex["responsibilities"] = _clean_str_list(item.responsibilities)
         ex["technologies"] = _clean_str_list(item.technologies)
         ex["achievements"] = achievements
+        if item.cvContext is not None:
+            ex["cvContext"] = " ".join(item.cvContext.split())
         ex["userValidated"] = True
         if str(ex.get("evidenceLevel") or "") in {"", "inferred", "conflicted"}:
             ex["evidenceLevel"] = "documented"
@@ -734,87 +671,31 @@ def _apply_experience_content(raw: dict[str, Any], items: list[ExperienceContent
         ordered.append(ex)
 
     raw["experience"] = ordered
-    old_rows = {
-        row.get("experienceId"): row
-        for row in raw.get("careerTimeline") or []
-        if isinstance(row, dict)
-    }
-    timeline: list[dict[str, Any]] = []
-    for ex in ordered:
-        roles = ex.get("roles") or []
-        row = old_rows.get(ex["id"]) or {
-            "id": f"tl_{ex['id']}",
-            "experienceId": ex["id"],
-            "sourceValues": {},
-            "kind": "employment",
-        }
-        row["company"] = ex["company"]
-        row["role"] = roles[0] if roles else ""
-        row["roles"] = roles
-        row["startDate"] = ex.get("startDate")
-        row["endDate"] = ex.get("endDate")
-        row["dateStatus"] = ex.get("dateStatus")
-        row["userValidated"] = True
-        row["current"] = bool(ex.get("current"))
-        row["kind"] = row.get("kind") or "employment"
-        timeline.append(row)
-    raw["careerTimeline"] = timeline
+    raw.pop("careerTimeline", None)  # ya no se guarda; se calcula de experience
     _sync_experience_metrics(raw, ordered)
     _maybe_compute_yoe(raw)
     return ordered
 
 
-def _project_id(raw: dict[str, Any], name: Any) -> Optional[str]:
-    key = str(name or "").strip().lower()
-    if not key:
-        return None
-    for project in raw.get("projects") or []:
-        if isinstance(project, dict) and str(project.get("name") or "").strip().lower() == key:
-            return project.get("id")
-    return None
-
-
 def _sync_experience_metrics(raw: dict[str, Any], experiences: list[dict[str, Any]]) -> None:
+    """Las cifras de los empleos se calculan al leer (``compact_master.experience_metrics``).
+
+    Aquí solo se conservan cifras viejas que no son de un empleo y cuya empresa sigue existiendo;
+    si no queda ninguna, ``metrics`` desaparece del perfil.
+    """
     kept_companies = {str(ex.get("company") or "").strip().lower() for ex in experiences}
     kept: list[dict[str, Any]] = []
     for metric in raw.get("metrics") or []:
-        if not isinstance(metric, dict):
-            continue
-        if metric.get("experienceId"):
+        if not isinstance(metric, dict) or metric.get("experienceId"):
             continue
         company = str(metric.get("company") or "").strip().lower()
         if company and company not in kept_companies:
             continue
         kept.append(metric)
-    for ex in experiences:
-        for index, ach in enumerate(ex.get("achievements") or []):
-            metric = ach.get("metric") or {}
-            value = metric.get("value")
-            if value is None:
-                continue
-            unit = str(metric.get("unit") or "").strip() or "count"
-            kept.append(
-                {
-                    "id": f"metric_{ex['id']}_{index}",
-                    "value": value,
-                    "unit": unit,
-                    "type": str(metric.get("type") or "user_metric"),
-                    "description": ach.get("description") or "",
-                    "company": ex.get("company") or "",
-                    "project": ach.get("project") or "",
-                    "status": "user_validated",
-                    "confidence": "high",
-                    "experienceId": ex["id"],
-                    "projectId": _project_id(raw, ach.get("project")),
-                    "evidenceLevel": "claimed",
-                    "sourceCount": 1,
-                    "userValidated": True,
-                    "safeForCV": True,
-                    "requiresUserValidation": False,
-                    "sourceRefs": ["user"],
-                }
-            )
-    raw["metrics"] = kept
+    if kept:
+        raw["metrics"] = kept
+    else:
+        raw.pop("metrics", None)
 
 
 def _apply_projects(raw: dict[str, Any], items: list[ProjectContentIn]) -> set[str]:
@@ -839,9 +720,7 @@ def _apply_projects(raw: dict[str, Any], items: list[ProjectContentIn]) -> set[s
             "scale": None,
             "status": "user_validated",
             "evidenceLevel": "documented",
-            "sourceCount": 1,
             "userValidated": True,
-            "evidence": [],
             "sourceRefs": ["user"],
             "isEmployment": False,
         }
@@ -849,6 +728,13 @@ def _apply_projects(raw: dict[str, Any], items: list[ProjectContentIn]) -> set[s
         row["type"] = item.type.strip() or row.get("type") or "project"
         row["description"] = item.description.strip()
         row["contribution"] = item.contribution
+        exp_ids = {str(e.get("id")) for e in raw.get("experience") or [] if isinstance(e, dict)}
+        if item.experienceId and item.experienceId not in exp_ids:
+            raise HTTPException(status_code=400, detail=f"El proyecto «{name}» apunta a un empleo que no existe")
+        row["experienceId"] = item.experienceId or None
+        if item.engagement is not None:
+            row["engagement"] = item.engagement or None
+        row["cvLine"] = item.cvLine.strip()
         row["technologies"] = _clean_str_list(item.technologies)
         _mark_user_fact(row)
         if "isEmployment" not in row:
@@ -877,7 +763,6 @@ def _apply_education(raw: dict[str, Any], items: list[EducationContentIn]) -> No
             "graduationYear": None,
             "status": "user_validated",
             "evidenceLevel": "documented",
-            "sourceCount": 1,
             "userValidated": True,
             "sourceRefs": ["user"],
         }
@@ -908,7 +793,6 @@ def _apply_certifications(raw: dict[str, Any], items: list[CertificationContentI
             "year": None,
             "status": "user_validated",
             "evidenceLevel": "documented",
-            "sourceCount": 1,
             "userValidated": True,
             "sourceRefs": ["user"],
         }
@@ -937,7 +821,6 @@ def _apply_languages(raw: dict[str, Any], items: list[LanguageContentIn]) -> Non
             "level": level,
             "status": "user_validated",
             "evidenceLevel": "documented",
-            "sourceCount": 1,
             "userValidated": True,
             "conflicts": [],
             "sourceRefs": ["user"],
@@ -1004,20 +887,6 @@ def apply_profile_content(raw: dict[str, Any], content: ProfileContentIn) -> dic
         project_ids,
         project_names,
     )
-    uv = raw.setdefault(
-        "userValidation",
-        {"pending": [], "resolved": [], "lastUpdated": None},
-    )
-    uv.setdefault("resolved", []).append(
-        {
-            "field": "profile.content",
-            "previousValues": [],
-            "resolvedValue": "identity_experience_education",
-            "resolvedAt": date.today().isoformat(),
-            "source": "user",
-        }
-    )
-    uv["lastUpdated"] = date.today().isoformat()
     return raw
 
 
@@ -1164,7 +1033,7 @@ def apply_evidence(raw: dict[str, Any], body: EvidenceIn) -> dict[str, Any]:
             ex.pop("showInCvNote", None)
         elif body.showInCv is False:
             ex["showInCv"] = False
-        ex.setdefault("evidence", []).append(f"{source}: cargo/actividades actualizados desde Evidencia.")
+        remember(raw, f"experience.{ex.get('id')}.content", "cargo/actividades actualizados desde Evidencia", source=source)
     else:
         scope = dict(ex.get("roleScope") or {})
         if body.teamSize is not None and body.teamSize.strip():
@@ -1176,6 +1045,4 @@ def apply_evidence(raw: dict[str, Any], body: EvidenceIn) -> dict[str, Any]:
                 scope["highlights"] = highlights
         scope["source"] = source
         ex["roleScope"] = scope
-    uv = raw.setdefault("userValidation", {"pending": [], "resolved": [], "lastUpdated": None})
-    uv["lastUpdated"] = date.today().isoformat()
     return raw

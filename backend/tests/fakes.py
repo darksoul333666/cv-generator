@@ -40,7 +40,7 @@ def optimizer_en() -> dict:
         "summary": (
             "Senior Frontend Developer with 7+ years building web and mobile products with Angular, "
             "React and TypeScript. Built financial dashboards at Grainchain Inc with NgRx and RxJS, "
-            "cutting loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination."
+            "cutting loan-table load time from 8 s to 3 s with virtual scrolling and pagination."
         ),
         "skills": ["Angular", "NgRx", "RxJS", "TypeScript", "Kubernetes"],
         "keywords": ["Angular", "NgRx", "Kubernetes"],
@@ -52,7 +52,7 @@ def optimizer_en() -> dict:
                 "bullets": [
                     "Built the React Native payments, transfers and top-up app for iOS and Android.",
                     "Integrated Cybersource for payment processing.",
-                    "Reducción de errores en flujos de pago mediante validaciones y UX (25%).",
+                    "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción.",
                 ],
             },
             {
@@ -61,7 +61,7 @@ def optimizer_en() -> dict:
                 "dates": "Jun 2025 – Apr 2026",
                 "bullets": [
                     "Built financial dashboards with Angular and Angular Material.",
-                    "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+                    "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
                     "Delivered the Safra Bank platform end to end, improving load times by 62%.",
                     "Managed state with NgRx and deployed services on Kubernetes.",
                 ],
@@ -72,7 +72,7 @@ def optimizer_en() -> dict:
                 "bullets": [
                     "Built the Angular 18 ordering platform for Doña Tota, syncing menus and orders.",
                     "Reduced load times by 50% through component and state optimization.",
-                    "Cut Volaris Manifest flight load time from 10 s to 3 s (70%) with lazy loading and pagination.",
+                    "Cut Volaris Manifest flight load time from 10 s to 3 s with lazy loading and pagination.",
                 ],
             },
             {
@@ -95,8 +95,8 @@ def optimizer_es() -> dict:
         "match_score": 8,
         "summary": (
             "Desarrollador Frontend Senior con más de 7 años construyendo productos web y móviles con "
-            "Angular, React y TypeScript. En Grainchain Inc desarrolló dashboards financieros con NgRx "
-            "y RxJS y redujo la carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación."
+            "Angular, React y TypeScript. En Grainchain Inc desarrollé dashboards financieros con NgRx "
+            "y RxJS y reduje la carga de las tablas de préstamos de 8 s a 3 s con virtual scroll y paginación."
         ),
         "skills": ["Angular", "NgRx", "RxJS", "TypeScript"],
         "keywords": ["Angular", "NgRx"],
@@ -106,7 +106,7 @@ def optimizer_es() -> dict:
                 "position": "Senior Frontend Developer",
                 "bullets": [
                     "Desarrollo de dashboards financieros con Angular y Angular Material.",
-                    "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.",
+                    "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.",
                     "Manejo de estado con NgRx para aplicaciones escalables.",
                 ],
             },
@@ -115,7 +115,7 @@ def optimizer_es() -> dict:
                 "position": "Frontend Developer",
                 "bullets": [
                     "Integración de Stripe Payments en aplicaciones fintech.",
-                    "Cut Volaris Manifest flight load time from 10 s to 3 s (70%) with lazy loading and pagination.",
+                    "Cut Volaris Manifest flight load time from 10 s to 3 s with lazy loading and pagination.",
                 ],
             },
             {
@@ -142,6 +142,22 @@ def optimizer_es() -> dict:
 TRANSLATIONS = {
     "en": {
         # Hechos de Nano Degree y CTZ en el perfil de prueba (31 oct 2026).
+        # Relleno de Grainchain cuando el modelo escribe menos viñetas que el presupuesto (15 dic 2026).
+        "Optimización de tiempos de respuesta en APIs (30%) mediante paginación de peticiones Virtualización "
+        "Indexación en base de datos Uso de caché en consultas concurrentes.":
+            "Cut API response times by 30% with request pagination, virtualization, database indexes and "
+            "caching of concurrent queries.",
+        "Integración con Cybersource para procesamiento de pagos.":
+            "Integrated Cybersource for payment processing.",
+        # Entra con el ranking por tipo de hecho (22 dic 2026): entrega antes que herramienta.
+        "Optimización de tablas complejas y virtualización de datos; uso de charts y dashboards.":
+            "Optimized complex tables with data virtualization, plus charts and dashboards.",
+        "Reduje en 25% los errores en flujos de pago: pagos rechazados, correos y mensajes que no se enviaban y "
+        "cierres inesperados de la app mediante validaciones, mejoras de UX y depuración de fallas en producción.":
+            "Reduced payment-flow errors by 25% (rejected payments, unsent emails and messages, and app crashes) "
+            "through validations, UX improvements and debugging of production failures.",
+        "Uso avanzado de Signals y RxJS.":
+            "Used Signals and RxJS extensively.",
         "Desarrollo Móvil usando Ionic en un equipo de 5 personas.":
             "Built mobile features with Ionic in a 5-person team.",
         "Diseño, planeación, codificación y despliegue de app móvil HVAC.":
@@ -153,10 +169,10 @@ TRANSLATIONS = {
         "Integración de métodos de pago (Stripe, Mercado Pago, PayPal).":
             "Integrated payment methods (Stripe, Mercado Pago, PayPal).",
         "Desarrollador Frontend Senior": "Senior Frontend Developer",
-        "Reducción de errores en flujos de pago mediante validaciones y UX (25%).":
-            "Reduced errors in payment flows through validations and UX improvements (25%).",
+        "Reduje en 25% los errores en flujos de pago con validaciones, mejoras de UX y depuración de fallas en producción.":
+            "Reduced payment-flow errors by 25% with validations, UX improvements and debugging of production failures.",
         "Reducción de tiempos de carga mediante optimización de componentes y estado (30%).":
-            "Reduced load times through component and state optimization (30%).",
+            "Reduced load times by 30% through component and state optimization.",
         "Liderazgo técnico en proyectos frontend / del equipo de desarrollo.":
             "Technical leadership of frontend projects and the development team.",
         "Mejora de eficiencia del equipo mediante buenas prácticas y sprints (25%).":
@@ -164,7 +180,7 @@ TRANSLATIONS = {
         "Manejo de estado con NgRx para aplicaciones escalables.":
             "State management with NgRx for scalable applications.",
         "Entrega continua de features reduciendo tiempos de desarrollo (20%).":
-            "Continuous feature delivery that reduced development time (20%).",
+            "Reduced development time by 20% with continuous feature delivery.",
         "Código sostenible y escalable con equipos de backend, frontend, QA y DevOps.":
             "Sustainable, scalable code alongside backend, frontend, QA and DevOps teams.",
         "Creación de screens a partir de UX/maquetación.":
@@ -180,8 +196,13 @@ TRANSLATIONS = {
             "Inventory management, profitability statistics and product publishing to e-commerce.",
         "Responsable principal del frontend en un equipo de 4 personas.":
             "Main owner of the frontend in a team of 4 people.",
-        "Entrega continua de features reduciendo tiempos de desarrollo mediante componentes reutilizables y patrones de arquitectura como Clean Architecture (20%).":
-            "Continuous feature delivery that reduced development time through reusable components and architecture patterns such as Clean Architecture (20%).",
+        # Relleno por relevancia (fact_rank): en una vacante Angular suben estos hechos.
+        "Aplicaciones web con React y Next.js (SSR, routing, performance).":
+            "Built web applications with React and Next.js (SSR, routing, performance).",
+        "Migración de core de Angular y dependencias.":
+            "Migrated the Angular core and its dependencies.",
+        "Reduje en 20% los tiempos de desarrollo con entrega continua de features mediante componentes reutilizables y patrones de arquitectura como Clean Architecture.":
+            "Reduced development time by 20% with continuous feature delivery, reusable components and architecture patterns such as Clean Architecture.",
     },
     "es": {
         "Frontend Developer Jr": "Desarrollador Frontend Jr",
@@ -193,10 +214,10 @@ TRANSLATIONS = {
         "Fullstack Developer (React Native, NodeJS)": "Desarrollador Fullstack (React Native, NodeJS)",
         "Angular Developer": "Desarrollador Angular",
         "Ionic Developer": "Desarrollador Ionic",
-        "Cut loan-table load time from 8 s to 3 s (62%) with virtual scrolling and pagination.":
-            "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s (62%) con virtual scroll y paginación.",
-        "Cut Volaris Manifest flight load time from 10 s to 3 s (70%) with lazy loading and pagination.":
-            "Reducción del tiempo de carga de vuelos en Volaris Manifest de 10 s a 3 s (70%) con lazy loading y paginación.",
+        "Cut loan-table load time from 8 s to 3 s with virtual scrolling and pagination.":
+            "Reducción del tiempo de carga de las tablas de préstamos de 8 s a 3 s con virtual scroll y paginación.",
+        "Cut Volaris Manifest flight load time from 10 s to 3 s with lazy loading and pagination.":
+            "Reducción del tiempo de carga de vuelos en Volaris Manifest de 10 s a 3 s con lazy loading y paginación.",
     },
 }
 

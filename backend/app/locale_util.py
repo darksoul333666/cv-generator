@@ -68,29 +68,10 @@ _MONTHS_ES = {
     12: "Dic",
 }
 
-# (en, es) keyed by a normalized form of the master name
+# (en, es) keyed by a normalized form of the master name.
+# Los nombres oficiales de certificaciones (Stripe, Cisco) no se traducen: van tal cual en ambos idiomas.
 _CERT_I18N_RAW = {
-    "aws machine learning certification": (
-        "AWS Machine Learning Certification",
-        "Certificación en Machine Learning — AWS",
-    ),
-    "stripe developer certification": (
-        "Stripe Developer Certification",
-        "Certificación de Desarrollador Stripe",
-    ),
     "ndg linux essentials": ("NDG Linux Essentials", "NDG Linux Essentials"),
-    "ccna: switching and routing": (
-        "CCNA: Switching and Routing",
-        "CCNA: Conmutación y Enrutamiento",
-    ),
-    "ccna: conmutación y enrutamiento": (
-        "CCNA: Switching and Routing",
-        "CCNA: Conmutación y Enrutamiento",
-    ),
-    "it essentials: hardware and software": (
-        "IT Essentials: Hardware and Software",
-        "IT Essentials: Hardware and Software",
-    ),
     "tercer lugar — olimpiada de programación": (
         "3rd Place — Programming Olympiad",
         "Tercer lugar — Olimpiada de Programación",
@@ -167,10 +148,6 @@ def format_period(
     return start_s or str(end_s or "")
 
 
-_TSU_DEGREE = "tsu en desarrollo de software multiplataforma"
-_ING_DEGREE = "ingeniería en desarrollo y gestión de software"
-
-
 _LANGUAGE_NAMES = {
     "en": {"spanish": "Spanish", "english": "English", "español": "Spanish", "espanol": "Spanish", "inglés": "English", "ingles": "English"},
     "es": {"spanish": "Español", "english": "Inglés", "español": "Español", "espanol": "Español", "inglés": "Inglés", "ingles": "Inglés"},
@@ -201,13 +178,15 @@ def language_lines(master: dict, locale: Locale) -> list[str]:
 
 
 def education_line(master: dict, locale: Locale) -> str:
+    """«Título — Institución (año)». En inglés usa ``degree_en`` del perfil: «Bachelor … (Ingeniería …)»."""
     lines: list[str] = []
     for item in master.get("education") or []:
         if not isinstance(item, dict):
             continue
-        raw_degree = str(item.get("degree") or "").strip()
-        if "también referido" in raw_degree.lower():
-            raw_degree = raw_degree.split("(")[0].strip()
+        degree = str(item.get("degree") or "").strip()
+        degree_en = str(item.get("degree_en") or item.get("degreeEn") or "").strip()
+        if locale == "en" and degree_en:
+            degree = f"{degree_en} ({degree})" if degree else degree_en
         institution = str(item.get("institution") or "").strip()
         year = (
             item.get("graduation_year")
@@ -217,17 +196,6 @@ def education_line(master: dict, locale: Locale) -> str:
             or ""
         )
         year_s = str(year).strip()
-        degree = raw_degree
-        if locale == "en" and _TSU_DEGREE in raw_degree.lower():
-            degree = (
-                "Associate Degree in Multiplatform Software Development "
-                "(TSU en Desarrollo de Software Multiplataforma)"
-            )
-        elif locale == "en" and _ING_DEGREE in raw_degree.lower():
-            degree = (
-                "Bachelor of Engineering in Software Development and Management "
-                "(Ingeniería en Desarrollo y Gestión de Software)"
-            )
         parts = [p for p in (degree, institution) if p]
         line = " — ".join(parts)
         if year_s:
@@ -305,13 +273,18 @@ def vacancy_asks_fintech(vacancy_text: str) -> bool:
     return bool(_FINTECH_VACANCY_RE.search(vacancy_text or ""))
 
 
-def polish_experience_title(company: str, position: str, vacancy_text: str = "") -> str:
-    """Títulos serios: sin freelance; (Fintech) en UffPay solo si la vacante lo pide."""
+def polish_experience_title(
+    company: str,
+    position: str,
+    vacancy_text: str = "",
+    qualifiers: Optional[list[str]] = None,
+) -> str:
+    """Títulos serios: sin «Freelance». «Fintech» solo si el empleo lo tiene en ``titleQualifiers``
+    del perfil y la vacante pide fintech; si no, se quita."""
     title = strip_freelance_from_title(position)
-    if "uffpay" not in (company or "").lower():
-        return title
+    allowed = {str(q).strip().lower() for q in qualifiers or []}
     title = _FINTECH_TITLE_RE.sub("", title).strip(" ,—–-")
-    if vacancy_asks_fintech(vacancy_text) and "fintech" not in title.lower():
+    if "fintech" in allowed and vacancy_asks_fintech(vacancy_text) and "fintech" not in title.lower():
         if title.endswith(")"):
             # «Full Stack (React Native + Backend)» → «… + Backend, Fintech)», sin doble paréntesis.
             title = f"{title[:-1]}, Fintech)"
@@ -375,6 +348,9 @@ def attach_percent_signs(text: str, values: set[str]) -> str:
 
     def repl(match: re.Match[str]) -> str:
         raw = match.group("n")
+        # «20,000 usuarios» o «20.000»: separador de miles, no un 20%.
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", raw):
+            return match.group(0)
         if _whole_number(raw) not in values:
             return match.group(0)
         after = text[match.end() :]
@@ -425,34 +401,66 @@ def polish_spanish_wording(text: str) -> str:
     out = text
     for pattern, replacement in _ES_PHRASE_FIXES:
         out = _replace_keep_cap(out, pattern, replacement)
+    # Pretérito de los verbos en -zar: «Automaticé», «Optimicé», «Organicé» (el modelo escribe «Automatizé»).
+    out = re.sub(r"\b(\w{3,})zé\b", r"\1cé", out)
+    # Pretérito de -ducir: «Reduje», «Introduje» (el modelo escribe «Reducí», que no existe).
+    out = re.sub(
+        r"\b([Rr]ed|[Ii]ntrod|[Pp]rod|[Tt]rad|[Cc]ond)uc[ií]\b",
+        lambda m: m.group(1) + "uje",
+        out,
+    )
     return out
+
+
+_BEFORE_AFTER = re.compile(
+    r"\b(?:from|de)\s+\d+(?:[.,]\d+)?\s*\w*\s+(?:to|a)\s+\d+(?:[.,]\d+)?", re.IGNORECASE
+)
+_PAREN_PERCENT = re.compile(r"\s*\(\s*\d+(?:[.,]\d+)?\s*%\s*\)")
+
+
+def drop_redundant_percent(text: str) -> str:
+    """«de 5 días a 1 día (80%)» → «de 5 días a 1 día»: con el antes y el después, el % entre
+    paréntesis sobra y se lee pegado."""
+    if not text or not _BEFORE_AFTER.search(text):
+        return text
+    return _PAREN_PERCENT.sub("", text)
 
 
 def localize_cv_wording(text: str, locale: Locale) -> str:
     if not text:
         return text
-    text = localize_percent_wording(text, locale)
+    text = drop_redundant_percent(localize_percent_wording(text, locale))
     if locale == "es":
         return polish_spanish_wording(text)
     return text
 
 
+# Skills del perfil escritas en español y su nombre en inglés. Es la única tabla: la usan la
+# sección de skills del CV (cv_passes) y el validador de traducciones (language_guard), que sin
+# ella daba «terms_missing=['Microservicios']» al traducir «microservicios en AWS» (23 dic 2026:
+# dos CVs en inglés no se generaron). Las tecnologías y marcas no van aquí: no se traducen.
 _SKILL_PHRASES_EN = {
     "virtualización de tablas": "Table virtualization",
     "virtualizacion de tablas": "Table virtualization",
+    "ecosistema sap": "SAP ecosystem",
+    "microservicios": "Microservices",
+    "offline first": "Offline-first",
+    "observabilidad": "Observability",
+    "mentoría": "Mentoring",
+    "mentoria": "Mentoring",
+    "liderazgo técnico": "Technical leadership",
+    "liderazgo tecnico": "Technical leadership",
+    "gestión de proyectos": "Project management",
+    "gestion de proyectos": "Project management",
+    "gestión de sprints": "Sprint management",
+    "iniciativa propia": "Own initiative",
+    "manejo de personal": "People management",
+    "reuniones con cliente": "Client meetings",
+    "gestion de sprints": "Sprint management",
+    "adaptabilidad": "Adaptability",
+    "innovación": "Innovation",
+    "innovacion": "Innovation",
 }
-
-
-def prose_matches_locale(text: str, locale: Locale, protected: tuple[str, ...] = ()) -> bool:
-    """True si el texto está en ``locale`` o no hay evidencia para decir lo contrario.
-
-    Usa ``language_guard.detect_language`` (pistas de palabras funcionales y morfología,
-    con nombres propios y tecnologías enmascarados). Es un *chequeo*, no un traductor:
-    quien recibe False debe traducir o reportar, nunca borrar el texto.
-    """
-    from .language_guard import matches_locale
-
-    return matches_locale(text or "", locale, protected)
 
 
 def localize_skill_label(name: str, locale: Locale) -> str:
@@ -460,3 +468,33 @@ def localize_skill_label(name: str, locale: Locale) -> str:
     if locale == "en":
         return _SKILL_PHRASES_EN.get(key, name)
     return name
+
+
+_SKILL_WORD_RE = re.compile(
+    "|".join(r"\b" + re.escape(k) + r"\b" for k in sorted(_SKILL_PHRASES_EN, key=len, reverse=True)),
+    re.IGNORECASE,
+)
+
+
+def localize_skill_terms(text: str, locale: Locale) -> str:
+    """Pone en inglés las skills del perfil escritas en español que queden en un texto traducido.
+
+    El traductor conserva los términos protegidos tal cual, y las skills lo son: «microservicios en
+    AWS» salía como «Microservicios on AWS». Conserva la caja: en minúsculas si así iba."""
+    if locale != "en" or not text:
+        return text
+
+    def swap(match: re.Match) -> str:
+        label = _SKILL_PHRASES_EN[" ".join(match.group(0).lower().split())]
+        return label.lower() if match.group(0)[0].islower() else label
+
+    return _SKILL_WORD_RE.sub(swap, text)
+
+
+def skill_label_forms(name: str, locale: Locale) -> set[str]:
+    """Formas (en minúsculas) en que ``name`` puede aparecer traducido a ``locale``: con y sin guion."""
+    label = localize_skill_label(name, locale)
+    if label == name:
+        return set()
+    low = " ".join(label.lower().split())
+    return {low, low.replace("-", " "), low.replace(" ", "-")}

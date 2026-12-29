@@ -24,6 +24,7 @@ function run(
   text: string,
   opts: {
     bold?: boolean;
+    italics?: boolean;
     size: number;
     color?: string;
     allCaps?: boolean;
@@ -33,6 +34,7 @@ function run(
     text,
     font: "Arial",
     bold: opts.bold,
+    italics: opts.italics,
     size: opts.size,
     color: opts.color || BODY,
     allCaps: opts.allCaps,
@@ -90,17 +92,39 @@ export function buildCvDocument(data: CVData): Document {
 
   for (const job of data.experience) {
     children.push(
+      // Empresa y puesto en párrafos separados: en una sola línea los ATS dejan vacía la empresa.
       new Paragraph({
-        spacing: { before: 80, after: 40 },
+        spacing: { before: 80, after: 0 },
         tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
         children: [
-          run(`${job.company} — ${job.role}`, { bold: true, size: 19, color: JOB }),
+          run(job.company, { bold: true, size: 19, color: JOB }),
           run(`\t${job.period}`, { bold: true, size: 17, color: PERIOD }),
         ],
       }),
+      new Paragraph({
+        spacing: { after: 40 },
+        children: [run(job.role, { italics: true, size: 18, color: JOB })],
+      }),
     );
+    if (job.context?.trim()) {
+      children.push(
+        new Paragraph({
+          spacing: { after: 40 },
+          children: [run(job.context.trim(), { size: 17, color: PERIOD })],
+        }),
+      );
+    }
     for (const item of job.bullets) {
       children.push(bullet(item));
+    }
+  }
+
+  const projects = (data.projects ?? []).filter((p) => p.name.trim() && p.line.trim());
+  if (projects.length) {
+    children.push(sectionTitle(copy.projects));
+    for (const p of projects) {
+      const stack = p.stack.trim() ? ` ${copy.stack}: ${p.stack}.` : "";
+      children.push(bullet(`${p.name} — ${p.line}${stack}`));
     }
   }
 
@@ -109,6 +133,8 @@ export function buildCvDocument(data: CVData): Document {
     [copy.frontend, data.stack.frontend],
     [copy.styling, data.stack.styling],
     [copy.backend, data.stack.backend],
+    [copy.ai, data.stack.ai ?? ""],
+    [copy.databases, data.stack.databases ?? ""],
     [copy.state, data.stack.state],
     [copy.cloud, data.stack.cloud],
     [copy.mobile, data.stack.mobile],

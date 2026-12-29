@@ -5,6 +5,8 @@ export type CvLocale = "en" | "es";
 export type CvCopy = {
   summary: string;
   experience: string;
+  projects: string;
+  stack: string;
   skills: string;
   education: string;
   certifications: string;
@@ -12,6 +14,8 @@ export type CvCopy = {
   frontend: string;
   styling: string;
   backend: string;
+  ai: string;
+  databases: string;
   architecture: string;
   cloud: string;
   mobile: string;
@@ -24,6 +28,8 @@ const COPY: Record<CvLocale, CvCopy> = {
   en: {
     summary: "PROFESSIONAL SUMMARY",
     experience: "PROFESSIONAL EXPERIENCE",
+    projects: "PROJECTS",
+    stack: "Stack",
     skills: "TECHNICAL SKILLS",
     education: "EDUCATION",
     certifications: "CERTIFICATIONS & ACHIEVEMENTS",
@@ -31,7 +37,9 @@ const COPY: Record<CvLocale, CvCopy> = {
     frontend: "Frontend",
     styling: "Styling",
     backend: "Backend & APIs",
-    architecture: "Architecture",
+    ai: "AI & LLMs",
+    databases: "Databases",
+    architecture: "Architecture & practices",
     cloud: "Cloud & DevOps",
     mobile: "Mobile",
     testing: "Testing",
@@ -41,6 +49,8 @@ const COPY: Record<CvLocale, CvCopy> = {
   es: {
     summary: "RESUMEN PROFESIONAL",
     experience: "EXPERIENCIA PROFESIONAL",
+    projects: "PROYECTOS",
+    stack: "Stack",
     skills: "HABILIDADES TÉCNICAS",
     education: "FORMACIÓN ACADÉMICA",
     certifications: "CERTIFICACIONES Y LOGROS",
@@ -48,7 +58,9 @@ const COPY: Record<CvLocale, CvCopy> = {
     frontend: "Frontend",
     styling: "Styling",
     backend: "Backend y APIs",
-    architecture: "Arquitectura",
+    ai: "IA y LLMs",
+    databases: "Bases de datos",
+    architecture: "Arquitectura y prácticas",
     cloud: "Cloud y DevOps",
     mobile: "Móvil",
     testing: "Testing",

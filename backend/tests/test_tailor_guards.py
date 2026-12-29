@@ -1,6 +1,7 @@
 """El armado del CV no depende de que el modelo ordene, traduzca o recorte empleos."""
 
-from app.llm.cv_builder import _bullets_for_job, result_to_cv
+from app.llm.cv_bullets import _bullets_for_job
+from app.llm.cv_builder import _build_cv
 from app.locale_util import cert_names
 from app.models import CvDocument
 from app.skill_stack import build_stack_from_master
@@ -98,7 +99,7 @@ def test_experience_stays_recent_first_and_keeps_omitted_jobs():
             },
         ],
     }
-    cv = result_to_cv(data, _base(), _master(), "en", VACANCY)
+    cv, _report = _build_cv(data, _base(), _master(), "en", VACANCY)
     assert [job.company for job in cv.experience] == ["UffPay", "Grainchain Inc", "Lumston"]
     assert cv.experience[0].role == "React Native Developer"
     assert cv.location == "Mexico"
@@ -180,7 +181,7 @@ def test_english_vacancy_keeps_and_reports_spanish_prose_without_translator():
     assert "aligned to this role" not in cv.summary
     assert cv.experience[0].bullets[0] == "Desarrollé la app de pagos con React Native para iOS y Android."
     unresolved = {item["path"] for item in report["language"]["unresolved"]}
-    assert {"title", "summary", "experience[0].bullets[0]"} <= unresolved
+    assert {"summary", "experience[0].bullets[0]"} <= unresolved  # el titular no se traduce
     assert any("Idioma: summary" in note for note in report["notes"])
 
 
@@ -201,6 +202,7 @@ def test_spanish_vacancy_keeps_and_reports_english_prose_without_translator():
     cv, report = _build_cv(data, _base(), _master(), "es", VACANCY)
     assert cv.summary == "Senior developer with experience shipping iOS and Android apps."
     assert "Built a React Native payments app for iOS and Android." in cv.experience[0].bullets
-    assert "App fintech en React Native para pagos." in cv.experience[0].bullets
+    # «App fintech en React Native para pagos.» es el mismo hecho en otro idioma: no se rellena con él.
+    assert "App fintech en React Native para pagos." not in cv.experience[0].bullets
     unresolved = {item["path"] for item in report["language"]["unresolved"]}
     assert {"summary", "experience[0].bullets[0]"} <= unresolved

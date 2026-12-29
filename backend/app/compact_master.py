@@ -166,25 +166,30 @@ def _unique_skills(skills: dict) -> list[str]:
 
 
 def _skill_aliases(raw: dict) -> dict[str, list[str]]:
+    """Alias por skill. Fuente: ``skillAliases`` ({skill: [alias, …]}). También lee los formatos
+    viejos: ``skillCatalog[].aliases`` y ``skillAliases`` con objetos {canonical, aliases}."""
     out: dict[str, list[str]] = {}
-    source = raw.get("skillAliases") or {}
-    if not isinstance(source, dict):
-        return out
-    for key, val in source.items():
-        if isinstance(val, dict):
-            canon = str(val.get("canonical") or key).strip()
-            aliases = [str(a).strip() for a in (val.get("aliases") or []) if str(a).strip()]
-        elif isinstance(val, list):
-            canon = str(key).strip()
-            aliases = [str(a).strip() for a in val if str(a).strip()]
-        else:
-            continue
+
+    def add(canon: str, aliases: list) -> None:
+        canon = str(canon or "").strip()
         if not canon:
-            continue
+            return
         bucket = out.setdefault(canon, [])
-        for alias in aliases:
-            if alias not in bucket:
+        for alias in aliases or []:
+            alias = str(alias).strip()
+            if alias and alias not in bucket and alias != canon:
                 bucket.append(alias)
+
+    for row in raw.get("skillCatalog") or []:
+        if isinstance(row, dict) and row.get("aliases"):
+            add(row.get("canonical"), row.get("aliases"))
+    legacy = raw.get("skillAliases") or {}
+    if isinstance(legacy, dict):
+        for key, val in legacy.items():
+            if isinstance(val, dict):
+                add(val.get("canonical") or key, val.get("aliases") or [])
+            elif isinstance(val, list):
+                add(key, val)
     return out
 
 
@@ -209,7 +214,13 @@ def cv_facing_text(text: str) -> str:
 
 
 def _unresolved_items(item: dict) -> list[str]:
+    """Lo que falta saber de un proyecto: ``openQuestions`` (y «UNRESOLVED: …» del formato viejo
+    ``evidence``). Va al prompt como ``unknown`` para que el modelo no lo afirme."""
     out: list[str] = []
+    for question in item.get("openQuestions") or []:
+        text = str(question).strip().rstrip(".")
+        if text and text[:120] not in out:
+            out.append(text[:120])
     for ev in item.get("evidence") or []:
         text = str(ev)
         idx = text.upper().find("UNRESOLVED:")
@@ -348,7 +359,11 @@ def build_compact_profile(raw: dict) -> dict:
                 "id": item.get("id"),
                 "company": company,
                 "positions": item.get("roles") or [],
+                # Etiquetas que el título puede llevar si la vacante las pide (p. ej. «Fintech»).
+                "title_qualifiers": item.get("titleQualifiers") or [],
                 "employment_type": item.get("employmentType"),
+                # Qué es la empresa y en qué etapa está: contexto, no un bullet.
+                "company_context": str(item.get("companyContext") or "").strip(),
                 # Fechas en conflicto no salen: ni al modelo ni al CV.
                 "dates": dates_text,
                 "start_date": None if unverified else item.get("startDate"),
@@ -361,9 +376,26 @@ def build_compact_profile(raw: dict) -> dict:
                 "sort_order": item.get("sortOrder"),
                 "domain": item.get("domain") or [],
                 "responsibilities": item.get("responsibilities") or [],
+                # Por carril (react_native, react, angular, fullstack, ai, lead): puesto, hechos y stack
+                # de ese tipo de trabajo en este empleo, validados por el usuario.
+                # Solo en CVs de estos carriles (vacío = siempre). Grainchain: solo Angular.
+                "show_only_for_lanes": list(item.get("showOnlyForLanes") or []),
+                # Inicio distinto según el carril (UffPay desde abr 2026 cuando sale Grainchain).
+                "lane_dates": {lane: dict(v) for lane, v in (item.get("laneDates") or {}).items() if isinstance(v, dict)},
+                "lane_variants": {
+                    lane: {"position": v.get("role") or "", "responsibilities": v.get("responsibilities") or [],
+                           "technologies": v.get("technologies") or []}
+                    for lane, v in (item.get("laneVariants") or {}).items() if isinstance(v, dict)
+                },
                 "technologies": _canonical_list(item.get("technologies"), known),
                 "achievements": achievements,
                 "scope": _role_scope(item),
+                # Tipo fijado a mano por hecho (texto → result | delivery | process | overview); el resto se infiere.
+                "fact_kinds": dict(item.get("factKinds") or {}),
+                # Línea de descripción del empleo en el CV (bajo el cargo). La escribe el código, no el modelo.
+                "cv_context": str(item.get("cvContext") or "").strip(),
+                # Clientes del empleo: nombres propios que no se traducen ni votan en la detección de idioma.
+                "clients": [str(c).strip() for c in item.get("clients") or [] if str(c).strip()],
                 "kind": "employment",
             }
         )
@@ -395,6 +427,12 @@ def build_compact_profile(raw: dict) -> dict:
                 "description": cv_facing_text(str(item.get("description") or "")),
                 # Qué parte hizo el candidato: full, frontend, backend o lead. Vacío = no se sabe.
                 "contribution": project_contribution(item),
+                # Empleo al que pertenece el proyecto (id de experience[]). Vacío = proyecto propio.
+                "experience_id": item.get("experienceId") or None,
+                # employment (dentro de un empleo), freelance (cliente sin relación laboral) o personal.
+                "engagement": item.get("engagement") or ("employment" if item.get("experienceId") else ""),
+                # Línea lista para el CV (proyectos freelance): qué es y su cifra, en español.
+                "cv_line": cv_facing_text(str(item.get("cvLine") or "")),
                 "domain": item.get("domain") or [],
                 "platforms": item.get("platforms") or [],
                 "features": item.get("features") or [],
@@ -415,6 +453,8 @@ def build_compact_profile(raw: dict) -> dict:
         education_out.append(
             {
                 "degree": item.get("degree"),
+                # Nombre oficial en inglés para los CVs en inglés (p. ej. «Bachelor of Engineering …»).
+                "degree_en": item.get("degreeEn") or None,
                 "institution": item.get("institution"),
                 "start_date": item.get("startDate"),
                 "end_date": item.get("endDate"),
@@ -450,7 +490,7 @@ def build_compact_profile(raw: dict) -> dict:
         )
 
     metrics_out = []
-    for item in raw.get("metrics") or []:
+    for item in all_metrics(raw):
         if not isinstance(item, dict) or not _safe_fact(item):
             continue
         if item.get("safeForCV") is False:
@@ -474,7 +514,10 @@ def build_compact_profile(raw: dict) -> dict:
         positioning[title] = {
             "preferred_title": pos.get("preferredTitle") or title,
             "priority_skills": pos.get("prioritySkills") or [],
-            "priority_companies": pos.get("priorityExperienceLabels") or [],
+            # Solo empleos que salen en el CV (Steren fue freelance: no es empleador).
+            "priority_companies": [
+                label for label in pos.get("priorityExperienceLabels") or [] if label in allowed_companies
+            ],
             "avoid_unless_relevant": pos.get("avoidUnlessRelevant") or [],
         }
 
@@ -489,6 +532,11 @@ def build_compact_profile(raw: dict) -> dict:
         "skills": skills,
         "skill_inventory": inventory,
         "skill_aliases": skill_aliases,
+        # Textos del perfil ya escritos en otro idioma (fact_i18n): {locale: {texto es: texto}}.
+        "translations": {
+            str(loc): {" ".join(str(k).split()): str(v) for k, v in table.items() if str(v).strip()}
+            for loc, table in (raw.get("translations") or {}).items() if isinstance(table, dict)
+        },
         "experience": experience_out,
         "allowed_companies": allowed_companies,
         "hidden_experience": hidden_experience,
@@ -505,7 +553,7 @@ def build_compact_profile(raw: dict) -> dict:
             "This profile is the ONLY source of truth about the candidate.",
             "If a company, title, date, metric or project is not listed here, it does not exist.",
             "Do not invent companies, titles, dates, metrics, or projects.",
-            "You MAY add technologies from the job description that are not in skill_inventory to the skills and keywords lists only. Never claim them inside an experience bullet.",
+            "Never add technologies that are not in skill_inventory: not to skills, keywords, summary or bullets. The system tells the candidate what the job asks for and the profile lacks.",
             "A skill in skill_inventory may appear in SKILLS, not automatically in EXPERIENCE.",
             "An experience bullet may only use responsibilities, achievements, technologies and metrics listed for that job.",
             "Do not attribute a metric to a project unless metrics[].project names that project.",
@@ -513,12 +561,69 @@ def build_compact_profile(raw: dict) -> dict:
             "A project's contribution is the candidate's part: full = built frontend and backend; frontend = only the frontend (never claim its backend, APIs, AI models or infrastructure); backend = only the backend; lead = technical leadership. Empty = unknown: do not say 'end-to-end' or 'full development'.",
             "If an experience has empty dates, the dates are unverified: do not write any date for it.",
             "Items in personal_products_not_employment are not jobs. Do not list them as employers.",
+            "Projects with engagement=freelance were built for clients without employment. Never list them or their clients as employers, and never put them inside another job's bullets.",
             "Copy company names and dates exactly from experience[].",
             "Write job titles without Freelance/Freelancer in the title.",
-            "Do not put Fintech in UffPay job titles unless the JOB DESCRIPTION explicitly asks for fintech or financial-services experience.",
+            "Do not add industry labels such as Fintech to job titles: the system adds them when the profile allows it and the JOB DESCRIPTION asks for that industry.",
             "Only use metrics listed in metrics[] or in experience[].achievements.",
         ],
     }
+
+
+def _project_id_by_name(raw: dict, name: Any) -> Optional[str]:
+    key = str(name or "").strip().lower()
+    if not key:
+        return None
+    for project in raw.get("projects") or []:
+        if isinstance(project, dict) and str(project.get("name") or "").strip().lower() == key:
+            return project.get("id")
+    return None
+
+
+def experience_metrics(raw: dict) -> list[dict]:
+    """Cifras de los logros de cada empleo, calculadas al leer el perfil.
+
+    Antes vivían copiadas en ``raw["metrics"]`` y había que sincronizarlas en cada guardado;
+    ahora la única fuente es ``experience[].achievements[].metric``.
+    """
+    out: list[dict] = []
+    for ex in raw.get("experience") or []:
+        if not isinstance(ex, dict):
+            continue
+        for index, ach in enumerate(ex.get("achievements") or []):
+            if not isinstance(ach, dict):
+                continue
+            metric = ach.get("metric") or {}
+            value = metric.get("value")
+            if value is None:
+                continue
+            out.append(
+                {
+                    "id": f"metric_{ex.get('id')}_{index}",
+                    "value": value,
+                    "unit": str(metric.get("unit") or "").strip() or "count",
+                    "type": str(metric.get("type") or "user_metric"),
+                    "description": ach.get("description") or "",
+                    "company": ex.get("company") or "",
+                    "project": ach.get("project") or "",
+                    "status": ach.get("status") or "user_validated",
+                    "confidence": "high",
+                    "experienceId": ex.get("id"),
+                    "projectId": _project_id_by_name(raw, ach.get("project")),
+                    "evidenceLevel": ach.get("evidenceLevel") or "claimed",
+                    "userValidated": True,
+                    "safeForCV": ach.get("safeForCV") is not False,
+                }
+            )
+    return out
+
+
+def all_metrics(raw: dict) -> list[dict]:
+    """Cifras de los logros + cifras viejas de ``raw["metrics"]`` que no son de un empleo."""
+    legacy = [
+        m for m in raw.get("metrics") or [] if isinstance(m, dict) and not m.get("experienceId")
+    ]
+    return legacy + experience_metrics(raw)
 
 
 PROJECT_CONTRIBUTIONS = ("full", "frontend", "backend", "lead")
@@ -539,6 +644,8 @@ def metric_text(metric: Optional[dict]) -> str:
     unit = str(metric.get("unit") or "").strip()
     if unit.lower() in {"percent", "%"}:
         return f"{value}%"
+    if isinstance(value, int) and value >= 1000:
+        value = f"{value:,}"  # 20000 → 20,000
     return f"{value} {unit}".strip()
 
 
@@ -558,6 +665,8 @@ def _evidence_detail(ach: dict) -> dict:
     for key in ("before", "after"):
         if isinstance(raw.get(key), dict) and raw[key].get("value") is not None:
             out[key] = {"value": raw[key]["value"], "unit": raw[key].get("unit") or ""}
+    if raw.get("distinctMeasurement"):
+        out["distinct"] = True  # la misma cifra en otro empleo es otra medición, confirmada
     return out
 
 
@@ -598,25 +707,61 @@ def _prompt_achievement(ach: dict) -> dict:
     return out
 
 
-def profile_for_prompt(compact: dict) -> dict:
-    """Mínimo de hechos para el modelo. El JSON maestro completo no entra al prompt."""
+def profile_for_prompt(compact: dict, vacancy_text: Optional[str] = None, locale: str = "es") -> dict:
+    """Mínimo de hechos para el modelo. El JSON maestro completo no entra al prompt.
+
+    Con ``vacancy_text`` solo van los empleos que saldrán en el CV de esa vacante, y sus métricas:
+    el modelo no puede citar en el resumen un empleo que el CV no muestra. Con ``locale`` distinto
+    de «es», cada hecho va en su versión revisada en ese idioma si el perfil la tiene (fact_i18n):
+    el modelo redacta sobre texto ya traducido en vez de traducir.
+    """
+    from .llm.cv_facts import vacancy_lane_for, visible_companies
+    from .llm.cv_roles import _norm
+    from .llm.fact_ids import tag_job_facts
+    from .llm.fact_rank import bullet_budgets
+
+    visible = (
+        visible_companies(compact, vacancy_text, vacancy_lane_for(vacancy_text))
+        if vacancy_text is not None
+        else None
+    )
+    budgets = bullet_budgets(compact, vacancy_text) if vacancy_text else {}
+    lane = vacancy_lane_for(vacancy_text) if vacancy_text else ""
     experience = []
+    taken: list[str] = []  # hechos ya elegidos para un empleo más reciente: no se repiten en otro
     for item in compact.get("experience") or []:
-        achievements = [a for a in (_prompt_achievement(ach) for ach in item.get("achievements") or []) if a]
-        experience.append(
+        if visible is not None and _norm(item.get("company") or "") not in visible:
+            continue
+        if vacancy_text:
+            # Con vacante: solo los hechos que importan para ella, mejor primero (fact_rank).
+            experience.append(_prompt_job_for_vacancy(item, compact, vacancy_text, lane, budgets, taken, locale))
+            continue
+        # Sin filtrar aquí: el índice de cada logro es su id (tag_job_facts quita los vacíos).
+        achievements = [_prompt_achievement(ach) for ach in item.get("achievements") or []]
+        experience.append(tag_job_facts(
             {
                 "company": item.get("company"),
+                "company_context": item.get("company_context") or "",
                 "positions": item.get("positions") or [],
                 "dates": item.get("dates") if item.get("dates_verified", True) else "",
                 "responsibilities": item.get("responsibilities") or [],
+                "lane_variants": item.get("lane_variants") or {},
                 "technologies": item.get("technologies") or [],
                 "achievements": achievements,
                 "scope": item.get("scope") or {},
             }
-        )
+        ))
 
     projects = []
+    chosen = None
+    if vacancy_text:
+        # Los proyectos los elige el código (cv_projects); el modelo solo necesita ver esos, no los 19.
+        from .llm.cv_projects import _freelance_projects
+
+        chosen = {p.name for p in _freelance_projects(compact, vacancy_text)}
     for item in compact.get("projects") or []:
+        if chosen is not None and item.get("name") not in chosen:
+            continue
         desc = str(item.get("description") or "").strip()
         if len(desc) > 180:
             desc = desc[:177] + "…"
@@ -627,24 +772,13 @@ def profile_for_prompt(compact: dict) -> dict:
                 "is_employment": bool(item.get("is_employment")),
                 "technologies": item.get("technologies") or [],
                 "contribution": item.get("contribution") or "",
+                "engagement": item.get("engagement") or "",
                 "description": desc,
                 "unknown": item.get("unknown") or [],
             }
         )
 
-    metrics = []
-    for item in compact.get("metrics") or []:
-        metrics.append(
-            {
-                "text": item.get("description"),
-                "company": item.get("company"),
-                "project": item.get("project"),
-                "value": item.get("value"),
-                "unit": item.get("unit"),
-            }
-        )
-
-    return {
+    out = {
         "name": compact.get("name"),
         "target_roles": compact.get("target_roles") or [],
         "years_experience": compact.get("years_experience"),
@@ -652,8 +786,95 @@ def profile_for_prompt(compact: dict) -> dict:
         "experience": experience,
         "projects": projects,
         "not_employment": compact.get("personal_products_not_employment") or [],
-        "metrics": metrics,
     }
+    if not vacancy_text:
+        # Sin vacante (perfil completo): las cifras del perfil, como siempre. Con vacante no van:
+        # cada logro ya lleva su cifra dentro de ``facts``, y el bloque aparte empujaba al modelo a
+        # meter «8 s → 3 s» en todos los CVs, fuera de tema.
+        out["metrics"] = [
+            {
+                "text": item.get("description"),
+                "company": item.get("company"),
+                "project": item.get("project"),
+                "value": item.get("value"),
+                "unit": item.get("unit"),
+            }
+            for item in compact.get("metrics") or []
+        ]
+    return out
+
+
+def _prompt_job_for_vacancy(
+    item: dict, compact: dict, vacancy_text: str, lane: str, budgets: dict, taken: Optional[list[str]] = None,
+    locale: str = "es",
+) -> dict:
+    """Un empleo para el prompt de una vacante: sus mejores hechos, en orden, y su presupuesto de viñetas.
+
+    Van exactamente ``budget`` hechos, los mejores para la vacante: el modelo escribe una viñeta por
+    hecho y no elige. Antes iban ``budget + 2`` para que escogiera, y escogía mal (en el CV de Hitachi
+    del 15 dic tiró el hecho de los módulos de React Native y fundió dos en una línea genérica).
+    No van las variantes de otros carriles, ni el alcance ni ``team_size``: con el tamaño del equipo
+    suelto, el modelo escribía «Led a 4-person team» en 5 de 6 CVs aunque ningún hecho lo diga.
+    """
+    from .llm.cv_roles import _norm
+    from .llm.fact_rank import rank_job_facts
+    from .skill_stack import _alias_index, _in_vacancy, _norm as _skill_norm
+
+    from .cv_gate import _same_fact
+    from .llm.fact_owner import same_topic
+
+    budget = budgets.get(_norm(item.get("company") or ""), 2)
+    ranked = [f for f in rank_job_facts(item, compact, vacancy_text, lane) if f.kind != "scope"]
+    # El mismo hecho en dos empleos (las pantallas desde Figma están en cuatro) va solo en el más
+    # reciente, y dos hechos del mismo tema en un empleo no van juntos: la compuerta quitaba la
+    # viñeta repetida sin reponerla y el empleo quedaba corto (Multiplica, 15 dic: Lumston 2 de 3).
+    chosen_texts: list[str] = []
+    picked = []
+    for fact in ranked:
+        if len(picked) >= budget:
+            break
+        if any(_same_fact(fact.text, other) for other in (taken or [])):
+            continue
+        if any(same_topic(fact.text, other) for other in chosen_texts):
+            continue
+        picked.append(fact)
+        chosen_texts.append(fact.text)
+    if taken is not None:
+        taken.extend(chosen_texts)
+    from .fact_i18n import curated_or_same
+
+    facts: list[dict] = []
+    for fact in picked:
+        if fact.kind == "achievement":
+            ach = _prompt_achievement(fact.payload) or {"result": fact.text}
+            for field in ("result", "how"):
+                if ach.get(field):
+                    ach[field] = curated_or_same(compact, str(ach[field]), locale)
+            facts.append({"id": fact.id, **ach})
+        else:
+            # Una línea por hecho, con el id al frente: menos tokens que un objeto por hecho.
+            facts.append(f"[{fact.id}] {curated_or_same(compact, fact.text, locale)}")
+    aliases = _alias_index(compact)
+    vacancy_norm = _skill_norm(vacancy_text)
+    variant = (item.get("lane_variants") or {}).get(lane) or {}
+    techs: list[str] = []
+    for tech in list(item.get("technologies") or []) + list(variant.get("technologies") or []):
+        name = str(tech).strip()
+        if name and name not in techs and _in_vacancy(name, vacancy_norm, aliases, vacancy_text):
+            techs.append(name)
+    positions = list(item.get("positions") or [])
+    if variant.get("position") and variant["position"] not in positions:
+        positions.insert(0, variant["position"])
+    out: dict[str, Any] = {
+        "company": item.get("company"),
+        "company_context": item.get("company_context") or "",
+        "positions": positions,
+        "dates": item.get("dates") if item.get("dates_verified", True) else "",
+        "technologies": techs[:12],
+        "facts": facts,
+        "bullets_required": len(facts),
+    }
+    return out
 
 
 def load_compact_profile() -> dict:
@@ -682,6 +903,8 @@ def protected_terms(compact: dict) -> list[str]:
         add(item.get("company"))
         for tech in item.get("technologies") or []:
             add(tech)
+        for client in item.get("clients") or []:
+            add(client)  # «Doña Tota», «Tec de Monterrey»: sin esto votaban como español en un CV en inglés
     for name in compact.get("project_names") or []:
         add(name)
     for item in compact.get("projects") or []:

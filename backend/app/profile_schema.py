@@ -77,6 +77,8 @@ class Experience(_Loose):
     technologies: List[str] = Field(default_factory=list)
     achievements: List[Achievement] = Field(default_factory=list)
     roleScope: Optional[RoleScope] = None
+    openQuestions: List[str] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
 
     _dates = field_validator("startDate", "endDate")(_check_date)
 
@@ -87,6 +89,10 @@ class Project(_Loose):
     description: str = ""
     technologies: List[str] = Field(default_factory=list)
     contribution: Literal["", "full", "frontend", "backend", "lead"] = ""
+    experienceId: Optional[str] = None
+    engagement: Optional[Literal["", "employment", "freelance", "personal"]] = None
+    openQuestions: List[str] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
 
 
 class Education(_Loose):
@@ -95,6 +101,8 @@ class Education(_Loose):
     institution: str = ""
     startDate: Optional[str] = None
     endDate: Optional[str] = None
+    openQuestions: List[str] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
 
     _dates = field_validator("startDate", "endDate")(_check_date)
 
@@ -127,6 +135,7 @@ class MasterProfileModel(_Loose):
     certifications: List[Certification] = Field(default_factory=list)
     languages: List[Language] = Field(default_factory=list)
     conflicts: List[dict] = Field(default_factory=list)
+    skillAliases: dict[str, Union[List[str], dict]] = Field(default_factory=dict)
 
 
 # --- Reglas de contenido ---------------------------------------------------------------------
@@ -224,12 +233,12 @@ def _tech_warnings(raw: dict) -> list[str]:
         for values in (skills.values() if isinstance(skills, dict) else [])
         for name in (values or [])
     }
+    from .compact_master import _skill_aliases
+
     known |= {
-        _base_tech(str(alias))
-        for row in raw.get("skillCatalog") or []
-        if isinstance(row, dict)
-        for alias in [row.get("canonical"), *(row.get("aliases") or [])]
-        if alias
+        _base_tech(str(name))
+        for canon, aliases in _skill_aliases(raw).items()
+        for name in [canon, *aliases]
     }
     warnings: list[str] = []
     missing: dict[str, list[str]] = {}
@@ -260,6 +269,18 @@ def _skill_duplicate_warnings(raw: dict) -> list[str]:
     return warnings
 
 
+def _alias_warnings(raw: dict) -> list[str]:
+    aliases = raw.get("skillAliases") or {}
+    if not isinstance(aliases, dict):
+        return []
+    names = {str(n).strip().lower() for values in (raw.get("skills") or {}).values() for n in values or []}
+    return [
+        f"skillAliases: «{name}» no está en skills; sus alias no se usan"
+        for name in aliases
+        if str(name).strip().lower() not in names
+    ]
+
+
 def validate_profile(raw: Any) -> tuple[list[str], list[str]]:
     """Devuelve (errores, avisos). Sin errores, el perfil se puede guardar."""
     if not isinstance(raw, dict):
@@ -275,6 +296,11 @@ def validate_profile(raw: Any) -> tuple[list[str], list[str]]:
         for dup in _duplicates(rows):
             errors.append(f"{key}: id repetido «{dup}»")
     errors += _date_order_errors([e for e in raw.get("experience") or [] if isinstance(e, dict)])
+    exp_ids = {str(e.get("id")) for e in raw.get("experience") or [] if isinstance(e, dict)}
+    for proj in raw.get("projects") or []:
+        linked = proj.get("experienceId") if isinstance(proj, dict) else None
+        if linked and linked not in exp_ids:
+            errors.append(f"proyecto «{proj.get('name')}»: experienceId «{linked}» no existe en experience")
     if errors:
         return errors, []
 
@@ -287,6 +313,24 @@ def validate_profile(raw: Any) -> tuple[list[str], list[str]]:
         warnings += _metric_mismatch(exp)
     warnings += _tech_warnings(raw)
     warnings += _skill_duplicate_warnings(raw)
+    warnings += _alias_warnings(raw)
+    legacy = sorted(
+        {
+            key
+            for section in ("experience", "projects", "education", "certifications", "languages")
+            for item in raw.get(section) or []
+            if isinstance(item, dict)
+            for key in ("evidence", "sourceValues", "originalValues", "sourceCount")
+            if key in item
+        }
+    )
+    if legacy or (raw.get("userValidation") or {}).get("resolved"):
+        warnings.append(
+            "notas internas en formato viejo (" + ", ".join(legacy or ["userValidation.resolved"])
+            + "): corre python -m app.migrate_profile"
+        )
+    if raw.get("skillCatalog"):
+        warnings.append("skillCatalog es formato viejo: guarda las skills desde la app para quitarlo")
     open_conflicts = [c for c in raw.get("conflicts") or [] if isinstance(c, dict) and not c.get("userValidated")]
     if open_conflicts:
         warnings.append(f"{len(open_conflicts)} conflictos abiertos")

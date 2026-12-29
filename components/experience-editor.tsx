@@ -26,6 +26,7 @@ function blankExperience(): ExperienceDraft {
     responsibilitiesText: "",
     technologiesText: "",
     achievements: [],
+    cvContext: "",
   };
 }
 
@@ -161,6 +162,14 @@ export function ExperienceEditor({ items, onChange }: Props) {
                   value={row.rolesText}
                   rows={3}
                   onChange={(e) => patch(row.id, { rolesText: e.target.value })}
+                  className={fieldClass}
+                />
+              </Field>
+              <Field label="Descripción para el CV (una línea bajo el cargo: qué es la empresa y en qué trabajaste)">
+                <textarea
+                  value={row.cvContext}
+                  rows={2}
+                  onChange={(e) => patch(row.id, { cvContext: e.target.value })}
                   className={fieldClass}
                 />
               </Field>

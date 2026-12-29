@@ -106,6 +106,9 @@
     return { ok: true, message: "Vacante lista", text };
   }
 
+  // sweep.js (recorrer resultados) reutiliza el mismo extractor.
+  window.__cvGenUiApi = { readVacancy };
+
   async function copyVacancy() {
     const extracted = await readVacancy();
     if (!extracted.ok) return extracted;
@@ -259,6 +262,40 @@
     }
   }
 
+  let discarding = false;
+
+  async function discardCurrentVacancy(host) {
+    if (discarding) return;
+    const extracted = await readVacancy();
+    if (!extracted.ok) {
+      toast(host, extracted.message, false);
+      return;
+    }
+    const btn = host.shadowRoot.getElementById("cvgen-skip");
+    discarding = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Descartando…";
+    }
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: "CVGEN_DISCARD",
+        vacancyText: extracted.text,
+        vacancyUrl: location.href,
+      });
+      const ok = Boolean(result && result.ok);
+      toast(host, (result && result.message) || "Sin respuesta del backend", ok, ok ? 2500 : 4000);
+    } catch {
+      toast(host, "Recarga la extensión e inténtalo de nuevo", false, 4000);
+    } finally {
+      discarding = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "No me interesa";
+      }
+    }
+  }
+
   async function flushVacancyBatch(host) {
     const btn = host.shadowRoot.getElementById("cvgen-flush");
     if (btn) btn.disabled = true;
@@ -345,6 +382,8 @@
         #cvgen-btn:hover { background: #27272a; }
         #cvgen-gen { background: #0f766e; }
         #cvgen-gen:hover { background: #0d9488; }
+        #cvgen-skip { background: #52525b; font-size: 12px; padding: 8px 12px; }
+        #cvgen-skip:hover { background: #71717a; }
         #cvgen-flush { background: #b45309; }
         #cvgen-flush:hover { background: #d97706; }
         #cvgen-flush[hidden] { display: none; }
@@ -395,6 +434,7 @@
       <div id="wrap" role="region" aria-label="CV Generator">
         <button type="button" id="cvgen-btn" aria-label="Copiar vacante">Copiar vacante</button>
         <button type="button" id="cvgen-gen" aria-label="Añadir vacante al lote">Generar CV</button>
+        <button type="button" id="cvgen-skip" aria-label="Descartar vacante sin generar CV">No me interesa</button>
         <button type="button" id="cvgen-flush" hidden disabled>Generar lote</button>
         <button type="button" id="cvgen-retry" hidden disabled>Reenviar lote</button>
         <button type="button" id="cvgen-goal" hidden aria-pressed="false">Hoy 0/40</button>
@@ -411,6 +451,11 @@
       e.preventDefault();
       e.stopPropagation();
       await generateVacancy(host);
+    });
+    shadow.getElementById("cvgen-skip").addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      await discardCurrentVacancy(host);
     });
     shadow.getElementById("cvgen-flush").addEventListener("click", async (e) => {
       e.preventDefault();
